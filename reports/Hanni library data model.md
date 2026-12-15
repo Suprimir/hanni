@@ -1,6 +1,6 @@
 # Hanni's catalog starts with books and assets
 
-**Hanni should model M1 as a small SQLite catalog of `book` rows that own one or more `asset` rows (files), with ordered `contributor` rows per book and a derived search index.** A book is the stable identity and the editable description. An asset is one managed file with its own UUID, relative filename, format, size and SHA-256. Hash is evidence for a skip prompt, never a key. Editions need no table yet: two editions with the same title are simply two books, and a nullable relation table can group them later. Calibre, Zotero, Kavita and Komga each confirm parts of this shape, but none supplies it whole ([calibre](https://github.com/kovidgoyal/calibre/blob/a4a4d5f1fae7739c17015b0d276065bf59e14275/resources/metadata_sqlite.sql#L103-L108), [Zotero](https://github.com/zotero/zotero/blob/301205bfeee5f3b2058e64287bc3b70072a70264/resource/schema/userdata.sql#L206-L215), [Komga](https://github.com/gotson/komga/blob/72fe1d6586a7e701a5d32400f6327f7831915013/komga/src/main/kotlin/org/gotson/komga/domain/model/Book.kt)). The catalog is authoritative; `metadata.json` is a recovery copy that must carry enough to verify files and rebuild descriptions, which the current draft in [`layout.rs`](../apps/desktop/src/layout.rs) does not yet do (no SHA-256, no contributor list). Every ambiguous case, from duplicates to damaged sidecars, should be shown to the user, who chooses; Hanni never skips silently. A local probe, [`catalog_probe.py`](catalog_probe.py), passed **62/62 checks** on SQLite 3.55.0 and Python 3.14.10. It is experimental: it tests SQLite behavior and a Python stand-in for the Rust code, not Hanni itself.
+**Hanni should model M1 as a small SQLite catalog of `book` rows that own one or more `asset` rows (files), with shared `contributor` identities and ordered `contribution` rows per book and a derived search index.** A book is the stable identity and the editable description. An asset is one managed file with its own UUID, relative filename, format, size and SHA-256. Hash is evidence for a skip prompt, never a key. Editions need no table yet: two editions with the same title are simply two books, and a nullable relation table can group them later. Calibre, Zotero, Kavita and Komga each confirm parts of this shape, but none supplies it whole ([calibre](https://github.com/kovidgoyal/calibre/blob/a4a4d5f1fae7739c17015b0d276065bf59e14275/resources/metadata_sqlite.sql#L103-L108), [Zotero](https://github.com/zotero/zotero/blob/301205bfeee5f3b2058e64287bc3b70072a70264/resource/schema/userdata.sql#L206-L215), [Komga](https://github.com/gotson/komga/blob/72fe1d6586a7e701a5d32400f6327f7831915013/komga/src/main/kotlin/org/gotson/komga/domain/model/Book.kt)). The catalog is authoritative; `metadata.json` is a recovery copy that must carry enough to verify files and rebuild descriptions, which the current draft in [`layout.rs`](../apps/desktop/src/layout.rs) does not yet do (no SHA-256, no contributor list). Every ambiguous case, from duplicates to damaged sidecars, should be shown to the user, who chooses; Hanni never skips silently. A local probe, [`catalog_probe.py`](catalog_probe.py), passed **67/67 checks** on SQLite 3.55.0 and Python 3.14.10. It is experimental: it tests SQLite behavior and a Python stand-in for the Rust code, not Hanni itself.
 
 This report builds on the [modular architecture](Hanni%20modular%20architecture.md) and [product roadmap](Hanni%20product%20roadmap.md) reports. Where they differ, the [README](../README.md), [ROADMAP](../ROADMAP.md) and `layout.rs` take precedence. The schema below is a design recommendation, not implemented code.
 
@@ -14,13 +14,14 @@ This report builds on the [modular architecture](Hanni%20modular%20architecture.
 
 For works and editions, Open Library groups editions under a work for search ([API docs](https://openlibrary.org/dev/docs/api/search)), and IFLA's LRM separates Work, Expression, Manifestation and Item ([ISBD-M](https://iflastandards.info/ISBDM/docs/intro/i024.html)). My mapping, which is interpretation rather than sourced, is that a Hanni `book` resembles a manifestation and an `asset` an item. Work grouping needs authority control an offline app lacks, and a wrong group is harder to undo than none, so M1 omits it.
 
-## The M1 schema is four tables and a rebuildable index
+## The M1 schema is five main tables and a rebuildable index
 
 The diagram shows the **proposed** M1 catalog. A small `catalog_meta` table (not drawn) holds the key-algorithm version, and `PRAGMA user_version` holds the schema version.
 
 ```mermaid
 erDiagram
-    BOOK ||--o{ CONTRIBUTOR : "ordered by position"
+    BOOK ||--o{ CONTRIBUTION : "ordered by position"
+    CONTRIBUTOR ||--o{ CONTRIBUTION : "credited as"
     BOOK ||--|{ ASSET : "owns files"
     BOOK |o--o{ IMPORT_JOB : "planned, then removed"
     BOOK {
@@ -32,11 +33,15 @@ erDiagram
         int sidecar_stale
     }
     CONTRIBUTOR {
-        text book_id PK,FK
-        int position PK
-        text role
+        text id PK
         text display_name
         text sort_name
+    }
+    CONTRIBUTION {
+        text book_id PK,FK
+        int position PK
+        text contributor_id FK
+        text role
     }
     ASSET {
         text id PK "full UUID"
@@ -69,18 +74,23 @@ erDiagram
     ASSET |o--o{ ASSET : "derived_from, M2"
 ```
 
-The proposed DDL lives in `SCHEMA_M1_PROPOSED` inside the probe, and its constraints were smoke-tested with 10 checks. That shows the DDL loads and rejects the listed bad rows. It does not show the design is right, and it does not exercise Rust code.
+The proposed DDL lives in `SCHEMA_M1_PROPOSED` inside the probe, and its constraints were smoke-tested with 15 checks. That shows the DDL loads and rejects the listed bad rows. It does not show the design is right, and it does not exercise Rust code.
 
 | Table | Minimal columns | Constraints and invariants |
 | --- | --- | --- |
 | `book` | `id`, `title`, `sort_title`, `folder`, `folder_key`, `sidecar_stale`, `created_at`, `updated_at` | `id` is a 36-character lowercase UUID. `title` is **not unique**. `folder` is one path component (no `/` or `\`). `folder_key` is globally `UNIQUE`. |
-| `contributor` | `book_id`, `position`, `role`, `display_name`, `sort_name` | `PRIMARY KEY (book_id, position)`. Role is `author`, `editor`, `translator`, `illustrator` or `other`. Names are per book and never merged automatically. |
+| `contributor` | `id`, `display_name`, `sort_name` | Full UUID. Names are not unique. |
+| `contribution` | `book_id`, `contributor_id`, `position`, `role` | Primary key on book and position. Unique per book, contributor and role. Roles: author, editor, translator, illustrator or other. |
 | `asset` | `id`, `book_id`, `filename`, `filename_key`, `format`, `label`, `size_bytes`, `sha256`, `added_at` | `UNIQUE (book_id, filename_key)`. `filename` is relative to the book folder. `sha256` is 64 lowercase hex, indexed but **not unique**. Several assets of one format are allowed. |
 | `import_job` | `id`, `book_id`, `asset_id`, `folder`, `folder_key`, `filename`, `size_bytes`, `sha256`, `state`, `created_at` | Written after duplicate review and before staging. `folder` and `folder_key` are `UNIQUE` among jobs only. Check committed paths and reserve the destination on disk separately. State is `planned` or `published`. |
 
 Beyond these constraints, several rules live in application code because SQL cannot or should not express them. Every connection must run `PRAGMA foreign_keys=ON`, since SQLite leaves foreign keys off by default ([SQLite docs](https://sqlite.org/foreignkeys.html)); the probe confirmed an orphan insert succeeds without it. A book must have at least one asset when committed. Editing a book sets `sidecar_stale`, and sidecar regeneration clears it, echoing calibre's dirty queue. Editing never renames files, matching the README. Deleting a book removes catalog rows by cascade, but deleting its files is a separate confirmed step; the probe verifies only the catalog cascade. Stored keys must come from one Unicode algorithm, because SQLite's `NOCASE` folds only ASCII ([datatype docs](https://sqlite.org/datatype3.html)). The probe's Python `key()` is a stand-in for the `caseless` and `unicode-normalization` logic in `layout.rs`, which was **not** tested. Record the algorithm version in `catalog_meta` and recompute keys on upgrade. Finally, the 12-hex folder prefix is not a key. `layout.rs` extends it to 16 and 32 characters on conflict, and its comments say the importer must still reserve the directory exclusively.
 
-Two choices differ from the probe's experimental `SCHEMA_V1`. The probe uses a shared `contributor` table and a `book_contributor` join whose key `(book_id, contributor_id, role)` does not guarantee unique positions. I recommend per-book contributor rows instead: shared rows would merge different people with the same name, and they pay off only once author pages exist. A nullable `person_id` can be added later. The probe also stores `folder_rel` with a `books/` prefix and models one asset per import job. The proposal uses a bare folder name, and adding a file to an existing book needs a job with an existing `book_id`, which the probe never exercises.
+**Edition-specific credits (M1 decision).** A book represents one edition. An original and an illustrated edition can share an author UUID while only the latter credits an illustrator. Files with different credits belong to separate records. A contributor may hold several roles on one book. Never link identities by name alone. Removing a book removes its credits, not the contributors. Restrict deletion of credited contributors.
+
+Store contributor UUIDs, names, roles and positions in each recovery JSON. Editing a credit affects one book; explicitly renaming a shared contributor invalidates the search entries and recovery JSON of every linked book. Report conflicting names for the same UUID during recovery rather than accepting the last file read.
+
+The experimental `SCHEMA_V1` uses a different join without unique positions. It stores a folder path including `books/` and tests one new asset per job. Adding an asset to an existing book still needs a separate recovery test.
 
 Defer identifiers, series, custom covers and linked files beyond the first managed prototype. The preview reader returns only a title and first creator, so ISBNs are not yet extracted. When they are, use `identifier(book_id, scheme, value, original)` with a normalized ISBN-13, `UNIQUE(book_id, scheme, value)` and an index but **no global uniqueness**. An ISBN identifies a publication or edition format ([ISBN Users' Manual](https://www.nb.no/content/uploads/2018/04/ISBN-International-Users-Manual-7th-edition_absolutely_final.pdf)), not a file, and publishers and EPUBs reuse or omit them. M1 displays embedded covers with a text fallback. Cache regenerated thumbnails separately; preserve any future user-supplied artwork in backups. Linked files need a different path model, so add them later with `storage_mode` rather than overloading `filename`.
 
@@ -114,7 +124,7 @@ Keep FTS5 tables out of the authoritative data: write them in the same transacti
 
 ## What the probe can and cannot show
 
-`catalog_probe.py` is a reproducible, stdlib-only script. It creates and deletes a temporary directory and makes no network calls. Run it with `python3 -I reports/catalog_probe.py`; exit code 0 means every check passed. The revised probe passed **62/62 checks** on Linux with SQLite 3.55.0 and Python 3.14.10.
+`catalog_probe.py` is a reproducible, stdlib-only script. It creates and deletes a temporary directory and makes no network calls. Run it with `python3 -I reports/catalog_probe.py`; exit code 0 means every check passed. The revised probe passed **67/67 checks** on Linux with SQLite 3.55.0 and Python 3.14.10.
 
 Its limits are material. It tests SQLite and Python, not the Rust code, bindings or bundled SQLite. It ran only on Linux, so Windows and macOS path behavior (NFD file names, case-insensitive volumes, length limits, rename semantics) is untested. It has no power-loss, large-library or performance test. Its recovery model is simplified: one asset per job, no retry, no directory fsync. The sidecar tests exercise detection codes, not user choice. The migration fixture has no dependent rows. The proposed DDL and the table above have never run inside Hanni.
 

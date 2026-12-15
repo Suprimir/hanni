@@ -50,6 +50,8 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   and screen reader, including reduced motion.
 - [x] Research a [SQLite catalog model](reports/Hanni%20library%20data%20model.md)
   and probe identity, duplicate handling, and recovery in Python.
+- [x] Give contributors independent UUIDs and scope roles and credit order
+  to each edition through `contribution`. Never merge people by name alone.
 - [ ] Validate the proposal with Rust and rusqlite, including a restore
   into a new library and a check that edited metadata survives.
 - [ ] Compare managed copies with links to existing files. Prototype managed

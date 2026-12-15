@@ -74,7 +74,8 @@ books/
 
 Only the folder carries a short book ID. Copying the EPUB to a reader keeps
 its filename clean. Distinct files of the same format can use a known label
-such as `Foundation (Illustrated).epub`, or a number such as `Foundation (2).epub`.
+such as `Foundation (Converted).epub`, or a number such as `Foundation (2).epub`.
+Editions with different credits get separate records, even when they share an author.
 The recovery JSON pairs each relative filename with its full asset UUID and
 records the full book UUID. Catalog edits should not rename files automatically.
 

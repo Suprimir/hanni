@@ -74,13 +74,19 @@ CREATE TABLE book (
   updated_at  TEXT NOT NULL
 ) STRICT;
 CREATE TABLE contributor (
+  id TEXT PRIMARY KEY CHECK (length(id)=36 AND id=lower(id)),
+  display_name TEXT NOT NULL CHECK (display_name<>''),
+  sort_name TEXT
+) STRICT;
+CREATE TABLE contribution (
   book_id      TEXT NOT NULL REFERENCES book(id) ON DELETE CASCADE,
+  contributor_id TEXT NOT NULL REFERENCES contributor(id) ON DELETE RESTRICT,
   position     INTEGER NOT NULL CHECK (position>=0),
   role         TEXT NOT NULL DEFAULT 'author' CHECK (role IN ('author','editor','translator','illustrator','other')),
-  display_name TEXT NOT NULL CHECK (display_name<>''),
-  sort_name    TEXT,
-  PRIMARY KEY (book_id, position)
+  PRIMARY KEY (book_id, position),
+  UNIQUE (book_id, contributor_id, role)
 ) STRICT;
+CREATE INDEX contribution_by_person ON contribution(contributor_id);
 CREATE TABLE asset (
   id        TEXT PRIMARY KEY CHECK (length(id)=36 AND id=lower(id)),
   book_id   TEXT NOT NULL REFERENCES book(id) ON DELETE CASCADE,
@@ -144,7 +150,7 @@ def check(name, cond, note=""):
 def note(msg): print("NOTE "+msg)
 
 def t_identity(c):
-    a,_ = add_book(c,"Foundation",["Isaac Asimov"],[("epub",None,"Foundation.epub",b"A"),("epub","Illustrated","Foundation (Illustrated).epub",b"B"),("pdf",None,"Foundation.pdf",b"C")])
+    a,_ = add_book(c,"Foundation",["Isaac Asimov"],[("epub",None,"Foundation.epub",b"A"),("epub",None,"Foundation (2).epub",b"B"),("pdf",None,"Foundation.pdf",b"C")])
     b,_ = add_book(c,"Foundation",["Isaac Asimov"],[("epub",None,"Foundation.epub",b"D")])
     check("same title+author => two distinct books (title is not identity)", a!=b)
     n = c.execute("SELECT count(*) FROM contributor WHERE name='Isaac Asimov'").fetchone()[0]
@@ -162,7 +168,7 @@ def t_identity(c):
     check("CHECK rejects malformed/non-lowercase UUID", ok)
 
 def t_paths(c):
-    bid = c.execute("SELECT book_id FROM asset WHERE filename='Foundation (Illustrated).epub'").fetchone()[0]
+    bid = c.execute("SELECT book_id FROM asset WHERE filename='Foundation (2).epub'").fetchone()[0]
     def ins(fn):
         try: c.execute("INSERT INTO asset VALUES(?,?,?,?,?,?,?,?)",(str(uuid.uuid4()),bid,'epub',None,fn,key(fn),"0"*64,1)); return True
         except sqlite3.IntegrityError: return False
@@ -301,13 +307,26 @@ def t_proposed():
           (U(),"x","x","FOUNDATION [AAAAAAAAAAAA]",key("FOUNDATION [AAAAAAAAAAAA]"),now,now)))
     check("proposed: folder containing a path separator rejected", bad("INSERT INTO book(id,title,sort_title,folder,folder_key,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
           (U(),"x","x","a/b","a/b",now,now)))
-    c.execute("INSERT INTO contributor(book_id,position,display_name) VALUES(?,0,'Isaac Asimov')",(a,))
-    check("proposed: duplicate (book, position) rejected; same name allowed in another book",
-          bad("INSERT INTO contributor(book_id,position,display_name) VALUES(?,0,'Other')",(a,)) and
-          not bad("INSERT INTO contributor(book_id,position,display_name) VALUES(?,0,'Isaac Asimov')",(b,)))
-    check("proposed: unknown contributor role rejected", bad("INSERT INTO contributor(book_id,position,role,display_name) VALUES(?,1,'wizard','X')",(a,)))
+    author, artist, namesake = U(), U(), U()
+    c.executemany("INSERT INTO contributor(id, display_name) VALUES (?, ?)",
+                  [(author, "Isaac Asimov"), (artist, "Alex Lee"), (namesake, "Alex Lee")])
+    credit = "INSERT INTO contribution(book_id, contributor_id, role, position) VALUES (?, ?, ?, ?)"
+    c.executemany(credit, [(a, author, "author", 0), (b, author, "author", 0),
+                           (a, artist, "illustrator", 1), (a, artist, "editor", 2)])
+    credits = "SELECT contributor_id, role FROM contribution WHERE book_id=? ORDER BY position"
+    check("shared author and edition-specific credits in order",
+          c.execute(credits, (a,)).fetchall() == [(author, "author"), (artist, "illustrator"), (artist, "editor")]
+          and c.execute(credits, (b,)).fetchall() == [(author, "author")])
+    check("namesakes have separate identities",
+          c.execute("SELECT count(*) FROM contributor WHERE display_name='Alex Lee'").fetchone()[0] == 2)
+    check("duplicate position rejected", bad(credit, (a, namesake, "translator", 1)))
+    check("duplicate role for the same contributor and book rejected", bad(credit, (a, artist, "editor", 3)))
+    check("unknown role rejected", bad(credit, (a, namesake, "wizard", 3)))
+    check("credits require both a book and a contributor",
+          bad(credit, (U(), author, "author", 0)) and bad(credit, (a, U(), "author", 3)))
+    check("cannot delete a credited contributor", bad("DELETE FROM contributor WHERE id=?", (author,)))
     ins = lambda bk,fn,fmt,h=sha: ("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,added_at) VALUES(?,?,?,?,?,1,?,?)",(U(),bk,fn,key(fn),fmt,h,now))
-    c.execute(*ins(a,"Foundation.epub","epub")); c.execute(*ins(a,"Foundation (Illustrated).epub","epub")); c.execute(*ins(b,"Foundation.epub","epub"))
+    c.execute(*ins(a,"Foundation.epub","epub")); c.execute(*ins(a,"Foundation (2).epub","epub")); c.execute(*ins(b,"Foundation.epub","epub"))
     check("proposed: several EPUBs per book, same filename in different books, same sha256 twice are all allowed",
           c.execute("SELECT count(*) FROM asset WHERE sha256=?",(sha,)).fetchone()[0]==3)
     check("proposed: same filename_key within one book rejected", bad(*ins(a,"FOUNDATION.EPUB","epub")))
@@ -316,7 +335,8 @@ def t_proposed():
     check("proposed: orphan asset rejected with foreign_keys=ON", bad(*ins(U(),"o.epub","epub")))
     c.execute("DELETE FROM book WHERE id=?",(a,))
     check("proposed: deleting a book cascades its catalog rows only (files are the caller's decision)",
-          c.execute("SELECT count(*) FROM asset WHERE book_id=?",(a,)).fetchone()[0]==0 and c.execute("SELECT count(*) FROM contributor WHERE book_id=?",(a,)).fetchone()[0]==0)
+          c.execute("SELECT count(*) FROM asset WHERE book_id=?",(a,)).fetchone()[0]==0 and not c.execute(credits, (a,)).fetchall()
+          and c.execute(credits, (b,)).fetchall() == [(author, "author")])
     note("LIMIT: 'every book has >=1 asset' and 'sidecar_stale is set by every edit' are application invariants; no SQL constraint here enforces them and the probe does not test them")
     c.close()
 
