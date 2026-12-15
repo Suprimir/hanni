@@ -101,6 +101,12 @@ This does not establish which process created it or why. No device files
 were modified. A 331 × 500 JPEG was prepared locally from EXTH 201 for
 a controlled thumbnail-only test.
 
+With owner approval, a separate MTP test helper created only the missing
+JPEG in `system/thumbnails`. Readback verified all 58,234 bytes by SHA-256
+both immediately and in a second session. The AZW3 hash remained unchanged
+and the zero-byte partial was left in place. Library display after USB
+disconnect still requires owner confirmation.
+
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5
 migration with provenance, a generated EPUB 3 fixture, KF8 round trip,
