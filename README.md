@@ -6,6 +6,9 @@ e-reader without having to look up which formats it supports.
 
 **Status:** Early prototyping. There is no installable release yet.
 
+See the [approved desktop design](apps/desktop/assets/README.md) for the
+library layout, light and dark themes, and compact view.
+
 Hanni will use Rust with [Rune](https://github.com/anomalyco/rune) and
 [Rune Kit](https://github.com/anomalyco/rune/tree/dev/crates/rune-kit)
 for the desktop interface. The [modular architecture](reports/Hanni%20modular%20architecture.md)
