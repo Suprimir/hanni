@@ -184,4 +184,20 @@ Each returned success, with one `USBDEVFS_CLAIMINTERFACE` and zero
 device 006. The reader was still present on the same port and address
 afterward, with no kernel reset, removal or re-enumeration during the
 test. No book was written. The earlier control lost the device on close.
-A transfer followed by another session still needs testing with this fix.
+
+### Consecutive physical writes and retries — 2026-12-15
+
+Using the same release helper directly (not a desktop batch action),
+three independent sessions each uploaded a new UTF-8 TXT to documents
+and compared the downloaded bytes. Three further sessions retried the
+same names and contents. Each returned SAME (11) without another upload.
+All six sessions retained bus 005, device 006, with one interface claim
+and zero USB resets each. The kernel recorded no disconnect during the
+test. These results cover small files and device readback, not Kindle
+indexing or large-file performance.
+
+| TXT | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Hanni 01 - El faro | 206 | `4797e0675a4a20a2686388e2fc184205a1f86b351d3285df3e106968e24cf9f0` |
+| Hanni 02 - La carta | 197 | `2e945485ef0d768b59bb1b97efd3ef7269d7c0cdab4664eca965258f0c16f907` |
+| Hanni 03 - El jardín | 203 | `d661b308ec0813294d24770a24f9d2d74343cb525068ae427fbec528ca0c33c0` |
