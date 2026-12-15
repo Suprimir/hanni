@@ -2,7 +2,7 @@ mod thumbnail;
 mod view;
 mod worker;
 
-use hanni_desktop::catalog::ImportPlan;
+use hanni_desktop::catalog::{Destination, ImportPlan};
 use hanni_desktop::{catalog::LibraryBook, layout::key};
 use rune::{AppSpec, Key, Pixels, TextEdit, Tx};
 use std::{
@@ -24,12 +24,25 @@ use hanni_desktop::catalog::export::{Receipt, suggested_name};
 struct Export {
     book: LibraryBook,
     use_epub: bool,
-    folder: Option<PathBuf>,
+    folder: Option<Destination>,
+    drives: Vec<Destination>,
+    pending: bool,
+    unmounted: bool,
     name: TextEdit,
     cancel: Option<Arc<AtomicBool>>,
     percent: u8,
     error: String,
     receipt: Option<Receipt>,
+}
+
+impl Export {
+    fn select(&mut self, dest: Destination, tx: &mut Tx) {
+        self.error.clear();
+        self.folder = Some(dest);
+        self.drives.clear();
+        tx.focus("export-name", true);
+        tx.instant();
+    }
 }
 
 impl State {
@@ -43,6 +56,9 @@ impl State {
             book,
             name,
             folder: None,
+            drives: Vec::new(),
+            pending: false,
+            unmounted: false,
             cancel: None,
             percent: 0,
             error: String::new(),
@@ -56,7 +72,7 @@ impl State {
         let Some(e) = self.export.as_mut() else {
             return;
         };
-        if e.cancel.is_some() || e.receipt.is_some() {
+        if e.pending || e.cancel.is_some() || e.receipt.is_some() {
             return;
         }
         let Some(folder) = e.folder.clone() else {
@@ -86,6 +102,9 @@ impl State {
     }
 
     fn close_export(&mut self, tx: &mut Tx) {
+        if self.export.as_ref().is_some_and(|e| e.pending) {
+            return;
+        }
         if let Some(flag) = self.export.as_ref().and_then(|e| e.cancel.as_ref()) {
             flag.store(true, Ordering::Relaxed);
             tx.announce("Cancelling export", rune::LiveRegion::Polite)

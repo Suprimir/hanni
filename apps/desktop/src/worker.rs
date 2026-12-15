@@ -1,7 +1,6 @@
 //! The catalog and all file access stay on a single worker.
 use crate::{Review, State, thumbnail};
-use hanni_desktop::catalog::ImportPlan;
-use hanni_desktop::catalog::{Catalog, ImportOutcome};
+use hanni_desktop::catalog::{Catalog, Destination, ImportOutcome, ImportPlan};
 use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
@@ -16,10 +15,15 @@ pub enum Job {
     Edit(String, String, String),
     Open(String, Option<String>),
     Analyze(String),
+    InspectDestination(PathBuf),
+    #[cfg(target_os = "linux")]
+    Drives,
+    #[cfg(target_os = "linux")]
+    Unmount(Destination),
     Export(
         String,
         Option<String>,
-        PathBuf,
+        Destination,
         String,
         std::sync::Arc<std::sync::atomic::AtomicBool>,
     ),
@@ -60,7 +64,10 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
                 .map_err(|_| "Could not open the book in an external reader.".to_string())?;
             Ok("Sent to external reader".into())
         }
-        Job::Export(..)
+        #[cfg(target_os = "linux")]
+        Job::Drives | Job::Unmount(_) => unreachable!(),
+        Job::InspectDestination(_)
+        | Job::Export(..)
         | Job::Analyze(_)
         | Job::Convert(..)
         | Job::Check
@@ -173,9 +180,82 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.instant();
                     });
                 }
+                Ok(Job::InspectDestination(path)) => {
+                    let result = Destination::inspect(&path);
+                    ui.update(move |s, tx| {
+                        if let Some(e) = s.export.as_mut()
+                            && e.pending
+                        {
+                            e.pending = false;
+                            match result {
+                                Ok(dest) => e.select(dest, tx),
+                                Err(err) => {
+                                    e.error = err.to_string();
+                                    tx.focus("folder", true);
+                                    tx.announce(e.error.clone(), rune::LiveRegion::Assertive);
+                                }
+                            }
+                            tx.instant()
+                        }
+                    });
+                }
+                #[cfg(target_os = "linux")]
+                Ok(Job::Drives) => {
+                    let drives = Destination::drives();
+                    ui.update(move |s, tx| {
+                        if let Some(e) = s.export.as_mut()
+                            && e.pending
+                        {
+                            e.pending = false;
+                            match drives {
+                                Ok(found) if !found.is_empty() => {
+                                    e.drives = found;
+                                    tx.focus("drive-0", true);
+                                }
+                                other => {
+                                    e.error = if other.is_ok() {
+                                        concat!(
+                                            "No mounted USB or removable drives found. ",
+                                            "Connect a drive, mount it in Files and try again."
+                                        )
+                                        .into()
+                                    } else {
+                                        "Cannot list drives. Use Choose folder instead.".into()
+                                    };
+                                    tx.focus("folder", true);
+                                    tx.announce(e.error.clone(), rune::LiveRegion::Polite);
+                                }
+                            }
+                            tx.instant()
+                        }
+                    });
+                }
+                #[cfg(target_os = "linux")]
+                Ok(Job::Unmount(dest)) => {
+                    let ok = dest.unmount();
+                    ui.update(move |s, tx| {
+                        if let Some(e) = s.export.as_mut()
+                            && e.pending
+                        {
+                            e.pending = false;
+                            e.unmounted = ok;
+                            if !ok {
+                                e.error = concat!(
+                                    "Could not confirm unmount. Close open files ",
+                                    "and eject the drive in your file manager."
+                                )
+                                .into();
+                            } else {
+                                e.error.clear();
+                            }
+                            tx.focus("export-done", true);
+                            tx.instant();
+                        }
+                    });
+                }
                 Ok(Job::Export(id, asset, folder, name, cancel)) => {
                     let mut last = 0;
-                    let result = db.export_file(&id, asset.as_deref(), &folder, &name, |percent| {
+                    let result = db.export_to(&id, asset.as_deref(), &folder, &name, |percent| {
                         if percent >= last + 5 && percent < 100 {
                             last = percent;
                             ui.update(move |s, _| {

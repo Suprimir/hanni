@@ -1,5 +1,7 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
 pub mod conversion;
+mod destination;
+pub use destination::Destination;
 pub mod export;
 mod import;
 pub use import::ImportPlan;
@@ -18,6 +20,14 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("The destination changed or disconnected. Reconnect it and select the folder again.")]
+    DestinationChanged,
+    #[error(
+        "The copy was published, but the folder could not be confirmed. Check the destination before retrying."
+    )]
+    ExportSync,
+    #[error("This drive is read-only. Choose a writable destination.")]
+    ReadOnly,
     #[error("Choose an existing writable folder outside this library.")]
     ExportFolder,
     #[error("Enter a short, portable name without an extension, path or reserved characters.")]
@@ -86,6 +96,8 @@ pub struct LibraryBook {
     /// Format of the first asset ("txt", "epub" or "pdf"); empty when none.
     pub format: String,
     pub generated: Option<String>,
+    pub source_size: u64,
+    pub generated_size: Option<u64>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -178,7 +190,10 @@ impl Catalog {
                     coalesce((SELECT a.added_at FROM asset a WHERE a.book_id=b.id
                               ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), b.created_at),
                     coalesce((SELECT a.format FROM asset a WHERE a.book_id=b.id
-                              ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), ''), (SELECT id FROM asset WHERE book_id=b.id AND conversion IS NOT NULL LIMIT 1)
+                              ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), ''),
+                    (SELECT id FROM asset WHERE book_id=b.id AND conversion IS NOT NULL ORDER BY id LIMIT 1),
+                    coalesce((SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NULL ORDER BY added_at,id LIMIT 1),0),
+                    (SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NOT NULL ORDER BY id LIMIT 1)
              FROM book b ORDER BY b.sort_title,b.id",
         )?;
         let mut authors = self.db.prepare(
@@ -195,6 +210,8 @@ impl Catalog {
                 added_at: r.get(3)?,
                 format: r.get(4)?,
                 generated: r.get(5)?,
+                source_size: r.get(6)?,
+                generated_size: r.get(7)?,
             })
         })?;
         let mut out = Vec::new();

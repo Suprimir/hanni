@@ -1,5 +1,5 @@
 //! Folder export is a verified file copy, not a device import receipt.
-use super::{Catalog, Error, Result, storage::preflight};
+use super::{Catalog, Destination, Error, Result, storage::preflight};
 use crate::layout::{key, portable};
 use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
@@ -130,6 +130,17 @@ impl Catalog {
         asset: Option<&str>,
         folder: &Path,
         stem: &str,
+        progress: impl FnMut(u8) -> bool,
+    ) -> Result<Receipt> {
+        self.export_to(id, asset, &Destination::inspect(folder)?, stem, progress)
+    }
+
+    pub fn export_to(
+        &self,
+        id: &str,
+        asset: Option<&str>,
+        destination: &Destination,
+        stem: &str,
         mut progress: impl FnMut(u8) -> bool,
     ) -> Result<Receipt> {
         if stem.is_empty()
@@ -140,14 +151,15 @@ impl Catalog {
         {
             return Err(Error::ExportName);
         }
-        let folder = folder.canonicalize().map_err(|_| Error::ExportFolder)?;
+        let pin = destination.pin()?;
+        let folder = destination.path().to_owned();
         if !folder.is_dir() || folder.starts_with(self.books.parent().ok_or(Error::Invalid)?) {
             return Err(Error::ExportFolder);
         }
         // The same mount point can expose a different folder after removal.
         let mut hash = Sha256::new();
         hash.update(folder.as_os_str().as_encoded_bytes());
-        hash.update(stamp(&folder.metadata()?).as_bytes());
+        hash.update(stamp(&pin.metadata()?).as_bytes());
         let journal = format!(
             "export:{}",
             hash.finalize()
@@ -155,7 +167,15 @@ impl Catalog {
                 .map(|v| format!("{v:02x}"))
                 .collect::<String>()
         );
-        self.recover_export(&folder, &journal)?;
+        // Keep all writes on the reviewed directory even if a mount is replaced.
+        #[cfg(target_os = "linux")]
+        let pinned = {
+            use std::os::fd::AsRawFd;
+            PathBuf::from(format!("/proc/self/fd/{}", pin.as_raw_fd()))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let pinned = folder.clone();
+        self.recover_export(&pinned, &journal)?;
         let source = self.file_for(id, asset).map_err(|_| Error::Damaged)?;
         let (size, sha256) = self.expected(id, asset)?;
         let mut input = File::open(&source)?;
@@ -171,14 +191,15 @@ impl Catalog {
             Some("txt") => "txt",
             _ => return Err(Error::UnsupportedExport),
         };
-        let path = folder.join(format!("{stem}.{ext}"));
+        let path = pinned.join(format!("{stem}.{ext}"));
         available(&path)?;
-        preflight(&folder, &path, size)?;
+        preflight(&pinned, &folder.join(format!("{stem}.{ext}")), size)?;
         if !progress(0) {
             return Err(Error::ExportCancelled);
         }
         let token = Uuid::new_v4();
-        let stage = folder.join(format!(".hanni-{token}.part"));
+        destination.pin()?;
+        let stage = pinned.join(format!(".hanni-{token}.part"));
         let mut options = File::options();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -255,6 +276,7 @@ impl Catalog {
             if !progress(100) {
                 return Err(Error::ExportCancelled);
             }
+            destination.pin()?;
             let meta = stage.symlink_metadata()?;
             if !meta.is_file()
                 || stamp(&meta) != identity
@@ -274,8 +296,8 @@ impl Catalog {
         })();
         // A disconnected volume can prevent removal. Retain its journal until retry.
         if result.is_err() {
-            if stage.symlink_metadata().is_ok() {
-                let _ = self.recover_export(&folder, &journal);
+            if destination.pin().is_ok() && stage.symlink_metadata().is_ok() {
+                let _ = self.recover_export(&pinned, &journal);
             }
         } else {
             let _ = self
@@ -283,6 +305,13 @@ impl Catalog {
                 .execute("DELETE FROM catalog_meta WHERE key=?1", [journal]);
         }
         result?;
-        Ok(Receipt { path, size, sha256 })
+        #[cfg(target_os = "linux")]
+        pin.sync_all().map_err(|_| Error::ExportSync)?;
+        destination.pin().map_err(|_| Error::ExportSync)?;
+        Ok(Receipt {
+            path: folder.join(format!("{stem}.{ext}")),
+            size,
+            sha256,
+        })
     }
 }

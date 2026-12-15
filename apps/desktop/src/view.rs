@@ -618,9 +618,11 @@ fn choose_folder(_: &mut State, tx: &mut Tx) {
             let Some(e) = s.export.as_mut() else { return };
             match result {
                 Ok(Some(path)) => {
-                    e.folder = Some(path);
+                    e.pending = true;
+                    e.folder = None;
+                    e.drives.clear();
                     e.error.clear();
-                    tx.focus("export-name", true);
+                    s.send(Job::InspectDestination(path));
                 }
                 Ok(None) => tx.focus("folder", true),
                 Err(_) => {
@@ -644,12 +646,35 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
             .color(p.ink)
     };
     let mut body = col().w(w).py(28.).gap(14.);
-    if let Some(receipt) = &e.receipt {
+    if e.pending {
+        body = body.child(
+            line(if e.receipt.is_some() {
+                "Unmounting drive…".into()
+            } else {
+                "Checking destinations…".into()
+            })
+            .live_region(rune::LiveRegion::Polite),
+        );
+    } else if let Some(receipt) = &e.receipt {
+        let dest = e.folder.as_ref().unwrap();
         let summary = format!(
-            "Verified {} bytes at {}. This confirms the folder copy only, not import by a reader.",
+            "Verified {} bytes at {}.",
             receipt.size,
             receipt.path.display()
         );
+        let next = if !e.error.is_empty() {
+            e.error.as_str()
+        } else if e.unmounted && dest.kobo {
+            "Volume unmounted. Check My Books on the reader after disconnecting."
+        } else if e.unmounted {
+            "Volume unmounted. Check the reader library after disconnecting."
+        } else if dest.kobo {
+            "Eject the drive, then check My Books on the reader. Import is not confirmed."
+        } else if dest.removable {
+            "Eject the drive, then check the reader library. Import is not confirmed."
+        } else {
+            "This confirms the folder copy only, not import by a reader."
+        };
         body = body
             .child(
                 heading("Folder copy verified", 26., p)
@@ -657,9 +682,28 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                     .w_full(),
             )
             .child(line(summary.clone()))
+            .child(line(next.into()))
             .child(label("SHA-256", 14., p.soft))
-            .child(line(receipt.sha256.clone()))
-            .child(primary("export-done", "Done", p, State::close_export).description(summary));
+            .child(line(receipt.sha256.clone()));
+        #[cfg(target_os = "linux")]
+        if dest.removable && dest.mount_root && !e.unmounted {
+            body = body.child(
+                action("unmount", "Unmount volume", p, |s, tx| {
+                    if let Some(e) = s.export.as_mut()
+                        && let Some(dest) = e.folder.clone()
+                    {
+                        e.pending = true;
+                        s.send(Job::Unmount(dest));
+                        tx.announce("Unmounting volume", rune::LiveRegion::Polite)
+                    }
+                })
+                .border(1., p.line),
+            );
+        }
+        body = body.child(
+            primary("export-done", "Done", p, State::close_export)
+                .description(format!("{summary} {next}")),
+        );
     } else if e.cancel.is_some() {
         body = body
             .child(heading(
@@ -729,6 +773,47 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 .border(1., p.line),
             );
         }
+        #[cfg(target_os = "linux")]
+        {
+            body = body.child(
+                action("drives", "Find mounted drives", p, |s, tx| {
+                    if let Some(e) = s.export.as_mut() {
+                        e.pending = true;
+                        e.folder = None;
+                        e.drives.clear();
+                        e.error.clear();
+                        s.send(Job::Drives);
+                        tx.announce("Looking for mounted drives", rune::LiveRegion::Polite);
+                    }
+                })
+                .description(e.error.clone())
+                .border(1., p.line),
+            );
+            for (i, drive) in e.drives.iter().enumerate() {
+                let kind = if drive.kobo {
+                    "Kobo folder detected"
+                } else {
+                    "Removable drive"
+                };
+                let status = if drive.read_only {
+                    "Read-only".into()
+                } else {
+                    format!("{:.1} MiB free", drive.available as f64 / 1048576.)
+                };
+                let name = format!("{}  ·  {status}", drive.path().display());
+                let drive = drive.clone();
+                body = body.child(label(kind, 14., p.soft)).child(
+                    action("drive", &name, p, move |s, tx| {
+                        if let Some(e) = s.export.as_mut() {
+                            e.select(drive.clone(), tx)
+                        }
+                    })
+                    .key(format!("drive-{i}"))
+                    .description(kind)
+                    .border(1., p.line),
+                );
+            }
+        }
         body = body
             .child(
                 action(
@@ -741,7 +826,11 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                     p,
                     choose_folder,
                 )
-                .description(reason)
+                .description(if e.folder.is_none() && !e.error.is_empty() {
+                    e.error.clone()
+                } else {
+                    reason.into()
+                })
                 .border(1., p.line),
             )
             .child(label(
@@ -763,7 +852,7 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                     .key("export-name"),
             );
         if let Some(folder) = &e.folder {
-            let target = folder.join(format!("{}.{ext}", e.name.text));
+            let target = folder.path().join(format!("{}.{ext}", e.name.text));
             let dest = target.display().to_string();
             body = body
                 .child(label("Destination", 14., p.soft))
@@ -771,19 +860,42 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
             if !e.error.is_empty() {
                 body = body.child(line(e.error.clone()))
             }
-            body = body.child(
-                primary(
-                    "copy-export",
-                    if e.error.is_empty() {
-                        "Copy and verify"
-                    } else {
-                        "Retry"
-                    },
-                    p,
-                    State::copy_export,
-                )
-                .description(format!("{} {dest}", e.error)),
+            let size = if e.use_epub {
+                e.book.generated_size.unwrap_or(e.book.source_size)
+            } else {
+                e.book.source_size
+            };
+            let space = format!(
+                "{size} bytes to copy  ·  {:.1} MiB free",
+                folder.available as f64 / 1048576.
             );
+            body = body.child(line(space.clone()));
+            let warning = if folder.read_only {
+                Some("This volume is read-only. Choose a writable folder.")
+            } else if size.saturating_add(1048576) > folder.available {
+                Some(
+                    "Not enough space including the 1 MiB reserve. Free space and select the folder again.",
+                )
+            } else {
+                None
+            };
+            if let Some(warning) = warning {
+                body = body.child(line(warning.into()).live_region(rune::LiveRegion::Assertive));
+            } else {
+                body = body.child(
+                    primary(
+                        "copy-export",
+                        if e.error.is_empty() {
+                            "Copy and verify"
+                        } else {
+                            "Retry"
+                        },
+                        p,
+                        State::copy_export,
+                    )
+                    .description(format!("{} {dest}. {space}", e.error)),
+                );
+            }
         } else if !e.error.is_empty() {
             body = body.child(line(e.error.clone()))
         }

@@ -215,3 +215,48 @@ fn replacing_a_stage_does_not_publish_or_delete_the_replacement() {
         "unrelated"
     );
 }
+
+#[test]
+fn reviewed_folder_cannot_be_replaced_before_or_during_export() {
+    use hanni_desktop::catalog::Destination;
+    let (d, db, id) = setup();
+    for phase in [0, 1, 2] {
+        let folder = d.path().join(format!("drive-{phase}"));
+        let detached = d.path().join(format!("disconnected-{phase}"));
+        fs::create_dir(&folder).unwrap();
+        let reviewed = Destination::inspect(&folder).unwrap();
+        let replace = || {
+            fs::rename(&folder, &detached).unwrap();
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("marker"), "not the selected drive").unwrap();
+        };
+        if phase == 0 {
+            replace()
+        }
+        let result = db.export_to(&id, None, &reviewed, "Test", |progress| {
+            if (phase == 1 && progress == 0) || (phase == 2 && progress == 100) {
+                replace()
+            }
+            true
+        });
+        assert!(matches!(result, Err(Error::DestinationChanged)));
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+        assert!(!detached.join("Test.txt").exists());
+        fs::rename(&folder, d.path().join(format!("other-{phase}"))).unwrap();
+        fs::rename(&detached, &folder).unwrap();
+        db.export_file(&id, None, &folder, "Test", |_| true)
+            .unwrap();
+        assert!(parts(&folder).is_empty());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn plain_folder_with_a_kobo_marker_is_not_a_device() {
+    use hanni_desktop::catalog::Destination;
+    let d = tempdir().unwrap();
+    fs::create_dir(d.path().join(".kobo")).unwrap();
+    let dest = Destination::inspect(d.path()).unwrap();
+    assert!(!dest.kobo && !dest.removable);
+    assert!(!dest.unmount());
+}

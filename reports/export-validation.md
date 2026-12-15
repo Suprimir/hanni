@@ -47,3 +47,33 @@ copy and verification, permission denial and reconnection after interruption.
 - A separate catalog import and export ran under `unshare -Urn` with
   `strace -f -e trace=network`. No IPv4 or IPv6 socket events were recorded.
   This probe covers the local file workflow and its children.
+
+## Mounted destination checks — 0.4.0
+
+On CachyOS Linux x86_64, used a private mount and network namespace with
+a 32 MiB tmpfs at `/mnt/My Reader`. A private view of `/sys/dev/block`
+supplied the removable flag. The test volume contained an empty `.kobo`
+directory. This is a simulated destination, not a physical Kobo.
+
+- In Weston, keyboard navigation selected the discovered volume and copied
+  `Viaje.epub`. The destination displayed 32 MiB free and 1,706 bytes to
+  copy. Its SHA-256 matched the source recorded above. `strace -f` recorded
+  zero Internet socket events for the isolated application and children.
+- A test double for `gio mount --unmount` checked the exact argument list,
+  hashed the exported file and unmounted only the private tmpfs. Hanni
+  checked the mount table before reporting success. Real GIO integration
+  with removable hardware, physical eject and device import remain untested.
+- With no drives present, Orca initially missed the result. Moving focus
+  to the folder action with the result as its description fixed this.
+  A keyboard-only retest announced the missing drive, selected a regular
+  folder and read out size, free space and the verified copy receipt.
+- A separate probe changed the mount to read-only, removed it, then mounted
+  another tmpfs over the same directory. Export rejected all three stale
+  or read-only selections. The underlying directory and replacement volume
+  remained empty until a fresh selection. `cargo test -p hanni-desktop
+  --test export` also covers path replacement during copying and publication.
+
+For physical validation, record the host OS, model, firmware and USB route.
+Compare the exported hash before ejecting, check the title in the reader's
+library, open it, restart offline and reopen it. Do not count a successful
+copy or unmount as a device import.

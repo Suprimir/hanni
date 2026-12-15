@@ -112,6 +112,8 @@ confirm the intended reading benefit.
   preview and an editable filename. Offer conversion for TXT-only books.
 - [x] Stage, verify and publish without overwriting. Handle cancellation,
   retry and cleanup. See [Linux folder checks](reports/export-validation.md).
+- [x] Discover mounted Linux volumes, check the reviewed destination and
+  offer a non-forced unmount. Tested with simulated removable storage.
 - [ ] When hardware is available, validate a physical reader and route.
   A mounted Kobo Clara BW over USB is a candidate.
 

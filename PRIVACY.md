@@ -20,6 +20,11 @@ While a copy is pending, the local catalog records a hashed folder identifier,
 a random staging name and file identity for cleanup after interruption.
 It does not add your library database or recovery JSON to the export.
 
+On Linux, drive discovery reads the local mount table and system device
+attributes. Hanni checks for a .kobo directory on removable storage without
+opening the reader database. A user-requested unmount passes the selected
+mount path to GIO.
+
 ## If you choose to report a bug
 
 In a future version, **Report a problem** will prepare a technical summary

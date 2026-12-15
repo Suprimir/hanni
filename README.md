@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.3.0** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.4.0** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text and export either format to a folder on Linux.
 
@@ -138,6 +138,24 @@ See [conversion validation](reports/conversion-validation.md).
 Export copies the selected file as-is. Catalog edits do not change the
 embedded metadata. Protected or unsupported inputs cannot be exported.
 See the [folder export checks](reports/export-validation.md).
+
+#### Mounted drives on Linux
+
+In **Export to folder…**, choose **Find mounted drives**. Hanni checks for
+mounted USB and removable volumes under `/run/media`, `/media` and `/mnt`.
+If yours is missing, mount it in the file manager, then scan again or use
+**Choose folder…**. Hanni never mounts a drive automatically.
+
+Select a destination to review the path, file size and available space.
+Read-only destinations are blocked. If the volume disconnects or changes,
+select it again before retrying. A `.kobo` folder on a removable volume
+enables a reminder to check **My Books**; it does not identify the model.
+
+At the root of a detected drive, **Unmount volume** asks GIO to unmount
+that volume without forcing it. Close open files and use your file manager
+if the request fails. Unmounting one volume does not eject a whole disk.
+After safe removal, confirm that the reader actually lists and opens the book.
+Physical reader compatibility has not yet been verified.
 
 ### Back up, restore and repair
 

@@ -6,6 +6,21 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Uses catalog schema 4, unchanged from 0.3.0.
+
+### Added
+
+- Find mounted removable drives on Linux and preview available space
+  and file size. Offer a volume unmount after a verified root-folder copy.
+
+### Fixed
+
+- Stop an export if the selected volume disappears or another folder
+  takes its place. A disconnected mount point can no longer silently
+  redirect the copy to the underlying directory on Linux.
+
 ## [0.3.0] - 2026-12-15
 
 Uses the same schema 4 as 0.2.0. Back up the closed library before
