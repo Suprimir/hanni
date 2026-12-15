@@ -82,6 +82,37 @@ records the full book UUID. Catalog edits should not rename files automatically.
 This command prints a draft for an empty destination. It generates fresh IDs
 per run and writes neither the book nor the JSON to disk.
 
+## Try the persistent catalog
+
+Use a new local directory for this development example. Each invocation opens
+the library exclusively, creating it if needed, then closes it on exit.
+
+```sh
+cargo run --locked -p hanni-desktop --example catalog -- ./library import "path/to/book.epub"
+cargo run --locked -p hanni-desktop --example catalog -- ./library search
+cargo run --locked -p hanni-desktop --example catalog -- ./library search "Asimov"
+cargo run --locked -p hanni-desktop --example catalog -- ./library rename BOOK_ID "New title"
+cargo run --locked -p hanni-desktop --example catalog -- ./library credit BOOK_ID illustrator "Alex Lee"
+cargo run --locked -p hanni-desktop --example catalog -- ./library link OTHER_BOOK_ID illustrator CONTRIBUTOR_ID
+```
+
+Replace uppercase placeholders with the UUIDs printed by the commands.
+Import copies one EPUB, verifies its SHA-256 and keeps the source intact.
+A matching hash and size return the existing ID without another copy.
+The current reader imports the first creator as an author. Add other credits
+explicitly: `credit` creates a new identity and `link` reuses one. Roles are
+`author`, `editor`, `translator`, `illustrator` and `other`. Search matches
+literal text in titles and contributor names using Unicode case folding.
+
+`library.db` is authoritative. The [SQLite schema](apps/desktop/src/catalog/001.sql)
+stores relative names. Edits update the catalog and `metadata.json` without
+renaming or rewriting EPUBs. On restart, Hanni verifies pending publications
+and retries pending metadata writes. Conflicting files require review.
+
+For a backup, close Hanni and copy the entire library directory. Restore it
+to an empty location, run `search` there and check file hashes against
+`metadata.json`. A metadata file alone is not a complete backup.
+
 ## Privacy
 
 Hanni is designed for offline use without telemetry. Read about

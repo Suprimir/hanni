@@ -8,6 +8,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Local SQLite catalog example with verified EPUB copies, edition-specific
+  credits, title edits, Unicode search and interrupted import recovery.
 - Read-only EPUB metadata preview for development, with a filename fallback.
 - Managed library layout preview with readable ebook filenames and a draft
   recovery record.

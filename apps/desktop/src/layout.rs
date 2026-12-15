@@ -46,6 +46,18 @@ impl ManagedLayout {
         }
     }
 
+    pub(crate) fn id(&self) -> Uuid {
+        self.id
+    }
+
+    pub(crate) fn first_asset_id(&self) -> Option<Uuid> {
+        self.files.first().map(|asset| asset.id)
+    }
+
+    pub(crate) fn preview(&self) -> &Preview {
+        &self.book
+    }
+
     pub fn folder(&self) -> &str {
         &self.folder
     }
@@ -128,8 +140,13 @@ fn folder_name(book: &Preview, id: Uuid, length: usize) -> String {
     format!("{} [{}]", portable(&title, 96), &hex[..length])
 }
 
+/// Version 1 comparison key shared by the planner and the catalog.
+pub(crate) fn key(value: &str) -> String {
+    value.nfd().default_case_fold().nfd().collect()
+}
+
 fn equivalent(a: &str, b: &str) -> bool {
-    a.chars().canonical_caseless_match(b.chars())
+    key(a) == key(b)
 }
 
 fn portable(value: &str, budget: usize) -> String {

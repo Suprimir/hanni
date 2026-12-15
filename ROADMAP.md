@@ -52,7 +52,7 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   and probe identity, duplicate handling, and recovery in Python.
 - [x] Give contributors independent UUIDs and scope roles and credit order
   to each edition through `contribution`. Never merge people by name alone.
-- [ ] Validate the proposal with Rust and rusqlite, including a restore
+- [x] Validate the proposal with Rust and rusqlite, including a restore
   into a new library and a check that edited metadata survives.
 - [ ] Compare managed copies with links to existing files. Prototype managed
   copies first. Record the space cost, backup strategy, and behavior when
@@ -69,9 +69,10 @@ and a screen reader. Physical e-reader selection can wait until M3.
 
 - [ ] Import one file at a time. Preview the source, library location, and
   space required. Preserve the original and make both locations discoverable.
-- [ ] Persist the planned IDs and relative paths. Check destination length
-  and reserve names without overwriting. Regenerate `metadata.json` from
-  committed catalog data and verify recovery after moving the library.
+- [x] Persist managed EPUB IDs and relative paths. Reserve names without
+  overwriting and regenerate pending `metadata.json` files from the catalog.
+- [ ] Check destination length before staging and present recovery conflicts
+  without blocking access to unaffected records.
 - [ ] Show cover, title, and author with text fallbacks. Allow local metadata
   edits, search by title or author, and opening in an external reader.
 - [ ] Offer to skip identical files without merging distinct editions.
