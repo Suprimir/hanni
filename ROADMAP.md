@@ -48,6 +48,10 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
 - [ ] Validate the file chooser,
   searchable list, progress announcement, and retry dialog with keyboard
   and screen reader, including reduced motion.
+- [x] Research a [SQLite catalog model](reports/Hanni%20library%20data%20model.md)
+  and probe identity, duplicate handling, and recovery in Python.
+- [ ] Validate the proposal with Rust and rusqlite, including a restore
+  into a new library and a check that edited metadata survives.
 - [ ] Compare managed copies with links to existing files. Prototype managed
   copies first. Record the space cost, backup strategy, and behavior when
   the source moves. Keep book identity separate from file paths and hashes.
