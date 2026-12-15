@@ -155,7 +155,10 @@ At the root of a detected drive, **Unmount volume** asks GIO to unmount
 that volume without forcing it. Close open files and use your file manager
 if the request fails. Unmounting one volume does not eject a whole disk.
 After safe removal, confirm that the reader actually lists and opens the book.
-Physical reader compatibility has not yet been verified.
+The mounted-drive workflow has only been tested with simulated storage.
+A [separate USB MTP test](reports/export-validation.md#kindle-paperwhite-usb-probe--2026-12-15)
+confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
+Desktop MTP transfer is still in development.
 
 ### Back up, restore and repair
 

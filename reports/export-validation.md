@@ -2,8 +2,8 @@
 
 Scope: Linux x86_64 on CachyOS, nested Weston Wayland, GTK desktop
 portal, Orca and a local folder. No physical reader was mounted.
-A device import, safe eject and offline restart on an e-reader remain
-unverified.
+This folder test did not cover a physical reader. See the separate
+[Kindle USB probe](#kindle-paperwhite-usb-probe--2026-12-15) below.
 
 ## Reproduce
 
@@ -83,7 +83,8 @@ copy or unmount as a device import.
 Host: CachyOS Linux x86_64, kernel 7.3.8-1-cachyos-eac. The owner identified
 the reader as a 12th-generation Paperwhite. USB reported Paperwhite and
 `1949:9981`; libmtp 1.1.23 mapped that ID to a Scribe. Do not infer model
-or capacity from this identifier. MTP returned no firmware version.
+or capacity from this identifier. The owner reported firmware
+`5.18.5.0.1` from the Kindle settings; MTP returned no firmware version.
 
 Hanni 0.4.0 imported and exported a synthetic UTF-8 TXT in a disposable
 library. A separate libmtp probe copied it over USB to
@@ -96,5 +97,6 @@ and final readback shared SHA-256
 
 The owner confirmed that the Kindle listed and opened the document,
 displayed the accents and ñ correctly, and showed the final code
-`LUNA 42`. Reopening after an offline restart remains unverified.
+`LUNA 42`. The owner then enabled airplane mode, restarted the Kindle
+and successfully reopened the same TXT while still offline.
 This probe does not establish atomic MTP publication or desktop MTP support.

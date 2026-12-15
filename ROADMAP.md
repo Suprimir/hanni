@@ -116,7 +116,8 @@ confirm the intended reading benefit.
   offer a non-forced unmount. Tested with simulated removable storage.
 - [x] Verify TXT transfer, indexing and display on a Kindle Paperwhite
   (12th generation) using a separate USB MTP probe.
-- [ ] Record the Kindle firmware and confirm reopening after an offline restart.
+- [x] Confirm TXT reopening after a restart in airplane mode on Kindle
+  firmware `5.18.5.0.1`.
 - [ ] Integrate MTP transfer into the desktop with safe handling of failed
   renames and interrupted uploads.
 
