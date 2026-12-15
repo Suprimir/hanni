@@ -30,6 +30,9 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
 
 ## M0 — Define the library prototype
 
+- [x] Choose a [two-crate modular monolith](reports/Hanni%20modular%20architecture.md).
+  Keep library policy in `hanni-core` and compose adapters in `hanni-desktop`.
+
 - [x] Select Rust with Rune and Rune Kit for the desktop UI. Both Linux
   prototypes sustained roughly 60 requested updates per second with 10,000
   synthetic records. Hands-on review favored the continuity of Rune's
