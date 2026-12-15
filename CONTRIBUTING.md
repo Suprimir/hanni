@@ -100,8 +100,21 @@ from the repository root.
 - For visual changes, a screenshot and the results of keyboard-only navigation.
 - For conversions, how you checked the output and preserved the original.
 
-While the project is documentation-only, check relative links, examples, and
-whitespace. Build and test commands will be added with the Cargo workspace.
+## Local checks
+
+Use stable Rust with rustfmt and Clippy. The initial headless workspace was
+tested with Rust 1.99.1 on Linux. From the repository root, run:
+
+```sh
+cargo fmt --all -- --check
+cargo build --workspace --examples --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo tree --locked -p hanni-core
+```
+
+Keep the core free of UI and parser dependencies. For documentation changes,
+check relative links, examples, and whitespace.
 
 ## Versioning and releases
 

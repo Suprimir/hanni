@@ -189,7 +189,6 @@ to catch whitespace errors. For documentation, verify relative links and example
 EditorConfig applies defaults in compatible editors; it does not enforce them
 in Git.
 
-When adding the Cargo workspace, document
-commands for formatting checks, linting, static analysis, and tests in
-[CONTRIBUTING.md](CONTRIBUTING.md). Run the same checks locally and in CI.
+Run the [workspace checks](CONTRIBUTING.md#local-checks) locally and use
+the same commands when setting up CI.
 Keep formatting checks read-only in CI and explain any narrow suppressions.

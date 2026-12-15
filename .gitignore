@@ -9,6 +9,7 @@
 /exports/
 
 # Build and test output
+/target/
 /build/
 /dist/
 /coverage/

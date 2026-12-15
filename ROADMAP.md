@@ -32,6 +32,8 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
 
 - [x] Choose a [two-crate modular monolith](reports/Hanni%20modular%20architecture.md).
   Keep library policy in `hanni-core` and compose adapters in `hanni-desktop`.
+- [x] Verify the offline preview contract with a fixture reader and a real
+  EPUB metadata reader. The first proof runs without a window.
 
 - [x] Select Rust with Rune and Rune Kit for the desktop UI. Both Linux
   prototypes sustained roughly 60 requested updates per second with 10,000

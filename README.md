@@ -44,6 +44,19 @@ Ask a newcomer to add a sample book, restart Hanni, and find and open
 the book without button hints. Check whether they can identify the original
 and the library copy. Repeat with a keyboard alone and a screen reader.
 
+## Try the metadata preview
+
+With stable Rust installed, run the headless example from the repository root:
+
+```sh
+cargo run --locked -p hanni-desktop --example preview -- "path/to/book.epub"
+```
+
+This prototype reads the first title and creator from the first EPUB package.
+It uses the filename when the title is missing. It reads UTF-8 metadata
+from stored or deflated entries without extracting files or importing the book.
+It does not validate the whole publication. See [local checks](CONTRIBUTING.md#local-checks).
+
 ## Privacy
 
 Hanni is designed for offline use without telemetry. Read about
