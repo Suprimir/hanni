@@ -131,3 +131,17 @@ verified copy. The displayed SHA-256 matched the original TXT:
 The owner confirmed that the second document appeared correctly in the
 Kindle library. Linux recorded a USB disconnect in the same second as
 the successful readback. The cause remains under investigation.
+
+### Rear motherboard USB port, read-only control
+
+On 2026-12-15 the same Paperwhite used Linux port `5-1` rather than
+front port `1-3`. After enumeration, the reader stayed present for a
+15-second passive interval and another 15 seconds after the 0.5.1 helper
+read storage information. At 15:38:33 the test closed the helper's input
+without sending a filename or book. The kernel logged a USB disconnect
+at 15:38:34.002209 during session teardown. The device remained absent
+for the next ten seconds. No upload was requested.
+
+This reproduces the disconnect without a write or the front port. The
+timing implicates session teardown but does not distinguish libmtp's
+release behavior from the reader firmware or host USB stack.
