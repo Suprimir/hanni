@@ -6,6 +6,8 @@ e-reader without having to look up which formats it supports.
 
 **Status:** Product planning. There is no application to install yet.
 
+See the [roadmap](ROADMAP.md) for the proposed MVP and how to verify it.
+
 ## Product vision
 
 Someone who wants to read a book tonight may know their device but not the
