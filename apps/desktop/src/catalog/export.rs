@@ -1,0 +1,288 @@
+//! Folder export is a verified file copy, not a device import receipt.
+use super::{Catalog, Error, Result, storage::preflight};
+use crate::layout::{key, portable};
+use rusqlite::OptionalExtension;
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Seek, Write},
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+#[derive(Debug)]
+pub struct Receipt {
+    pub path: PathBuf,
+    pub size: u64,
+    pub sha256: String,
+}
+
+pub fn suggested_name(title: &str) -> String {
+    let base = title
+        .rsplit_once('.')
+        .filter(|(_, ext)| ext.eq_ignore_ascii_case("epub") || ext.eq_ignore_ascii_case("txt"))
+        .map_or(title, |(base, _)| base);
+    portable(base, 160)
+}
+
+fn available(path: &Path) -> Result<()> {
+    let name = key(path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::ExportName)?);
+    for entry in fs::read_dir(path.parent().ok_or(Error::ExportFolder)?)? {
+        if key(&entry?.file_name().to_string_lossy()) == name {
+            return Err(Error::Occupied);
+        }
+    }
+    Ok(())
+}
+
+fn check_epub(file: &mut File) -> Result<()> {
+    let mut zip = zip::ZipArchive::new(file).map_err(|_| Error::UnsupportedExport)?;
+    if zip.index_for_name("META-INF/rights.xml").is_some() {
+        return Err(Error::UnsupportedExport);
+    }
+    if zip.index_for_name("META-INF/encryption.xml").is_some() {
+        let mut xml = String::new();
+        zip.by_name("META-INF/encryption.xml")
+            .map_err(|_| Error::UnsupportedExport)?
+            .take(262145)
+            .read_to_string(&mut xml)
+            .map_err(|_| Error::UnsupportedExport)?;
+        if xml.len() > 262144 {
+            return Err(Error::UnsupportedExport);
+        }
+        let doc = roxmltree::Document::parse(&xml).map_err(|_| Error::UnsupportedExport)?;
+        let mut methods = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("EncryptionMethod"))
+            .peekable();
+        // Standard font obfuscation alone does not restrict copying an EPUB.
+        if methods.peek().is_none()
+            || methods.any(|n| {
+                !matches!(
+                    n.attribute("Algorithm"),
+                    Some("http://www.idpf.org/2008/embedding" | "http://ns.adobe.com/pdf/enc#RC")
+                )
+            })
+        {
+            return Err(Error::UnsupportedExport);
+        }
+    }
+    for index in 0..zip.len() {
+        if zip
+            .by_index_raw(index)
+            .map_err(|_| Error::UnsupportedExport)?
+            .encrypted()
+        {
+            return Err(Error::UnsupportedExport);
+        }
+    }
+    Ok(())
+}
+
+fn stamp(meta: &fs::Metadata) -> String {
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        meta.ino()
+    };
+    #[cfg(not(unix))]
+    let inode = 0;
+    format!("{inode}:{:?}", meta.created().ok())
+}
+
+impl Catalog {
+    // Only examine the exact randomized name recorded by this catalog, and only
+    // after the user selects the same directory again. Never sweep by prefix.
+    fn recover_export(&self, folder: &Path, journal: &str) -> Result<()> {
+        if !folder.is_dir() {
+            return Err(Error::ExportFolder);
+        }
+        let old: Option<String> = self
+            .db
+            .query_row(
+                "SELECT value FROM catalog_meta WHERE key=?1",
+                [journal],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(old) = old else { return Ok(()) };
+        let (token, identity) = old.split_once(':').ok_or(Error::Conflict)?;
+        let token = Uuid::parse_str(token).map_err(|_| Error::Conflict)?;
+        let path = folder.join(format!(".hanni-{token}.part"));
+        match path.symlink_metadata() {
+            Ok(meta) if meta.is_file() && stamp(&meta) == identity => fs::remove_file(path)?,
+            Ok(_) => return Err(Error::Conflict),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        self.db
+            .execute("DELETE FROM catalog_meta WHERE key=?1", [journal])?;
+        Ok(())
+    }
+
+    /// Progress runs on the worker. Returning false cancels before publication.
+    pub fn export_file(
+        &self,
+        id: &str,
+        asset: Option<&str>,
+        folder: &Path,
+        stem: &str,
+        mut progress: impl FnMut(u8) -> bool,
+    ) -> Result<Receipt> {
+        if stem.is_empty()
+            || stem.starts_with('.')
+            || suggested_name(stem) != stem
+            || stem.to_lowercase().ends_with(".epub")
+            || stem.to_lowercase().ends_with(".txt")
+        {
+            return Err(Error::ExportName);
+        }
+        let folder = folder.canonicalize().map_err(|_| Error::ExportFolder)?;
+        if !folder.is_dir() || folder.starts_with(self.books.parent().ok_or(Error::Invalid)?) {
+            return Err(Error::ExportFolder);
+        }
+        // The same mount point can expose a different folder after removal.
+        let mut hash = Sha256::new();
+        hash.update(folder.as_os_str().as_encoded_bytes());
+        hash.update(stamp(&folder.metadata()?).as_bytes());
+        let journal = format!(
+            "export:{}",
+            hash.finalize()
+                .iter()
+                .map(|v| format!("{v:02x}"))
+                .collect::<String>()
+        );
+        self.recover_export(&folder, &journal)?;
+        let source = self.file_for(id, asset).map_err(|_| Error::Damaged)?;
+        let (size, sha256) = self.expected(id, asset)?;
+        let mut input = File::open(&source)?;
+        if input.metadata()?.len() != size {
+            return Err(Error::Damaged);
+        }
+        let ext = match source.extension().and_then(|v| v.to_str()) {
+            Some("epub") => {
+                check_epub(&mut input)?;
+                input.rewind()?;
+                "epub"
+            }
+            Some("txt") => "txt",
+            _ => return Err(Error::UnsupportedExport),
+        };
+        let path = folder.join(format!("{stem}.{ext}"));
+        available(&path)?;
+        preflight(&folder, &path, size)?;
+        if !progress(0) {
+            return Err(Error::ExportCancelled);
+        }
+        let token = Uuid::new_v4();
+        let stage = folder.join(format!(".hanni-{token}.part"));
+        let mut options = File::options();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut output = options.open(&stage)?;
+        let mut temp = tempfile::TempPath::try_from_path(&stage)?;
+        let identity = stamp(&output.metadata()?);
+        let record = format!("{token}:{identity}");
+        self.db.execute(
+            "INSERT INTO catalog_meta(key,value) VALUES(?1,?2)",
+            [&journal, &record],
+        )?;
+        // From here cleanup is explicit so a replaced path cannot be deleted on drop.
+        temp.disable_cleanup(true);
+        let result = (|| -> Result<()> {
+            let mut buf = [0; 65536];
+            let mut written = 0;
+            loop {
+                let n = input.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                written += n as u64;
+                if written > size {
+                    return Err(Error::Damaged);
+                }
+                output.write_all(&buf[..n])?;
+                if !progress((written * 50 / size.max(1)) as u8) {
+                    return Err(Error::ExportCancelled);
+                }
+            }
+            if written != size {
+                return Err(Error::Damaged);
+            }
+            output.sync_all()?;
+            let modified = output.metadata()?.modified()?;
+            drop(output);
+            if !stage.symlink_metadata()?.is_file() {
+                return Err(Error::Conflict);
+            }
+            let mut copy = File::open(&stage)?;
+            if stamp(&copy.metadata()?) != identity {
+                return Err(Error::Conflict);
+            }
+            let mut digest = Sha256::new();
+            let mut read = 0;
+            loop {
+                let n = copy.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                read += n as u64;
+                if read > size {
+                    return Err(Error::Damaged);
+                }
+                digest.update(&buf[..n]);
+                if !progress(50 + (read * 49 / size.max(1)) as u8) {
+                    return Err(Error::ExportCancelled);
+                }
+            }
+            let actual: String = digest
+                .finalize()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            if read != size || actual != sha256 {
+                return Err(Error::Damaged);
+            }
+            drop(copy);
+            available(&path)?;
+            if !progress(100) {
+                return Err(Error::ExportCancelled);
+            }
+            let meta = stage.symlink_metadata()?;
+            if !meta.is_file()
+                || stamp(&meta) != identity
+                || meta.len() != size
+                || meta.modified()? != modified
+            {
+                return Err(Error::Conflict);
+            }
+            temp.persist_noclobber(&path).map_err(|e| {
+                if e.error.kind() == io::ErrorKind::AlreadyExists {
+                    Error::Occupied
+                } else {
+                    Error::Io(e.error)
+                }
+            })?;
+            Ok(())
+        })();
+        // A disconnected volume can prevent removal. Retain its journal until retry.
+        if result.is_err() {
+            if stage.symlink_metadata().is_ok() {
+                let _ = self.recover_export(&folder, &journal);
+            }
+        } else {
+            let _ = self
+                .db
+                .execute("DELETE FROM catalog_meta WHERE key=?1", [journal]);
+        }
+        result?;
+        Ok(Receipt { path, size, sha256 })
+    }
+}

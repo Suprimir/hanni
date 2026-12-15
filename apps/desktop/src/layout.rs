@@ -151,7 +151,7 @@ fn equivalent(a: &str, b: &str) -> bool {
     key(a) == key(b)
 }
 
-fn portable(value: &str, budget: usize) -> String {
+pub(crate) fn portable(value: &str, budget: usize) -> String {
     let mut name = String::new();
     for c in value.nfc() {
         match c {

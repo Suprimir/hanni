@@ -15,6 +15,11 @@ the source hash, converter version, language and text layout settings.
 The EPUB contains the book text, title and credited authors. Hanni does
 not send the text to a conversion or speech service.
 
+Folder export writes the selected book to the destination you choose.
+While a copy is pending, the local catalog records a hashed folder identifier,
+a random staging name and file identity for cleanup after interruption.
+It does not add your library database or recovery JSON to the export.
+
 ## If you choose to report a bug
 
 In a future version, **Report a problem** will prepare a technical summary

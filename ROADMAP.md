@@ -108,13 +108,12 @@ confirm the intended reading benefit.
 
 ## M3 — Export and transfer
 
-- [ ] Start with a folder. Pick a physical reader and route for device
-  testing when available. A mounted Kobo Clara BW over USB is a candidate.
-- [ ] Show the chosen format, reason, destination, and editable filename.
-  Prefer a compatible existing file. Offer conversion only when useful.
-  Explain unsupported or protected inputs without modifying them.
-- [ ] Stage and verify the copy. Recheck name conflicts before writing.
-  Support cancel and retry. Distinguish a verified copy from device import.
+- [x] Export to a folder with format selection, a reason, a destination
+  preview and an editable filename. Offer conversion for TXT-only books.
+- [x] Stage, verify and publish without overwriting. Handle cancellation,
+  retry and cleanup. See [Linux folder checks](reports/export-validation.md).
+- [ ] When hardware is available, validate a physical reader and route.
+  A mounted Kobo Clara BW over USB is a candidate.
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require

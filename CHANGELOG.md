@@ -6,6 +6,19 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
+Uses the same schema 4 as 0.2.0. Back up the closed library before
+upgrading from earlier schemas.
+
+### Added
+
+- Export a managed EPUB or TXT to a folder with a suggested filename and
+  a format choice. TXT-only books can be converted before export.
+- Verify staged copies against the catalog SHA-256, prevent overwrites and
+  show a receipt. Retry failed copies and recover interrupted staging files
+  when the same destination is available again.
+
 ## [0.2.0] - 2026-12-15
 
 Back up the entire closed library before upgrading. Schema versions 1–3

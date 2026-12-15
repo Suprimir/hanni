@@ -1,8 +1,8 @@
 # Hanni
 
-**Hanni 0.2.0** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.3.0** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
-original text and open either format in your preferred reader on Linux.
+original text and export either format to a folder on Linux.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
 library layout, light and dark themes, and compact view.
@@ -117,6 +117,27 @@ This version creates one EPUB per TXT edition. It never overwrites a
 destination. Catalog edits after conversion do not rewrite the EPUB.
 Back up both files: restoring a generated EPUB requires its exact bytes.
 See [conversion validation](reports/conversion-validation.md).
+
+### Export to a folder
+
+1. Select a book and choose **Export to folder…**. Hanni prefers an
+   existing EPUB. Choose **Use TXT instead** to copy the original text.
+   If only TXT is available, you can copy it directly or convert it first.
+2. Choose a writable destination outside the library. Edit the filename
+   without its extension. Hanni adds `.epub` or `.txt`. Check the full
+   destination before choosing **Copy and verify**.
+3. Use **Cancel export** or **Esc** before publication to stop. For a name
+   conflict, change the name or folder. After a disconnection, reconnect
+   the same folder and retry from the same library. Hanni checks its
+   recorded temporary file before cleaning it up; it does not sweep
+   unrelated `.part` files.
+4. **Folder copy verified** shows the byte count and SHA-256. It confirms
+   a matching file, not that a reading device imported it. If using a
+   removable drive, eject it through your operating system before unplugging.
+
+Export copies the selected file as-is. Catalog edits do not change the
+embedded metadata. Protected or unsupported inputs cannot be exported.
+See the [folder export checks](reports/export-validation.md).
 
 ### Back up, restore and repair
 

@@ -398,6 +398,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 })
                 .border(1., p.line),
             )
+            .child(action("export", "Export to folder…", p, State::start_export).border(1., p.line))
             .child(action("reveal", "Show library copy", p, |s, _| {
                 if let Some(id) = &s.selected {
                     s.send(Job::Reveal(id.clone()))
@@ -606,6 +607,199 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     });
     middle.child(viewport)
 }
+fn choose_folder(_: &mut State, tx: &mut Tx) {
+    tx.open_folder(
+        FileDialogOptions {
+            title: "Export to folder".into(),
+            add_to_recent: false,
+            ..Default::default()
+        },
+        |s: &mut State, result, tx| {
+            let Some(e) = s.export.as_mut() else { return };
+            match result {
+                Ok(Some(path)) => {
+                    e.folder = Some(path);
+                    e.error.clear();
+                    tx.focus("export-name", true);
+                }
+                Ok(None) => tx.focus("folder", true),
+                Err(_) => {
+                    e.error =
+                        "Cannot open the folder chooser. Check your desktop file portal.".into();
+                    tx.announce(e.error.clone(), rune::LiveRegion::Assertive);
+                }
+            }
+            tx.instant()
+        },
+    )
+}
+
+fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
+    let w = (width - 36.).clamp(200., 590.);
+    let line = |v: String| {
+        text(v)
+            .w_full()
+            .wrap_anywhere()
+            .font(TextStyle::new(15., 450.))
+            .color(p.ink)
+    };
+    let mut body = col().w(w).py(28.).gap(14.);
+    if let Some(receipt) = &e.receipt {
+        let summary = format!(
+            "Verified {} bytes at {}. This confirms the folder copy only, not import by a reader.",
+            receipt.size,
+            receipt.path.display()
+        );
+        body = body
+            .child(
+                heading("Folder copy verified", 26., p)
+                    .wrap_anywhere()
+                    .w_full(),
+            )
+            .child(line(summary.clone()))
+            .child(label("SHA-256", 14., p.soft))
+            .child(line(receipt.sha256.clone()))
+            .child(primary("export-done", "Done", p, State::close_export).description(summary));
+    } else if e.cancel.is_some() {
+        body = body
+            .child(heading(
+                if e.percent < 50 {
+                    "Copying…"
+                } else {
+                    "Verifying…"
+                },
+                26.,
+                p,
+            ))
+            .child(line(format!("{}%", e.percent)))
+            .child(action(
+                "stop-export",
+                "Cancel export",
+                p,
+                State::close_export,
+            ));
+    } else {
+        let ext = if e.use_epub { "epub" } else { "txt" };
+        let reason = if e.use_epub {
+            "EPUB is available for ebook readers. No conversion needed."
+        } else if e.book.generated.is_some() {
+            "TXT keeps the original text for a plain text reader."
+        } else {
+            "TXT is ready to copy. For chapter navigation, create an EPUB first."
+        };
+        body = body
+            .child(heading("Export to folder", 26., p))
+            .child(line(e.book.title.clone()))
+            .child(el().h(1.).fill(p.line))
+            .child(line(reason.into()));
+        if e.book.generated.is_some() {
+            body = body.child(
+                action(
+                    "format",
+                    if e.use_epub {
+                        "Use TXT instead"
+                    } else {
+                        "Use EPUB instead"
+                    },
+                    p,
+                    |s, tx| {
+                        if let Some(e) = s.export.as_mut() {
+                            e.use_epub = !e.use_epub;
+                            e.error.clear();
+                            tx.announce(
+                                if e.use_epub {
+                                    "EPUB selected"
+                                } else {
+                                    "TXT selected"
+                                },
+                                rune::LiveRegion::Polite,
+                            )
+                        }
+                    },
+                )
+                .border(1., p.line),
+            )
+        } else if !e.use_epub {
+            body = body.child(
+                action("convert", "Convert to EPUB…", p, |s, _| {
+                    if let Some(id) = s.selected.clone() {
+                        s.send(Job::Analyze(id))
+                    }
+                })
+                .border(1., p.line),
+            );
+        }
+        body = body
+            .child(
+                action(
+                    "folder",
+                    if e.folder.is_some() {
+                        "Change folder…"
+                    } else {
+                        "Choose folder…"
+                    },
+                    p,
+                    choose_folder,
+                )
+                .description(reason)
+                .border(1., p.line),
+            )
+            .child(label(
+                format!("Filename  ·  .{ext} added automatically"),
+                14.,
+                p.soft,
+            ))
+            .child(
+                TextInput::new(&e.name)
+                    .label("Filename without extension")
+                    .width(Some(w))
+                    .on_edit(|s: &mut State| &mut s.export.as_mut().unwrap().name)
+                    .on_change(|s: &mut State, _| {
+                        if let Some(e) = s.export.as_mut() {
+                            e.error.clear()
+                        }
+                    })
+                    .build(&Kit::neutral(s.dark))
+                    .key("export-name"),
+            );
+        if let Some(folder) = &e.folder {
+            let target = folder.join(format!("{}.{ext}", e.name.text));
+            let dest = target.display().to_string();
+            body = body
+                .child(label("Destination", 14., p.soft))
+                .child(line(dest.clone()));
+            if !e.error.is_empty() {
+                body = body.child(line(e.error.clone()))
+            }
+            body = body.child(
+                primary(
+                    "copy-export",
+                    if e.error.is_empty() {
+                        "Copy and verify"
+                    } else {
+                        "Retry"
+                    },
+                    p,
+                    State::copy_export,
+                )
+                .description(format!("{} {dest}", e.error)),
+            );
+        } else if !e.error.is_empty() {
+            body = body.child(line(e.error.clone()))
+        }
+        body = body.child(action("close-export", "Cancel", p, State::close_export));
+    }
+    col()
+        .key("export-pane")
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}
+
 fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
     use hanni_desktop::catalog::conversion::LANGUAGES;
     let line = |v: String| {
@@ -952,6 +1146,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(c) = &s.conversion {
         return conversion(c, p, width);
+    }
+    if let Some(e) = &s.export {
+        return export(s, e, p, width);
     }
     if s.show_check {
         return recovery(s, p, width);

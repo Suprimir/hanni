@@ -16,6 +16,13 @@ pub enum Job {
     Edit(String, String, String),
     Open(String, Option<String>),
     Analyze(String),
+    Export(
+        String,
+        Option<String>,
+        PathBuf,
+        String,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
     Convert(
         String,
         crate::Settings,
@@ -53,7 +60,8 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
                 .map_err(|_| "Could not open the book in an external reader.".to_string())?;
             Ok("Sent to external reader".into())
         }
-        Job::Analyze(_)
+        Job::Export(..)
+        | Job::Analyze(_)
         | Job::Convert(..)
         | Job::Check
         | Job::Repair(..)
@@ -165,6 +173,50 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.instant();
                     });
                 }
+                Ok(Job::Export(id, asset, folder, name, cancel)) => {
+                    let mut last = 0;
+                    let result = db.export_file(&id, asset.as_deref(), &folder, &name, |percent| {
+                        if percent >= last + 5 && percent < 100 {
+                            last = percent;
+                            ui.update(move |s, _| {
+                                if let Some(e) = s.export.as_mut() {
+                                    e.percent = percent
+                                }
+                            });
+                        }
+                        !cancel.load(std::sync::atomic::Ordering::Relaxed)
+                    });
+                    ui.update(move |s, tx| {
+                        let Some(e) = s.export.as_mut() else { return };
+                        e.cancel = None;
+                        match result {
+                            Ok(receipt) => {
+                                e.receipt = Some(receipt);
+                                tx.focus("export-done", true);
+                                tx.announce("Folder copy verified", rune::LiveRegion::Polite);
+                            }
+                            Err(error) => {
+                                use hanni_desktop::catalog::Error;
+                                e.error = match error {
+                                    Error::Io(err)
+                                        if err.kind() == std::io::ErrorKind::StorageFull =>
+                                    {
+                                        "The destination is full. Free space and retry.".into()
+                                    }
+                                    Error::Io(_) => concat!(
+                                        "Cannot write or verify the copy. Check permissions ",
+                                        "and reconnect the folder, then retry."
+                                    )
+                                    .into(),
+                                    other => other.to_string(),
+                                };
+                                tx.focus("copy-export", true);
+                                tx.announce(e.error.clone(), rune::LiveRegion::Assertive);
+                            }
+                        }
+                        tx.instant()
+                    });
+                }
                 Ok(Job::Analyze(id)) => {
                     let result = db.preview_conversion(&id);
                     ui.update(move |s, tx| {
@@ -173,6 +225,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             || s.batch.review.is_some()
                             || s.edit.is_some()
                             || s.conversion.is_some()
+                            || s.export.as_ref().is_some_and(|e| e.cancel.is_some())
                         {
                             return;
                         }
@@ -189,6 +242,9 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             }
                             Err(e) => {
                                 s.status = e.to_string();
+                                if let Some(export) = s.export.as_mut() {
+                                    export.error = s.status.clone()
+                                }
                                 tx.announce(s.status.clone(), rune::LiveRegion::Assertive)
                             }
                         }
@@ -208,14 +264,27 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             Ok(_) => "EPUB created. Both formats are available.".into(),
                             Err(e) => e.to_string(),
                         };
-                        tx.focus(
-                            if s.current().is_some_and(|b| b.generated.is_some()) {
-                                "open-epub"
+                        if let Some(export) = s.export.as_mut() {
+                            if let Some(updated) = s.books.iter().find(|b| b.id == id) {
+                                export.book = updated.clone();
+                                export.use_epub = updated.generated.is_some();
+                            }
+                            export.error = if export.use_epub {
+                                String::new()
                             } else {
-                                "convert"
-                            },
-                            true,
-                        );
+                                s.status.clone()
+                            };
+                            tx.focus("folder", true)
+                        } else {
+                            tx.focus(
+                                if s.current().is_some_and(|b| b.generated.is_some()) {
+                                    "open-epub"
+                                } else {
+                                    "convert"
+                                },
+                                true,
+                            );
+                        }
                         tx.announce(s.status.clone(), rune::LiveRegion::Polite);
                         tx.instant()
                     })

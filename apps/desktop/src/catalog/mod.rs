@@ -1,5 +1,6 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
 pub mod conversion;
+pub mod export;
 mod import;
 pub use import::ImportPlan;
 mod schema;
@@ -17,6 +18,16 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Choose an existing writable folder outside this library.")]
+    ExportFolder,
+    #[error("Enter a short, portable name without an extension, path or reserved characters.")]
+    ExportName,
+    #[error("That filename is taken. Change the name or choose another folder.")]
+    Occupied,
+    #[error("Export cancelled. No final copy was created.")]
+    ExportCancelled,
+    #[error("This format or protection is unsupported. Choose an unprotected EPUB or UTF-8 TXT.")]
+    UnsupportedExport,
     #[error("Choose non-empty UTF-8 prose up to 8 MiB without binary or invalid XML characters.")]
     Text,
     #[error("Conversion cancelled. The TXT is unchanged.")]
@@ -45,7 +56,7 @@ pub enum Error {
     Busy,
     #[error("The book is missing or the supplied metadata is invalid.")]
     Invalid,
-    #[error("Cannot read this file ({0:?}). Choose an UTF-8 TXT or unprotected EPUB or skip it.")]
+    #[error("Cannot read this file ({0:?}). Choose a UTF-8 TXT or unprotected EPUB or skip it.")]
     Preview(hanni_core::PreviewError),
     #[error("The destination is occupied or the file changed. Check the library copy and retry.")]
     Conflict,

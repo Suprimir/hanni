@@ -19,6 +19,85 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use hanni_desktop::catalog::export::{Receipt, suggested_name};
+
+struct Export {
+    book: LibraryBook,
+    use_epub: bool,
+    folder: Option<PathBuf>,
+    name: TextEdit,
+    cancel: Option<Arc<AtomicBool>>,
+    percent: u8,
+    error: String,
+    receipt: Option<Receipt>,
+}
+
+impl State {
+    fn start_export(&mut self, tx: &mut Tx) {
+        let Some(book) = self.current().cloned() else {
+            return;
+        };
+        let name = TextEdit::new(suggested_name(&book.title));
+        self.export = Some(Export {
+            use_epub: book.generated.is_some() || book.format == "epub",
+            book,
+            name,
+            folder: None,
+            cancel: None,
+            percent: 0,
+            error: String::new(),
+            receipt: None,
+        });
+        tx.focus("folder", true);
+        tx.instant()
+    }
+
+    fn copy_export(&mut self, tx: &mut Tx) {
+        let Some(e) = self.export.as_mut() else {
+            return;
+        };
+        if e.cancel.is_some() || e.receipt.is_some() {
+            return;
+        }
+        let Some(folder) = e.folder.clone() else {
+            tx.focus("folder", true);
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        e.cancel = Some(cancel.clone());
+        e.percent = 0;
+        e.error.clear();
+        let asset = if e.use_epub {
+            e.book.generated.clone()
+        } else {
+            None
+        };
+        let job = Job::Export(
+            e.book.id.clone(),
+            asset,
+            folder,
+            e.name.text.clone(),
+            cancel,
+        );
+        self.send(job);
+        tx.focus("stop-export", true);
+        tx.announce("Copying and verifying", rune::LiveRegion::Polite);
+        tx.instant()
+    }
+
+    fn close_export(&mut self, tx: &mut Tx) {
+        if let Some(flag) = self.export.as_ref().and_then(|e| e.cancel.as_ref()) {
+            flag.store(true, Ordering::Relaxed);
+            tx.announce("Cancelling export", rune::LiveRegion::Polite)
+        } else {
+            self.export = None;
+            self.status.clear();
+            tx.focus("export", true);
+        }
+        tx.instant()
+    }
+}
+
 struct Conversion {
     id: String,
     preview: Preview,
@@ -155,6 +234,7 @@ struct State {
     damaged: Vec<(String, Option<String>, String)>,
     batch: Batch,
     conversion: Option<Conversion>,
+    export: Option<Export>,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -356,6 +436,13 @@ fn main() {
             if s.conversion.is_some() {
                 if e.key == Key::Escape {
                     s.cancel_conversion(tx);
+                    return true;
+                }
+                return false;
+            }
+            if s.export.is_some() {
+                if e.key == Key::Escape {
+                    s.close_export(tx);
                     return true;
                 }
                 return false;
