@@ -104,8 +104,11 @@ a controlled thumbnail-only test.
 With owner approval, a separate MTP test helper created only the missing
 JPEG in `system/thumbnails`. Readback verified all 58,234 bytes by SHA-256
 both immediately and in a second session. The AZW3 hash remained unchanged
-and the zero-byte partial was left in place. Library display after USB
-disconnect still requires owner confirmation.
+and the zero-byte partial was left in place. After disconnecting USB,
+the owner confirmed that the correct cover appeared in the Paperwhite
+library. This validates the separate JPEG workaround for this book.
+Automatic thumbnail transfer and isolation between different books
+remain untested.
 
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5

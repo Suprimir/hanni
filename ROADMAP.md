@@ -112,7 +112,10 @@ confirm the intended reading benefit.
 ## M3 — Export and transfer
 
 - [x] Verify AZW3 import, author, contents links, images and typography on the Paperwhite.
-- [ ] Resolve missing library thumbnail and verify AZW3 reopening after an offline restart.
+- [x] Confirm library cover display on the Paperwhite after a separate JPEG upload.
+- [ ] Automate thumbnail transfer with distinct, stable identifiers and
+  check that two different AZW3 books retain their own covers.
+- [ ] Verify AZW3 reopening after an offline restart.
 
 - [x] Export to a folder with format selection, a reason, a destination
   preview and an editable filename. Offer conversion for TXT-only books.
