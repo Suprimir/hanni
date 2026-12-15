@@ -82,8 +82,16 @@ After the simulated MTP test, the packaged Linux desktop 0.6.0 sent
 the 1,721,771-byte AZW3 to the physical Paperwhite 12 over USB on
 2026-12-15. The helper compared the full readback with the source,
 and the receipt SHA-256 matched the folder export. The USB address
-remained unchanged through verification. Kindle indexing, cover display,
-chapter navigation and offline reopening still require on-device checks.
+remained unchanged through verification. The owner confirmed indexing,
+author, chapter navigation, images, formatting and adjustable font and
+size. The library thumbnail remained absent in airplane mode after sleep
+and wake. Offline reopening after restart has not been checked.
+
+The embedded cover and the library thumbnail are distinct. Hanni 0.6.0
+writes only the book. Calibre's [MTP driver](https://github.com/kovidgoyal/calibre/blob/master/src/calibre/devices/mtp/driver.py#L679-L756)
+also uploads and caches a JPEG. The generated file's EXTH 113 is Boko's
+fixed placeholder `EBOK000000`. Do not reuse this as a shared thumbnail
+key for different books. Inspect the device cache before testing changes.
 
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5

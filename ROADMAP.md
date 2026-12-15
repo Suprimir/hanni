@@ -111,7 +111,8 @@ confirm the intended reading benefit.
 
 ## M3 — Export and transfer
 
-- [ ] Verify AZW3 import, cover, contents links and offline reopen on the Paperwhite.
+- [x] Verify AZW3 import, author, contents links, images and typography on the Paperwhite.
+- [ ] Resolve missing library thumbnail and verify AZW3 reopening after an offline restart.
 
 - [x] Export to a folder with format selection, a reason, a destination
   preview and an editable filename. Offer conversion for TXT-only books.
