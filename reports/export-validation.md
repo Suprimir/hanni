@@ -77,3 +77,23 @@ For physical validation, record the host OS, model, firmware and USB route.
 Compare the exported hash before ejecting, check the title in the reader's
 library, open it, restart offline and reopen it. Do not count a successful
 copy or unmount as a device import.
+
+## Kindle Paperwhite USB probe — 2026-12-15
+
+Host: CachyOS Linux x86_64, kernel 7.3.8-1-cachyos-eac. The owner identified
+the reader as a 12th-generation Paperwhite. USB reported Paperwhite and
+`1949:9981`; libmtp 1.1.23 mapped that ID to a Scribe. Do not infer model
+or capacity from this identifier. MTP returned no firmware version.
+
+Hanni 0.4.0 imported and exported a synthetic UTF-8 TXT in a disposable
+library. A separate libmtp probe copied it over USB to
+`documents/Hanni - Prueba PW12.txt`. Reading the staged bytes succeeded,
+but the MTP rename failed. After checking the final name was still free,
+the probe uploaded the TXT directly, verified the final download byte for
+byte, and removed only its verified staging object. The 318-byte source
+and final readback shared SHA-256
+`83712e916a7dd696c1668d2bb3e2b94a7f56bab5743fe33786e16f7d5e283aec`.
+
+This confirms a physical USB round trip, not atomic MTP publication or
+desktop MTP support. Reader indexing, display and offline reopen still
+require confirmation on the device.
