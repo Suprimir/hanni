@@ -1,5 +1,6 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
 mod import;
+pub use import::ImportPlan;
 mod schema;
 mod sidecar;
 

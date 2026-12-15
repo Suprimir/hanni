@@ -74,16 +74,17 @@ and a screen reader. Physical e-reader selection can wait until M3.
 - [ ] Verify the native chooser and external reader workflow on Wayland,
   including keyboard focus at desktop and compact widths in both themes.
 
-- [ ] Import one file at a time. Preview the source, library location, and
-  space required. Preserve the original and make both locations discoverable.
+- [x] Review one EPUB at a time. Preview the source, library location and
+  copy size. Preserve the original and verify the reviewed bytes on import.
+- [ ] Check available disk space and make the original discoverable after import.
 - [x] Persist managed EPUB IDs and relative paths. Reserve names without
   overwriting and regenerate pending `metadata.json` files from the catalog.
 - [ ] Check destination length before staging and present recovery conflicts
   without blocking access to unaffected records.
 - [ ] Show cover, title, and author with text fallbacks. Allow local metadata
   edits, search by title or author, and opening in an external reader.
-- [ ] Offer to skip identical files without merging distinct editions.
-  Document how to back up and restore the catalog and books together.
+- [x] Offer to skip identical files without merging distinct editions.
+- [ ] Document how to restore the catalog and books together from a backup.
 
 **Exit:** After restarting offline, find and open each supported sample.
 For managed copies, repeat with the source moved. Restore into an empty

@@ -213,3 +213,56 @@ fn asset_path_refuses_unsafe_files() {
         .unwrap();
     assert!(catalog.asset_path(&id).is_err());
 }
+
+#[test]
+fn review_is_read_only_and_commit_uses_the_displayed_path() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("Library");
+    let mut db = Catalog::open(&root).unwrap();
+    let src = d.path().join("source.epub");
+    let bytes = epub("The River", "Jane");
+    fs::write(&src, &bytes).unwrap();
+    let plan = db.plan_epub(&src).unwrap();
+    assert_eq!(plan.metadata().title, "The River");
+    assert_eq!(plan.size_bytes(), bytes.len() as u64);
+    let destination = plan.destination().unwrap();
+    let second = db.plan_epub(&src).unwrap();
+    assert_eq!(fs::read_dir(root.join("books")).unwrap().count(), 0);
+    assert!(db.library_books().unwrap().is_empty());
+    let ImportOutcome::Imported(id) = db.commit_epub(plan).unwrap() else {
+        panic!()
+    };
+    assert_eq!(db.asset_path(&id).unwrap(), destination);
+    assert_eq!(fs::read(&src).unwrap(), bytes);
+    assert_eq!(fs::read(destination).unwrap(), bytes);
+    assert_eq!(
+        db.commit_epub(second).unwrap(),
+        ImportOutcome::Duplicate(id.clone())
+    );
+    let duplicate = db.plan_epub(&src).unwrap();
+    assert_eq!(duplicate.duplicate_id(), Some(id.as_str()));
+    assert!(duplicate.destination().is_none());
+}
+
+#[test]
+fn changed_bytes_or_new_destination_require_another_review() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("Library");
+    let mut db = Catalog::open(&root).unwrap();
+    let src = d.path().join("source.epub");
+    let mut bytes = epub("A", "B");
+    fs::write(&src, &bytes).unwrap();
+    let plan = db.plan_epub(&src).unwrap();
+    bytes[50] ^= 1;
+    fs::write(&src, &bytes).unwrap();
+    assert!(db.commit_epub(plan).is_err());
+    assert_eq!(fs::read_dir(root.join("books")).unwrap().count(), 0);
+    fs::write(&src, epub("B", "C")).unwrap();
+    let plan = db.plan_epub(&src).unwrap();
+    let destination = plan.destination().unwrap();
+    fs::create_dir(destination.parent().unwrap()).unwrap();
+    fs::write(&destination, b"existing").unwrap();
+    assert!(db.commit_epub(plan).is_err());
+    assert_eq!(fs::read(destination).unwrap(), b"existing");
+    assert!(db.library_books().unwrap().is_empty());
+}

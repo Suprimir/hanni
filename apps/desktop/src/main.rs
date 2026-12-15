@@ -2,6 +2,7 @@ mod thumbnail;
 mod view;
 mod worker;
 
+use hanni_desktop::catalog::ImportPlan;
 use hanni_desktop::{catalog::LibraryBook, layout::key};
 use rune::{AppSpec, Key, Pixels, TextEdit, Tx};
 use std::{
@@ -11,6 +12,68 @@ use std::{
     sync::mpsc,
 };
 use worker::Job;
+
+enum Review {
+    Checking,
+    Ready(Box<ImportPlan>),
+    Failed(String),
+    Copying,
+}
+
+#[derive(Default)]
+struct Batch {
+    files: VecDeque<PathBuf>,
+    review: Option<Review>,
+    added: usize,
+    skipped: usize,
+}
+impl State {
+    fn begin(&mut self, files: Vec<PathBuf>, tx: &mut Tx) {
+        if files.is_empty() || !self.ready {
+            return;
+        }
+        self.batch = Batch {
+            files: files.into(),
+            ..Batch::default()
+        };
+        self.edit = None;
+        self.inspect = false;
+        self.show_filters = false;
+        self.next_file(tx)
+    }
+    fn next_file(&mut self, tx: &mut Tx) {
+        tx.instant();
+        if let Some(path) = self.batch.files.front() {
+            self.batch.review = Some(Review::Checking);
+            self.send(Job::Preview(path.clone()));
+        } else {
+            self.finish_batch(tx);
+        }
+    }
+    fn finish_batch(&mut self, tx: &mut Tx) {
+        let batch = std::mem::take(&mut self.batch);
+        self.status = format!(
+            "Added {} · Skipped {} · Cancelled {}",
+            batch.added,
+            batch.skipped,
+            batch.files.len()
+        );
+        tx.instant();
+        tx.focus("add", true);
+    }
+    fn skip(&mut self, tx: &mut Tx) {
+        self.batch.skipped += 1;
+        self.batch.files.pop_front();
+        self.next_file(tx);
+    }
+    fn confirm(&mut self, tx: &mut Tx) {
+        if let Some(Review::Ready(plan)) = self.batch.review.take() {
+            self.batch.review = Some(Review::Copying);
+            tx.instant();
+            self.send(Job::Commit(plan));
+        }
+    }
+}
 
 #[derive(Default, PartialEq, Clone)]
 enum Filter {
@@ -42,6 +105,7 @@ enum Sort {
 struct State {
     jobs: Option<mpsc::Sender<Job>>,
     ready: bool,
+    batch: Batch,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -64,10 +128,17 @@ struct State {
     logo: Pixels,
 }
 impl State {
+    fn count_label(&self) -> String {
+        match self.visible.len() {
+            1 => "1 book".into(),
+            n => format!("{n} books"),
+        }
+    }
     fn send(&mut self, job: Job) {
         self.status = if self.jobs.as_ref().is_some_and(|j| j.send(job).is_ok()) {
             "Working…"
         } else {
+            self.batch = Batch::default();
             "Catalog unavailable"
         }
         .into();
@@ -197,6 +268,13 @@ fn main() {
         });
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
+            if let Some(stage) = &s.batch.review {
+                if e.key == Key::Escape && matches!(stage, Review::Ready(_) | Review::Failed(_)) {
+                    s.finish_batch(tx);
+                    return true;
+                }
+                return false;
+            }
             if e.is_command('f') {
                 s.inspect = false;
                 s.show_filters = false;

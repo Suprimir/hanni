@@ -1,11 +1,13 @@
 //! The catalog and all file access stay on a single worker.
-use crate::{State, thumbnail};
+use crate::{Review, State, thumbnail};
+use hanni_desktop::catalog::ImportPlan;
 use hanni_desktop::catalog::{Catalog, ImportOutcome};
 use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
-    Import(Vec<PathBuf>),
+    Preview(PathBuf),
+    Commit(Box<ImportPlan>),
     Favorite(String, bool),
     Rename(String, String),
     Open(String),
@@ -15,23 +17,6 @@ pub enum Job {
 
 fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
     match task {
-        Job::Import(files) => {
-            let (mut added, mut skipped, mut failed) = (0, 0, 0);
-            let mut last = String::new();
-            for file in files {
-                match db.import_epub(&file) {
-                    Ok(ImportOutcome::Imported(_)) => added += 1,
-                    Ok(ImportOutcome::Duplicate(_)) => skipped += 1,
-                    Err(e) => {
-                        failed += 1;
-                        last = e.to_string()
-                    }
-                }
-            }
-            Ok(format!(
-                "Added {added} · Already present {skipped} · Failed {failed}  {last}"
-            ))
-        }
         Job::Favorite(id, value) => db
             .set_favorite(&id, value)
             .map(|_| "Favorite updated".into())
@@ -51,7 +36,7 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
                 .map_err(|_| "Could not open the book in an external reader.".to_string())?;
             Ok("Sent to external reader".into())
         }
-        Job::Cover(_) => unreachable!(),
+        Job::Cover(_) | Job::Preview(_) | Job::Commit(_) => unreachable!(),
     }
 }
 
@@ -71,7 +56,10 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 s.books = books;
                 s.status = note;
                 s.refresh();
-                s.ready = true;
+                if !s.ready {
+                    s.ready = true;
+                    s.begin(std::env::args_os().skip(2).map(PathBuf::from).collect(), tx);
+                }
                 tx.instant()
             }
             Err(e) => s.status = e.to_string(),
@@ -79,6 +67,46 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
         loop {
             match receiver.recv() {
                 Err(_) => return,
+                Ok(Job::Preview(path)) => {
+                    let review = match db.plan_epub(&path) {
+                        Ok(plan) => Review::Ready(Box::new(plan)),
+                        Err(e) => Review::Failed(e.to_string()),
+                    };
+                    ui.update(move |s, tx| {
+                        s.batch.review = Some(review);
+                        tx.instant();
+                        tx.focus("cancel-batch", true);
+                    });
+                }
+                Ok(Job::Commit(plan)) => {
+                    let result = db
+                        .commit_epub(*plan)
+                        .and_then(|outcome| Ok((outcome, db.library_books()?)));
+                    ui.update(move |s, tx| match result {
+                        Ok((outcome, books)) => {
+                            s.books = books;
+                            match outcome {
+                                ImportOutcome::Imported(id) => {
+                                    s.batch.added += 1;
+                                    s.filter = Default::default();
+                                    s.search = Default::default();
+                                    s.order = crate::Sort::Added;
+                                    s.reverse = false;
+                                    s.selected = Some(id);
+                                }
+                                ImportOutcome::Duplicate(_) => s.batch.skipped += 1,
+                            }
+                            s.refresh();
+                            s.batch.files.pop_front();
+                            s.next_file(tx);
+                        }
+                        Err(e) => {
+                            s.batch.review = Some(Review::Failed(e.to_string()));
+                            tx.instant();
+                            tx.focus("cancel-batch", true);
+                        }
+                    });
+                }
                 Ok(Job::Cover(id)) => {
                     let path = db.asset_path(&id).ok();
                     let year = path.as_deref().and_then(thumbnail::year);

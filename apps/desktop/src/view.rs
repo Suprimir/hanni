@@ -92,8 +92,8 @@ fn add(_: &mut State, tx: &mut Tx) {
             add_to_recent: false,
             ..Default::default()
         },
-        |s: &mut State, result, _| match result {
-            Ok(Some(files)) => s.send(Job::Import(files)),
+        |s: &mut State, result, tx| match result {
+            Ok(Some(files)) => s.begin(files, tx),
             Err(_) => s.status = "Could not open file picker.".into(),
             _ => {}
         },
@@ -438,7 +438,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
             .min_w(0.),
     );
     if w >= 550. {
-        head = head.child(label(format!("  {} books", s.visible.len()), 14., p.soft))
+        head = head.child(label(format!("  {}", s.count_label()), 14., p.soft))
     }
     head = head.child(el().grow(1.));
     for (id, grid) in [("List", false), ("Covers", true)] {
@@ -533,9 +533,109 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     });
     middle.child(viewport)
 }
+fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
+    use crate::Review;
+    let batch = &s.batch;
+    let index = batch.added + batch.skipped + 1;
+    let total = index + batch.files.len() - 1;
+    let w = (width - 32.).clamp(200., 640.);
+    let line = |value: String| {
+        text(value)
+            .font(TextStyle::new(15., 450.))
+            .color(p.ink)
+            .w_full()
+            .wrap_anywhere()
+    };
+    let mut body = col().w(w).gap(13.).py(26.).child(label(
+        format!("Add books    ·    {index} of {total}"),
+        14.,
+        p.soft,
+    ));
+    let mut buttons = if w < 395. { col() } else { row() }.gap(10.);
+    if let Review::Ready(plan) = stage {
+        let book = plan.metadata();
+        body = body
+            .child(heading(&book.title, 25., p).wrap_anywhere())
+            .child(line(
+                book.author
+                    .clone()
+                    .unwrap_or_else(|| "Unknown author".into()),
+            ));
+    }
+    body = body
+        .child(el().h(1.).fill(p.line))
+        .child(label("Original file", 14., p.soft))
+        .child(line(batch.files[0].display().to_string()));
+    match stage {
+        Review::Checking => {
+            body = body.child(line("Checking EPUB and looking for duplicates…".into()))
+        }
+        Review::Copying => {
+            body = body.child(line("Copying and verifying the library file…".into()))
+        }
+        Review::Failed(error) => {
+            body = body.child(line(error.clone()));
+            buttons =
+                buttons.child(action("retry", "Try again", p, State::next_file).border(1., p.line));
+        }
+        Review::Ready(plan) => {
+            if let Some(dest) = plan.destination() {
+                let bytes = plan.size_bytes();
+                body = body
+                    .child(label("Library copy", 14., p.soft))
+                    .child(line(dest.display().to_string()))
+                    .child(el().h(1.).fill(p.line))
+                    .child(line(format!(
+                        "Copy size: {:.2} MiB ({bytes} bytes)",
+                        bytes as f64 / 1048576.
+                    )))
+                    .child(line(
+                        "The original stays in place. Hanni also stores catalog and recovery data."
+                            .into(),
+                    ));
+                buttons = buttons.child(primary("confirm", "Add to library", p, State::confirm));
+            } else {
+                let existing = s
+                    .books
+                    .iter()
+                    .find(|b| Some(b.id.as_str()) == plan.duplicate_id());
+                let name = existing.map_or("an existing book", |b| b.title.as_str());
+                body=body.child(line(format!("Already in your library as “{name}”. The files are identical. No copy is needed.")));
+            }
+        }
+    }
+    if matches!(stage, Review::Ready(_) | Review::Failed(_)) {
+        if total > 1 || matches!(stage,Review::Ready(plan) if plan.duplicate_id().is_some()) {
+            buttons = buttons.child(action("skip", "Skip", p, State::skip).border(1., p.line));
+        }
+        buttons = buttons.child(action(
+            "cancel-batch",
+            if total > 1 {
+                "Cancel remaining"
+            } else {
+                "Cancel"
+            },
+            p,
+            State::finish_batch,
+        ));
+        body = body.child(el().h(6.)).child(buttons);
+    }
+    col()
+        .key("review")
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}
 pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     let (width, _) = cx.window_size();
     let p = palette(s.dark);
+    if let Some(stage) = &s.batch.review {
+        return review(s, stage, p, width);
+    }
     let rail = if width >= 1000. {
         (width * 0.165).clamp(190., 260.)
     } else {
@@ -564,8 +664,8 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     }
     let status = if s.status.is_empty() {
         format!(
-            "{} books     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",
-            s.visible.len()
+            "{}     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",
+            s.count_label()
         )
     } else {
         s.status.clone()

@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{self, Read, Seek},
-    path::Path,
+    path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
 use uuid::Uuid;
@@ -33,10 +33,56 @@ fn fingerprint(file: &mut File) -> Result<(u64, String)> {
     ))
 }
 
+/// A read-only proposal. Consuming it commits exactly the reviewed path and bytes.
+pub struct ImportPlan {
+    source: PathBuf,
+    root: PathBuf,
+    size: u64,
+    hash: String,
+    layout: ManagedLayout,
+    filename: String,
+    duplicate: Option<String>,
+}
+impl ImportPlan {
+    pub fn metadata(&self) -> &hanni_core::Preview {
+        self.layout.preview()
+    }
+    pub fn destination(&self) -> Option<PathBuf> {
+        self.duplicate
+            .is_none()
+            .then(|| self.root.join(self.layout.folder()).join(&self.filename))
+    }
+    pub fn size_bytes(&self) -> u64 {
+        self.size
+    }
+    pub fn duplicate_id(&self) -> Option<&str> {
+        self.duplicate.as_deref()
+    }
+}
+
 impl Catalog {
-    /// Stop on an exact match so the caller can show the existing record.
+    fn duplicate(&self, hash: &str, size: u64) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT book_id FROM asset WHERE sha256=?1 AND size_bytes=?2 LIMIT 1",
+                params![hash, size],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn import_epub(&mut self, path: &Path) -> Result<ImportOutcome> {
-        let mut source = File::open(path)?;
+        let proposal = self.plan_epub(path)?;
+        self.commit_epub(proposal)
+    }
+
+    pub fn plan_epub(&self, path: &Path) -> Result<ImportPlan> {
+        let path = std::path::absolute(path)?;
+        if !path.metadata()?.is_file() {
+            return Err(Error::Invalid);
+        }
+        let mut source = File::open(&path)?;
         if !source.metadata()?.is_file() {
             return Err(Error::Invalid);
         }
@@ -44,17 +90,7 @@ impl Catalog {
         let book = hanni_core::preview(&crate::metadata_reader(), &mut source, &name)
             .map_err(Error::Preview)?;
         let (size, hash) = fingerprint(&mut source)?;
-        if let Some(id) = self
-            .db
-            .query_row(
-                "SELECT book_id FROM asset WHERE sha256=?1 AND size_bytes=?2 LIMIT 1",
-                params![hash, size],
-                |r| r.get(0),
-            )
-            .optional()?
-        {
-            return Ok(ImportOutcome::Duplicate(id));
-        }
+        let duplicate = self.duplicate(&hash, size)?;
         directory(&self.books)?;
         let mut plan = ManagedLayout::new(book);
         let mut occupied = Vec::new();
@@ -77,6 +113,41 @@ impl Catalog {
             }
         }
         let filename = plan.add_file(BookFormat::Epub, None).to_owned();
+        Ok(ImportPlan {
+            source: path,
+            root: self.books.clone(),
+            size,
+            hash,
+            layout: plan,
+            filename,
+            duplicate,
+        })
+    }
+
+    pub fn commit_epub(&mut self, proposal: ImportPlan) -> Result<ImportOutcome> {
+        let ImportPlan {
+            source: path,
+            root,
+            size,
+            hash,
+            layout: plan,
+            filename,
+            ..
+        } = proposal;
+        if root != self.books {
+            return Err(Error::Conflict);
+        }
+        if let Some(id) = self.duplicate(&hash, size)? {
+            return Ok(ImportOutcome::Duplicate(id));
+        }
+        directory(&self.books)?;
+        if !path.metadata()?.is_file() || self.books.join(plan.folder()).try_exists()? {
+            return Err(Error::Conflict);
+        }
+        let mut source = File::open(path)?;
+        if !source.metadata()?.is_file() || source.metadata()?.len() != size {
+            return Err(Error::Conflict);
+        }
         let id = plan.id().to_string();
         let asset = plan.first_asset_id().ok_or(Error::Invalid)?.to_string();
         let folder = plan.folder();
@@ -86,7 +157,7 @@ impl Catalog {
         // Stage on the destination filesystem. A failed copy never appears as a book.
         let mut tmp = NamedTempFile::new_in(&self.books)?;
         source.rewind()?;
-        io::copy(&mut source, &mut tmp)?;
+        io::copy(&mut source.take(size.saturating_add(1)), &mut tmp)?;
         tmp.as_file().sync_all()?;
         if fingerprint(tmp.as_file_mut())? != (size, hash.clone()) {
             return Err(Error::Conflict);

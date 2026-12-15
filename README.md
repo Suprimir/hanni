@@ -67,8 +67,17 @@ Only one process can open a library at a time. Opening a version 1 catalog
 upgrades it to version 2 for favorites. Older builds reject the newer schema.
 To back up a library, close Hanni and copy the entire library folder.
 
-**Add books** copies EPUBs into the library and skips byte-identical
-duplicates. Title changes and favorites belong to the catalog; the source
+**Add books** reviews one EPUB at a time. Check the source, destination
+and copy size before choosing **Add to library**. Identical files are
+identified by size and SHA-256 and can be skipped. Escape cancels the
+remaining reviews and keeps previously confirmed copies. You can also
+start a review by passing EPUB paths after the library folder:
+
+```sh
+cargo run --locked -p hanni-desktop -- ./local/demo-library "path/to/book.epub"
+```
+
+Title changes and favorites belong to the catalog; the source
 file is untouched. Use **Ctrl+F** to search by title or author, **Enter**
 to focus the selection and **↑/↓** to move between rows. **Open book**
 uses the system reader. **Show library copy** locates the managed file.
