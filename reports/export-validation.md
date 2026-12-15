@@ -128,4 +128,6 @@ name to `Hanni - Viaje` and sent `documents/Hanni - Viaje.txt`. The helper
 read back all 162 bytes before closing the session. Orca announced the
 verified copy. The displayed SHA-256 matched the original TXT:
 `f98deed35f2f73a731eff99f895ce1f8d3196c3471c41876d20013617f20c925`.
-Opening this second document on the reader is pending owner confirmation.
+The owner confirmed that the second document appeared correctly in the
+Kindle library. Linux recorded a USB disconnect in the same second as
+the successful readback. The cause remains under investigation.
