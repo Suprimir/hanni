@@ -114,8 +114,11 @@ confirm the intended reading benefit.
   retry and cleanup. See [Linux folder checks](reports/export-validation.md).
 - [x] Discover mounted Linux volumes, check the reviewed destination and
   offer a non-forced unmount. Tested with simulated removable storage.
-- [ ] When hardware is available, validate a physical reader and route.
-  A mounted Kobo Clara BW over USB is a candidate.
+- [x] Verify TXT transfer, indexing and display on a Kindle Paperwhite
+  (12th generation) using a separate USB MTP probe.
+- [ ] Record the Kindle firmware and confirm reopening after an offline restart.
+- [ ] Integrate MTP transfer into the desktop with safe handling of failed
+  renames and interrupted uploads.
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require

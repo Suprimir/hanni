@@ -94,6 +94,7 @@ byte, and removed only its verified staging object. The 318-byte source
 and final readback shared SHA-256
 `83712e916a7dd696c1668d2bb3e2b94a7f56bab5743fe33786e16f7d5e283aec`.
 
-This confirms a physical USB round trip, not atomic MTP publication or
-desktop MTP support. Reader indexing, display and offline reopen still
-require confirmation on the device.
+The owner confirmed that the Kindle listed and opened the document,
+displayed the accents and ñ correctly, and showed the final code
+`LUNA 42`. Reopening after an offline restart remains unverified.
+This probe does not establish atomic MTP publication or desktop MTP support.
