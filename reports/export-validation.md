@@ -174,3 +174,14 @@ can also [add flags dynamically](https://github.com/libmtp/libmtp/blob/v1.1.23/s
 The mock checks the pre-open flags with and without an upstream fix.
 Physical acceptance requires consecutive read-only probes with the same
 USB address, no USB reset or removal, then a verified copy and reopen.
+
+### Physical read-only retest — 2026-12-15
+
+On rear port `5-1`, the release helper built with the change in
+`6831dba` completed three separate probe processes at 15:49:29–30.
+Each returned success, with one `USBDEVFS_CLAIMINTERFACE` and zero
+`USBDEVFS_RESET` calls in the ioctl trace. All three retained bus 005,
+device 006. The reader was still present on the same port and address
+afterward, with no kernel reset, removal or re-enumeration during the
+test. No book was written. The earlier control lost the device on close.
+A transfer followed by another session still needs testing with this fix.
