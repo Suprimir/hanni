@@ -1,0 +1,5 @@
+# type(scope): imperative summary in English, no trailing period
+# Example: fix(conversion): preserve the original on cancellation
+#
+# Explain why the change matters and note any consequences.
+# See CONTRIBUTING.md (Commit guidelines) for breaking changes.

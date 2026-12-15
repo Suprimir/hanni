@@ -1,0 +1,13 @@
+# Changelog
+
+Notable changes to Hanni are recorded here. This file follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project's
+[Semantic Versioning policy](CONTRIBUTING.md#versioning-and-releases).
+
+## [Unreleased]
+
+### Added
+
+- Initial product vision and accessibility criteria for preparing books for e-readers.
+- Privacy and security policies for local diagnostics and manual issue reporting.
+- Contribution guidelines, coding conventions, and a code of conduct.

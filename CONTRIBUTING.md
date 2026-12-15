@@ -1,0 +1,156 @@
+# Contributing to Hanni
+
+Start with the [product vision](README.md#product-vision). Tell us what you were trying
+to do and where you got stuck. You can contribute without writing code.
+
+Use English for repository content, issues, pull requests, and commits.
+Our [code of conduct](CODE_OF_CONDUCT.md) explains how to take part in
+discussions and report incidents privately.
+
+## Reporting a problem
+
+For suspected vulnerabilities, follow the [private reporting instructions](SECURITY.md)
+before sharing any details publicly.
+
+For other bugs, describe your platform, version, steps to reproduce, expected
+result, and actual result. For conversions, include the input and output formats
+and the target reader. Use synthetic or freely distributable examples.
+Remove personal paths from screenshots. Logs are optional. Share only the
+relevant excerpt after checking it for [private information](PRIVACY.md).
+
+## Requesting a feature
+
+Describe the task, what gets in the way, and what a good outcome would look
+like. Include any workarounds you have tried. A concrete example is enough.
+
+## Development workflow
+
+1. Start from an up-to-date `main` and create a [topic branch](#branch-names).
+2. Keep each change focused. For decisions that are expensive to reverse,
+   explain the alternatives and trade-offs in the pull request.
+3. Follow the [coding style](CODE_STYLE.md) and cover relevant behavior with tests.
+4. Document the change and [update the changelog](#maintaining-the-changelog)
+   if it affects users. Stage only the intended files with `git add <path>`.
+5. Inspect `git diff --cached` and run `git diff --cached --check`.
+6. Follow the [commit guidelines](#commit-guidelines) and open a
+   [pull request](#pull-requests-and-review) against `main`.
+
+### Branch names
+
+Use short-lived branches based on `main`. Follow `type/short-description`
+with lowercase English words separated by hyphens:
+
+```sh
+git switch -c feat/library-search
+```
+
+## Commit guidelines
+
+Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
+Write in English. Use the imperative mood without a trailing period and aim
+for a first line of 72 characters or fewer.
+
+```text
+type(scope): summary
+
+Why this change matters and any relevant consequences.
+```
+
+The scope and body are optional. Prefer short, consistent scopes such as
+`library`, `conversion`, or `reader`. Each commit should stand on its own.
+
+| Type | Use for |
+| --- | --- |
+| `feat` | New functionality |
+| `fix` | Bug fixes |
+| `docs` | Documentation |
+| `style` | Formatting without behavior changes |
+| `refactor` | Internal changes without behavior changes |
+| `perf` | Performance improvements |
+| `test` | Tests |
+| `build` | Build system and dependencies |
+| `ci` | Continuous integration |
+| `chore` | Repository maintenance |
+
+### Examples
+
+```text
+chore: initialize the repository and contribution guidelines
+feat(library): support searching by author
+fix(conversion): preserve the original on cancellation
+docs: explain how to prepare a book for an e-reader
+```
+
+For breaking changes, add `!` before the colon and explain migration in the
+commit footer:
+
+```text
+feat(library)!: change the catalog export format
+
+BREAKING CHANGE: New catalogs require version 2 of the importer.
+```
+
+To use the optional commit template, run `git config --local commit.template .gitmessage`
+from the repository root.
+
+## Pull requests and review
+
+- The problem, the proposed solution, and steps to verify it.
+- Tests performed and any known limitations.
+- For visual changes, a screenshot and the results of keyboard-only navigation.
+- For conversions, how you checked the output and preserved the original.
+
+While the project is documentation-only, check relative links, examples, and
+whitespace. Build and test commands will be added once we choose the toolchain.
+
+## Versioning and releases
+
+Hanni follows [Semantic Versioning 2.0.0](https://semver.org/) and
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version numbers
+identify published software, not milestones in repository setup.
+
+### Choosing a version
+
+Start development releases at `0.1.0`. During `0.y.z`, increment the minor
+number for new features or incompatible changes and the patch number for
+compatible fixes. Document migration steps even during early development.
+Prereleases use suffixes such as `0.1.0-alpha.1`, `0.1.0-beta.1`, or `0.1.0-rc.1`.
+
+Before `1.0.0`, document the public compatibility contract, including supported
+library and export formats and any public command-line or extension interfaces.
+After that, use `MAJOR.MINOR.PATCH`:
+
+| Change | Example from 1.2.3 | Typical commit |
+| --- | --- | --- |
+| Break a documented compatibility guarantee | `2.0.0` | `feat!` or `BREAKING CHANGE:` |
+| Add compatible functionality or deprecate a public interface | `1.3.0` | `feat` |
+| Fix a bug without breaking compatibility | `1.2.4` | `fix` |
+
+Choose the highest required increment across all changes. Review the actual
+impact rather than relying on commit types alone. Documentation and maintenance
+work do not require a software release by themselves.
+
+### Maintaining the changelog
+
+Summarize notable changes under `Unreleased` in the [changelog](CHANGELOG.md).
+Write for readers, not as a list of commits. Use only the sections that apply:
+`Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`.
+Coordinate sensitive disclosures according to the [security policy](SECURITY.md).
+
+### Publishing a release
+
+1. Choose the version and verify compatibility, migration instructions, and tests.
+2. Move the relevant changes to a dated heading such as `## [0.1.0] - YYYY-MM-DD`
+   using the actual release date. Leave `## [Unreleased]` at the top.
+3. Commit the release notes and any version metadata together, for example
+   `chore(release): prepare 0.1.0`.
+4. Tag that commit with an annotated tag such as `git tag -a v0.1.0 -m "Hanni 0.1.0"`.
+   Publish the tag, release notes, and matching artifacts together.
+5. Never replace a published release. Publish corrections under a new version.
+
+## Contribution license
+
+By contributing, you agree to license your work under the same terms as Hanni:
+[GNU GPL version 3 or later](LICENSE) (`GPL-3.0-or-later`). For third-party
+material, identify the source and license, preserve attribution notices, and
+verify license compatibility.

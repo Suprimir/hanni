@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a way to make working with ebooks easier.
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task and where you get stuck. Leave out personal details.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a good result look like?
+      description: A concrete example is helpful. You do not need to propose an implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried so far?

@@ -1,0 +1,32 @@
+name: Bug report
+description: Describe a problem you encountered in Hanni.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue will be public. For suspected vulnerabilities, follow SECURITY.md
+        and email the maintainer privately instead. Do not post your books or full logs.
+  - type: input
+    id: environment
+    attributes:
+      label: Version and platform
+      description: Include the Hanni version or commit and operating system, if known.
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: For conversions, include both formats and the target device.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Optional diagnostic excerpt
+      description: Remove names, paths, book details, credentials, and other private data.
+      render: text
