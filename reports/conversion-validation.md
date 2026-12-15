@@ -78,10 +78,12 @@ byte streams were in the AZW3. EXTH 201 pointed at the exact source
 cover. KindleUnpack also treated that same record as a thumbnail, so
 counting only the images in its repacked EPUB would undercount by one.
 
-The release desktop selected the AZW3 and verified its bytes with a
-simulated MTP backend. Physical Kindle indexing, cover display, chapter
-navigation and offline reopening remain pending. The earlier TXT hardware
-test did not cover AZW3.
+After the simulated MTP test, the packaged Linux desktop 0.6.0 sent
+the 1,721,771-byte AZW3 to the physical Paperwhite 12 over USB on
+2026-12-15. The helper compared the full readback with the source,
+and the receipt SHA-256 matched the folder export. The USB address
+remained unchanged through verification. Kindle indexing, cover display,
+chapter navigation and offline reopening still require on-device checks.
 
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5
