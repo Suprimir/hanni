@@ -7,8 +7,26 @@ informs the design; this roadmap sets the delivery order.
 
 **First usable release: M1.** A newcomer can add a book, find it again after
 restarting Hanni, and open it in an external reader without an account,
-network connection, or dedicated device. Formats, storage strategy, and
-target platforms remain proposals to validate.
+network connection, or dedicated device. Formats and storage strategy
+remain proposals to validate.
+
+## Desktop platforms
+
+Target all three platforms from the start. Validate the first MVP on Linux.
+Keep platform-specific paths, dialogs, and external reader integration
+outside the library core.
+
+| Target | Validation plan | Evidence so far |
+| --- | --- | --- |
+| Linux | Develop on Wayland and test the full workflow with keyboard and Orca. | UI prototype tested; Orca pending. |
+| Windows | Use a VM to test launch, import, Unicode paths, restart, search, and opening a book. | Pending. |
+| macOS | Build the desktop app and run non-graphical tests on a GitHub-hosted macOS runner. Arrange a hands-on Mac test with VoiceOver before claiming support. | Pending. |
+
+Once the Cargo workspace and GitHub remote are ready, run builds and core
+tests on all three systems. Track build results separately from hands-on
+validation. A successful build alone does not establish desktop support.
+Record the OS version, architecture, environment, and workflows tested.
+Do not extrapolate VM graphics performance or USB behavior to physical PCs.
 
 ## M0 — Define the library prototype
 
@@ -19,7 +37,8 @@ target platforms remain proposals to validate.
 - [ ] Pin Rune and its required Cargo patches together. Start from the
   [tested revision](https://github.com/anomalyco/rune/tree/1cb1da99e5bf03fd888a2a7e7c94203f362be105)
   and verify a clean build before adopting updates.
-- [ ] Choose a host OS and screen reader. Validate the file chooser,
+- [x] Select Linux as the first validation host and Orca as the screen reader.
+- [ ] Validate the file chooser,
   searchable list, progress announcement, and retry dialog with keyboard
   and screen reader, including reduced motion.
 - [ ] Compare managed copies with links to existing files. Prototype managed

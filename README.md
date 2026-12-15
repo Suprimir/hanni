@@ -10,7 +10,9 @@ Hanni will use Rust with [Rune](https://github.com/anomalyco/rune) and
 [Rune Kit](https://github.com/anomalyco/rune/tree/dev/crates/rune-kit)
 for the desktop interface. The library core will remain independent of the UI.
 
-See the [roadmap](ROADMAP.md) for the proposed MVP and how to verify it.
+Hanni targets Linux, Windows, and macOS, starting with Linux. See the
+[platform validation plan](ROADMAP.md#desktop-platforms) and the
+[MVP roadmap](ROADMAP.md).
 
 ## Product vision
 
