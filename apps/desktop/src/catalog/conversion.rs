@@ -108,7 +108,8 @@ impl Preview {
 }
 
 impl Catalog {
-    fn prose(&self, id: &str) -> Result<(String, String)> {
+    /// Return the exact verified UTF-8 bytes, including BOM and line endings.
+    pub fn verified_text(&self, id: &str) -> Result<(String, String)> {
         let path = self.asset_path(id)?;
         if path.extension().is_none_or(|ext| ext != "txt") {
             return Err(Error::Invalid);
@@ -121,6 +122,10 @@ impl Catalog {
         if self.expected(id, None)? != (text.len() as u64, hash.clone()) {
             return Err(Error::Damaged);
         }
+        Ok((text, hash))
+    }
+    fn prose(&self, id: &str) -> Result<(String, String)> {
+        let (text, hash) = self.verified_text(id)?;
         Ok((
             text.trim_start_matches('\u{feff}')
                 .replace("\r\n", "\n")

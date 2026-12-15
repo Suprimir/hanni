@@ -100,3 +100,22 @@ displayed the accents and ñ correctly, and showed the final code
 `LUNA 42`. The owner then enabled airplane mode, restarted the Kindle
 and successfully reopened the same TXT while still offline.
 This probe does not establish atomic MTP publication or desktop MTP support.
+
+## Desktop Kindle integration — 0.5.0
+
+`python3 apps/desktop/tests/kindle.py` compiles the production helper
+against a simulated transport. Twelve cases passed: exact copy with BOM
+and CRLF, identical retry, two different-content conflicts, changed USB
+address, multiple readers, read-only storage, low capacity, invalid path,
+short read, changed bytes and interrupted upload.
+
+In a Wayland keyboard-only session with Orca, the desktop selected the
+original TXT from a TXT + EPUB edition and sent `documents/Viaje.txt`
+through the simulated transport. Orca announced the destination and
+verified result. With the real helper and no reader connected, Orca read
+the connection guidance and Escape returned focus to Send to Kindle.
+
+The hardware probe above used a different program. A physical test of
+the packaged desktop is pending. In particular, direct writes cannot
+guarantee atomic publication. A failed transfer may leave a partial
+file; retry checks existing bytes and never attempts automatic deletion.

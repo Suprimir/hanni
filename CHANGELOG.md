@@ -6,6 +6,16 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
+Uses catalog schema 4, unchanged from 0.4.0.
+
+### Added
+
+- Experimental Linux USB transfer for Kindle TXT books. Review the name
+  and free space, verify the downloaded bytes and recognize identical
+  files on retry. Interrupted direct writes may leave incomplete files.
+
 ## [0.4.0] - 2026-12-15
 
 Uses catalog schema 4, unchanged from 0.3.0.

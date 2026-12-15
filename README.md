@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.4.0** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.5.0** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text and export either format to a folder on Linux.
 
@@ -158,7 +158,36 @@ After safe removal, confirm that the reader actually lists and opens the book.
 The mounted-drive workflow has only been tested with simulated storage.
 A [separate USB MTP test](reports/export-validation.md#kindle-paperwhite-usb-probe--2026-12-15)
 confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
-Desktop MTP transfer is still in development.
+
+### Send TXT to Kindle over USB (Linux)
+
+1. Connect one unlocked Kindle with a USB data cable. Enable file transfer
+   if prompted and close any file manager using the reader.
+2. Select a book with an original TXT and choose **Send to Kindle…**.
+   Hanni uses the verified TXT even if you also created an EPUB. An
+   EPUB-only edition cannot be sent by this route.
+3. Review free space and the filename under `documents/`. Choose **Send
+   and verify** and keep USB connected until Hanni reports the result.
+4. Disconnect after verification and check the Kindle library. A verified
+   copy confirms file contents, not indexing by the reader.
+
+This experimental route targets USB ID `1949:9981`, shared by multiple
+models. It uses libmtp, not Amazon's online service. A separate hardware
+probe confirmed TXT reading on a Paperwhite 12 with firmware `5.18.5.0.1`.
+
+The tested reader rejected renaming. Hanni creates the final file directly,
+so interruption may leave an incomplete TXT. Reconnect, choose **Check
+again** and retry the same name. Hanni verifies identical files without
+uploading twice. If the file differs, choose another name. Hanni does not
+delete files from the reader. Cancel before sending; an active upload
+cannot be canceled safely.
+
+Keep `hanni-mtp` beside the packaged executable. Native Linux builds
+compile this helper when a C compiler, pkg-config, libmtp and GLib
+development files are installed. On Arch, install `base-devel libmtp glib2`
+before building. Both shared libraries are required at runtime for Kindle
+transfer only.
+
 
 ### Back up, restore and repair
 

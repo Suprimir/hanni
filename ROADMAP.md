@@ -118,8 +118,10 @@ confirm the intended reading benefit.
   (12th generation) using a separate USB MTP probe.
 - [x] Confirm TXT reopening after a restart in airplane mode on Kindle
   firmware `5.18.5.0.1`.
-- [ ] Integrate MTP transfer into the desktop with safe handling of failed
-  renames and interrupted uploads.
+- [x] Integrate Linux Kindle TXT transfer with byte verification and
+  conflict-aware retries. Direct MTP writes are not atomic.
+- [ ] Repeat the physical Paperwhite test from the desktop and investigate
+  recovery of incomplete MTP objects without deleting unrelated files.
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require

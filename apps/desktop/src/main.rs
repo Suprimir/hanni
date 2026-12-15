@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod kindle;
 mod thumbnail;
 mod view;
 mod worker;
@@ -254,6 +256,8 @@ struct State {
     batch: Batch,
     conversion: Option<Conversion>,
     export: Option<Export>,
+    #[cfg(target_os = "linux")]
+    kindle: Option<kindle::Transfer>,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -452,6 +456,14 @@ fn main() {
         });
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
+            #[cfg(target_os = "linux")]
+            if s.kindle.is_some() {
+                if e.key == Key::Escape {
+                    s.close_kindle(tx);
+                    return true;
+                }
+                return false;
+            }
             if s.conversion.is_some() {
                 if e.key == Key::Escape {
                     s.cancel_conversion(tx);

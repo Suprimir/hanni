@@ -25,6 +25,12 @@ attributes. Hanni checks for a .kobo directory on removable storage without
 opening the reader database. A user-requested unmount passes the selected
 mount path to GIO.
 
+On Linux, Send to Kindle starts a local helper to inspect USB devices,
+storage and the documents folder. The helper receives the chosen name and
+verified TXT through a temporary file, then compares the reader's copy
+with the source. Hanni does not save the device listing or serial number
+in the catalog or contact Amazon.
+
 ## If you choose to report a bug
 
 In a future version, **Report a problem** will prepare a technical summary

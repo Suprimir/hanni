@@ -5,6 +5,8 @@ use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
+    #[cfg(target_os = "linux")]
+    Kindle(crate::kindle::Request),
     Retry(PathBuf),
     Check,
     Repair(String, Option<String>, PathBuf),
@@ -65,7 +67,7 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
             Ok("Sent to external reader".into())
         }
         #[cfg(target_os = "linux")]
-        Job::Drives | Job::Unmount(_) => unreachable!(),
+        Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
         Job::InspectDestination(_)
         | Job::Export(..)
         | Job::Analyze(_)
@@ -178,6 +180,23 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.announce(s.status.clone(), rune::LiveRegion::Polite);
                         tx.scroll_to("library-check", 0., 0.);
                         tx.instant();
+                    });
+                }
+                #[cfg(target_os = "linux")]
+                Ok(Job::Kindle(request)) => {
+                    use crate::kindle::Phase;
+                    let phase = crate::kindle::run(&db, request).unwrap_or_else(Phase::Failed);
+                    ui.update(move |s, tx| {
+                        if let Some(k) = s.kindle.as_mut() {
+                            let focus = match &phase {
+                                Phase::Ready { .. } => "kindle-name",
+                                Phase::Failed(_) => "kindle-retry",
+                                _ => "kindle-close",
+                            };
+                            k.phase = phase;
+                            tx.focus(focus, true);
+                            tx.instant();
+                        }
                     });
                 }
                 Ok(Job::InspectDestination(path)) => {

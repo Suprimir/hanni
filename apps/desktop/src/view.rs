@@ -398,7 +398,16 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 })
                 .border(1., p.line),
             )
-            .child(action("export", "Export to folder…", p, State::start_export).border(1., p.line))
+            .child(
+                action("export", "Export to folder…", p, State::start_export).border(1., p.line),
+            );
+        #[cfg(target_os = "linux")]
+        {
+            body = body.child(
+                action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
+            );
+        }
+        body = body
             .child(action("reveal", "Show library copy", p, |s, _| {
                 if let Some(id) = &s.selected {
                     s.send(Job::Reveal(id.clone()))
@@ -607,6 +616,97 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     });
     middle.child(viewport)
 }
+#[cfg(target_os = "linux")]
+fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
+    use crate::kindle::Phase;
+    let w = (width - 36.).clamp(200., 590.);
+    let line = |v: String| {
+        text(v)
+            .w_full()
+            .wrap_anywhere()
+            .font(TextStyle::new(15., 450.))
+            .color(p.ink)
+    };
+    let mut body = col()
+        .w(w)
+        .py(28.)
+        .gap(14.)
+        .child(heading("Send to Kindle", 26., p))
+        .child(line(k.book.title.clone()))
+        .child(el().h(1.).fill(p.line));
+    let back = |msg: &str| {
+        action("kindle-close", "Back to library", p, State::close_kindle)
+            .description(msg.to_owned())
+    };
+    if k.book.format != "txt" {
+        let msg = "Kindle USB transfer requires TXT. EPUB cannot be read directly by the Kindle. Add a UTF-8 TXT edition to send it.";
+        body = body.child(line(msg.into())).child(back(msg));
+    } else {
+        match &k.phase {
+            Phase::Checking => body = body.child(line("Looking for a Kindle over USB…".into())),
+            Phase::Sending => {
+                body = body.child(line(
+                    "Sending and verifying TXT… Keep the Kindle connected.".into(),
+                ))
+            }
+            Phase::Failed(error) => {
+                body = body
+                    .child(line(error.clone()))
+                    .child(
+                        primary("kindle-retry", "Check again", p, State::check_kindle)
+                            .description(error.clone()),
+                    )
+                    .child(back(""));
+            }
+            Phase::Ready { free, .. } => {
+                let info = format!(
+                    "Kindle connected via USB · {:.2} GB free",
+                    *free as f64 / 1e9
+                );
+                let reason = "TXT opens directly on Kindle. No conversion or Amazon account is needed for this copy.";
+                let dest = format!("documents/{}.txt", k.name.text);
+                body=body.child(line(info.clone())).child(line(reason.into()))
+                    .child(label("Filename without extension",14.,p.soft))
+                    .child(TextInput::new(&k.name).label("Kindle filename without extension").width(Some(w))
+                        .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
+                        .build(&Kit::neutral(s.dark)).key("kindle-name").description(format!("{info}. {reason}")))
+                    .child(line(format!("{dest}  ·  {} bytes",k.book.source_size)))
+                    .child(line("Keep USB connected until verification finishes. An interrupted transfer may leave an incomplete file.".into()))
+                    .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
+                    .child(action("kindle-close","Cancel",p,State::close_kindle));
+            }
+            Phase::Verified { hash, existing } => {
+                let status = if *existing {
+                    "Identical TXT already on Kindle"
+                } else {
+                    "Kindle copy verified"
+                };
+                let summary = format!(
+                    "{status}. Disconnect USB and check the Kindle library for {}.txt.",
+                    k.name.text
+                );
+                body = body
+                    .child(line(summary.clone()))
+                    .child(label("SHA-256", 14., p.soft))
+                    .child(line(hash.clone()))
+                    .child(
+                        primary("kindle-close", "Done", p, State::close_kindle)
+                            .description(summary),
+                    );
+            }
+        }
+    }
+    col()
+        .key("kindle-pane")
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}
+
 fn choose_folder(_: &mut State, tx: &mut Tx) {
     tx.open_folder(
         FileDialogOptions {
@@ -1255,6 +1355,10 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                     })
                 },
             ));
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(k) = &s.kindle {
+        return kindle(s, k, p, width);
     }
     if let Some(c) = &s.conversion {
         return conversion(c, p, width);
