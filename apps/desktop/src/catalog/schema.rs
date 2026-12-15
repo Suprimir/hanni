@@ -1,10 +1,10 @@
-//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1, v2).
+//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v3).
 
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 
 /// "HANI": identifies a database as a Hanni catalog.
 const APPLICATION_ID: i32 = 0x4841_4E49;
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 /// Algorithm that produced the stored `*_key` columns (see catalog_meta).
 const KEY_ALGORITHM: &str = "1";
 const MIGRATION_001: &str = include_str!("001.sql");
@@ -15,6 +15,7 @@ enum State {
     Empty,
     /// A valid version 1 catalog that still needs migration 002.
     V1,
+    V2,
     Current,
 }
 
@@ -28,7 +29,7 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
     let ver: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if app == APPLICATION_ID {
         return match ver {
-            1 | SCHEMA_VERSION => {
+            1..=SCHEMA_VERSION => {
                 let algorithm: String = conn.query_row(
                     "SELECT value FROM catalog_meta WHERE key='key_algorithm'",
                     [],
@@ -40,7 +41,11 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
                         "unsupported catalog key version".into(),
                     ));
                 }
-                Ok(if ver == 1 { State::V1 } else { State::Current })
+                Ok(match ver {
+                    1 => State::V1,
+                    2 => State::V2,
+                    _ => State::Current,
+                })
             }
             v if v > SCHEMA_VERSION => Err(reject(
                 ffi::SQLITE_SCHEMA,
@@ -82,9 +87,13 @@ fn apply(tx: &Transaction<'_>, base: &str) -> rusqlite::Result<()> {
     upgrade(tx)
 }
 
-/// Version 1 -> 2. Stamps the new version in the same transaction.
+/// Version 1 -> current. Stamps the new version in the same transaction.
 fn upgrade(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(MIGRATION_002)?;
+    upgrade_v2(tx)
+}
+fn upgrade_v2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("003.sql"))?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)
 }
 
@@ -94,6 +103,7 @@ fn migrate(conn: &mut Connection, base: &str) -> rusqlite::Result<()> {
     match inspect(&tx)? {
         State::Empty => apply(&tx, base)?,
         State::V1 => upgrade(&tx)?,
+        State::V2 => upgrade_v2(&tx)?,
         State::Current => {}
     }
     tx.commit() // dropping `tx` on any error above rolls everything back
@@ -175,7 +185,7 @@ mod tests {
     fn fresh_database_is_stamped_and_idempotent() {
         let mut c = open();
         assert_eq!(pragma(&c, "application_id"), APPLICATION_ID as i64);
-        assert_eq!(pragma(&c, "user_version"), 2);
+        assert_eq!(pragma(&c, "user_version"), 3);
         assert_eq!(pragma(&c, "foreign_keys"), 1);
         let alg: String = c
             .query_row(
@@ -233,9 +243,9 @@ mod tests {
     #[test]
     fn rejects_future_version_without_changes() {
         let mut c = open();
-        c.pragma_update(None, "user_version", 3).unwrap();
+        c.pragma_update(None, "user_version", 4).unwrap();
         assert_eq!(code(initialize(&mut c)), ErrorCode::SchemaChanged);
-        assert_eq!(pragma(&c, "user_version"), 3);
+        assert_eq!(pragma(&c, "user_version"), 4);
     }
 
     #[test]
@@ -250,7 +260,7 @@ mod tests {
         assert_eq!(pragma(&c, "application_id"), 0);
         assert_eq!(pragma(&c, "user_version"), 0);
         initialize(&mut c).unwrap(); // retry succeeds
-        assert_eq!(pragma(&c, "user_version"), 2);
+        assert_eq!(pragma(&c, "user_version"), 3);
     }
 
     #[test]

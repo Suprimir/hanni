@@ -332,7 +332,10 @@ fn interrupted_publication_is_verified_before_recovery() {
     fs::create_dir(&folder).unwrap();
     let file = folder.join("Novel.epub");
     fs::write(&file, b"unexpected data").unwrap();
-    assert!(Catalog::open(root).is_err());
+    let partial = Catalog::open(root).unwrap();
+    assert_eq!(partial.recovery_issues.len(), 1);
+    assert!(partial.library_books().unwrap().is_empty());
+    drop(partial);
     assert_eq!(fs::read(&file).unwrap(), b"unexpected data");
     assert_eq!(
         db.query_row("SELECT count(*) FROM book", [], |r| r.get::<_, i64>(0))

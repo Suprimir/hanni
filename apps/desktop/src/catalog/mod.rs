@@ -3,6 +3,7 @@ mod import;
 pub use import::ImportPlan;
 mod schema;
 mod sidecar;
+mod storage;
 
 use crate::layout::key;
 use rusqlite::{Connection, params};
@@ -15,7 +16,19 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Cannot access the library or source file.")]
+    #[error("This path is too long. Choose a library closer to the drive root.")]
+    TooLong,
+    #[error(
+        "Not enough disk space. Free space and try again. Need {needed} bytes including reserve; {available} available."
+    )]
+    Space { needed: u64, available: u64 },
+    #[error("The library copy has changed. Restore it from the original or a backup.")]
+    Damaged,
+    #[error("Select an unchanged copy of this edition. The file did not match.")]
+    WrongCopy,
+    #[error("The original is unavailable, moved or changed. The library copy is independent.")]
+    Original,
+    #[error("Cannot access the library or source file. Check the path and permissions.")]
     Io(#[from] io::Error),
     #[error("The catalog is unavailable or incompatible.")]
     Database(#[from] rusqlite::Error),
@@ -23,7 +36,7 @@ pub enum Error {
     Busy,
     #[error("The book is missing or the supplied metadata is invalid.")]
     Invalid,
-    #[error("Cannot preview this EPUB: {0:?}.")]
+    #[error("Cannot read this file ({0:?}). Choose an unprotected EPUB or skip it.")]
     Preview(hanni_core::PreviewError),
     #[error("The managed path or file contents differ from the import plan.")]
     Conflict,
@@ -46,6 +59,7 @@ pub struct LibraryBook {
     pub title: String,
     /// Authors in credit order, joined by ", "; empty when none are credited.
     pub author: String,
+    pub primary_author: String,
     pub favorite: bool,
     /// Unix seconds when the first asset was added (book creation time if it has none).
     pub added_at: i64,
@@ -63,6 +77,7 @@ pub struct Catalog {
     db: Connection,
     books: PathBuf,
     _lock: File,
+    pub recovery_issues: Vec<String>,
 }
 
 fn directory(path: &Path) -> Result<()> {
@@ -83,6 +98,9 @@ impl Catalog {
     pub fn open(root: &Path) -> Result<Self> {
         fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
+        if root.join(".hanni.lock").is_symlink() {
+            return Err(Error::Conflict);
+        }
         let lock = File::options()
             .create(true)
             .append(true)
@@ -109,6 +127,7 @@ impl Catalog {
             db,
             books,
             _lock: lock,
+            recovery_issues: Vec::new(),
         };
         catalog.resume()?;
         Ok(catalog)
@@ -150,6 +169,7 @@ impl Catalog {
                 id: r.get(0)?,
                 title: r.get(1)?,
                 author: String::new(),
+                primary_author: String::new(),
                 favorite: r.get(2)?,
                 added_at: r.get(3)?,
                 format: r.get(4)?,
@@ -161,6 +181,7 @@ impl Catalog {
             let names = authors
                 .query_map([&book.id], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
+            book.primary_author = names.first().cloned().unwrap_or_default();
             book.author = names.join(", ");
             out.push(book);
         }
@@ -183,6 +204,14 @@ impl Catalog {
     /// Rejects unsafe stored components, symlinks (the books directory, the book folder and
     /// the file itself), non-regular files and an extension that disagrees with the format.
     pub fn asset_path(&self, id: &str) -> Result<PathBuf> {
+        let file = self.destination(id)?;
+        directory(file.parent().ok_or(Error::Invalid)?)?;
+        if !file.symlink_metadata()?.is_file() {
+            return Err(Error::Conflict);
+        }
+        Ok(file)
+    }
+    fn destination(&self, id: &str) -> Result<PathBuf> {
         let (folder, filename, format): (String, String, String) = self
             .db
             .query_row(
@@ -205,13 +234,7 @@ impl Catalog {
             return Err(Error::Conflict);
         }
         directory(&self.books)?;
-        let dir = self.books.join(folder);
-        directory(&dir)?;
-        let file = dir.join(filename);
-        if !file.symlink_metadata()?.is_file() {
-            return Err(Error::Conflict);
-        }
-        Ok(file)
+        Ok(self.books.join(folder).join(filename))
     }
 
     pub fn rename(&mut self, id: &str, title: &str) -> Result<()> {
@@ -224,6 +247,48 @@ impl Catalog {
         self.refresh(id)
     }
 
+    /// Editing an edition must not rename a person on other editions.
+    /// A changed primary credit gets a new identity, keeping other roles and positions.
+    pub fn edit_details(&mut self, id: &str, title: &str, author: &str) -> Result<()> {
+        use rusqlite::OptionalExtension;
+        let title = title.trim();
+        let author = author.trim();
+        let tx = self.db.transaction()?;
+        if title.is_empty() || tx.execute(
+            "UPDATE book SET title=?2,sort_title=?3,updated_at=unixepoch(),sidecar_stale=1 WHERE id=?1",
+            params![id,title,key(title)])?==0{return Err(Error::Invalid)}
+        let first: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT c.position,p.display_name FROM contribution c JOIN contributor p
+             ON c.contributor_id=p.id WHERE c.book_id=?1 AND c.role='author'
+             ORDER BY c.position LIMIT 1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((pos, name)) = first {
+            if author.is_empty() {
+                tx.execute(
+                    "DELETE FROM contribution WHERE book_id=?1 AND position=?2",
+                    params![id, pos],
+                )?;
+            } else if name != author {
+                let person = Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO contributor(id,display_name,sort_name) VALUES(?1,?2,?3)",
+                    params![person, author, key(author)],
+                )?;
+                tx.execute(
+                    "UPDATE contribution SET contributor_id=?3 WHERE book_id=?1 AND position=?2",
+                    params![id, pos, person],
+                )?;
+            }
+        } else if !author.is_empty() {
+            append_credit(&tx, id, &Uuid::new_v4().to_string(), Some(author), "author")?;
+        }
+        tx.commit()?;
+        self.refresh(id)
+    }
     /// Create a separate identity, even when a namesake is already credited.
     pub fn add_contributor(&mut self, book: &str, name: &str, role: &str) -> Result<String> {
         let id = Uuid::new_v4().to_string();

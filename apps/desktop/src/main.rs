@@ -45,6 +45,7 @@ impl State {
         tx.instant();
         if let Some(path) = self.batch.files.front() {
             self.batch.review = Some(Review::Checking);
+            tx.announce("Checking EPUB", rune::LiveRegion::Polite);
             self.send(Job::Preview(path.clone()));
         } else {
             self.finish_batch(tx);
@@ -59,6 +60,7 @@ impl State {
             batch.files.len()
         );
         tx.instant();
+        tx.announce(self.status.clone(), rune::LiveRegion::Polite);
         tx.focus("add", true);
     }
     fn skip(&mut self, tx: &mut Tx) {
@@ -70,6 +72,7 @@ impl State {
         if let Some(Review::Ready(plan)) = self.batch.review.take() {
             self.batch.review = Some(Review::Copying);
             tx.instant();
+            tx.announce("Copying and verifying book", rune::LiveRegion::Polite);
             self.send(Job::Commit(plan));
         }
     }
@@ -105,6 +108,12 @@ enum Sort {
 struct State {
     jobs: Option<mpsc::Sender<Job>>,
     ready: bool,
+    root: PathBuf,
+    startup_error: bool,
+    checking: bool,
+    show_check: bool,
+    issues: Vec<String>,
+    damaged: Vec<(String, String)>,
     batch: Batch,
     status: String,
     books: Vec<LibraryBook>,
@@ -112,6 +121,8 @@ struct State {
     selected: Option<String>,
     search: TextEdit,
     edit: Option<TextEdit>,
+    author_edit: TextEdit,
+    reduce_motion: bool,
     filter: Filter,
     order: Sort,
     reverse: bool,
@@ -128,6 +139,19 @@ struct State {
     logo: Pixels,
 }
 impl State {
+    fn check(&mut self, tx: &mut Tx) {
+        self.show_check = true;
+        self.checking = true;
+        self.send(Job::Check);
+        self.status = "Checking files and retrying pending imports…".into();
+        tx.instant();
+        tx.focus("back", true);
+    }
+    fn close_check(&mut self, tx: &mut Tx) {
+        self.show_check = false;
+        tx.instant();
+        tx.focus("health", true);
+    }
     fn count_label(&self) -> String {
         match self.visible.len() {
             1 => "1 book".into(),
@@ -240,7 +264,11 @@ impl State {
                 self.status = "Enter a title".into();
                 return;
             }
-            self.send(Job::Rename(id.clone(), title.into()));
+            self.send(Job::Edit(
+                id.clone(),
+                title.into(),
+                self.author_edit.text.clone(),
+            ));
             self.edit = None;
         }
     }
@@ -253,11 +281,28 @@ fn init() -> State {
     State {
         logo: Pixels::from_rgba(logo.width(), logo.height(), logo.into_raw()),
         status: "Opening library…".into(),
+        reduce_motion: std::env::var("HANNI_REDUCE_MOTION").as_deref() == Ok("1"),
         ..State::default()
     }
 }
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--version")
+    {
+        println!("Hanni {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--help" || arg == "-h")
+    {
+        println!(
+            "Usage: hanni-desktop [LIBRARY [BOOK.epub ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
+        );
+        return;
+    }
     let root = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
@@ -268,6 +313,16 @@ fn main() {
         });
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
+            if s.show_check {
+                if e.key == Key::Escape {
+                    s.close_check(tx);
+                    return true;
+                }
+                return false;
+            }
+            if !s.ready {
+                return false;
+            }
             if let Some(stage) = &s.batch.review {
                 if e.key == Key::Escape && matches!(stage, Review::Ready(_) | Review::Failed(_)) {
                     s.finish_batch(tx);

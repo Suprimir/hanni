@@ -6,10 +6,14 @@ use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
+    Retry(PathBuf),
+    Check,
+    Repair(String, PathBuf),
+    Original(String),
     Preview(PathBuf),
     Commit(Box<ImportPlan>),
     Favorite(String, bool),
-    Rename(String, String),
+    Edit(String, String, String),
     Open(String),
     Reveal(String),
     Cover(String),
@@ -21,38 +25,66 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
             .set_favorite(&id, value)
             .map(|_| "Favorite updated".into())
             .map_err(|e| e.to_string()),
-        Job::Rename(id, title) => db
-            .rename(&id, &title)
-            .map(|_| "Title saved".into())
+        Job::Edit(id, title, author) => db
+            .edit_details(&id, &title, &author)
+            .map(|_| "Details saved".into())
             .map_err(|e| e.to_string()),
         Job::Reveal(id) => {
             let path = db.asset_path(&id).map_err(|e| e.to_string())?;
             rune::reveal_path(path).map_err(|_| "Could not show the library copy.".to_string())?;
             Ok("Requested library copy in file manager".into())
         }
+        Job::Original(id) => {
+            let path = db.original_path(&id).map_err(|e| e.to_string())?;
+            rune::reveal_path(path).map_err(|_| "Could not show the original.".to_string())?;
+            Ok("Requested original in file manager".into())
+        }
         Job::Open(id) => {
-            let path = db.asset_path(&id).map_err(|e| e.to_string())?;
+            let path = db.verified_path(&id).map_err(|_| {
+                "Missing or changed file. Use Library check to restore it.".to_string()
+            })?;
             rune::open_path(path)
                 .map_err(|_| "Could not open the book in an external reader.".to_string())?;
             Ok("Sent to external reader".into())
         }
-        Job::Cover(_) | Job::Preview(_) | Job::Commit(_) => unreachable!(),
+        Job::Check
+        | Job::Repair(..)
+        | Job::Retry(_)
+        | Job::Cover(_)
+        | Job::Preview(_)
+        | Job::Commit(_) => unreachable!(),
     }
 }
 
 pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
-    let mut db = match Catalog::open(&root) {
-        Ok(db) => db,
-        Err(e) => {
-            ui.update(move |s, _| s.status = e.to_string());
-            return;
+    let mut root = root;
+    let mut db = loop {
+        let location = root.clone();
+        ui.update(move |s, _| s.root = location);
+        match Catalog::open(&root) {
+            Ok(db) => break db,
+            Err(e) => {
+                ui.update(move |s, tx| {
+                    s.startup_error = true;
+                    s.status = e.to_string();
+                    tx.announce(s.status.clone(), rune::LiveRegion::Assertive);
+                    tx.focus("retry-open", true)
+                });
+                match receiver.recv() {
+                    Ok(Job::Retry(path)) => root = path,
+                    _ => return,
+                }
+            }
         }
     };
     let mut note = String::new();
     loop {
+        let issues = db.recovery_issues.clone();
         let books = db.library_books();
         ui.update(move |s, tx| match books {
             Ok(books) => {
+                s.startup_error = false;
+                s.issues = issues;
                 s.books = books;
                 s.status = note;
                 s.refresh();
@@ -67,6 +99,51 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
         loop {
             match receiver.recv() {
                 Err(_) => return,
+                Ok(job @ (Job::Check | Job::Repair(_, _))) => {
+                    let mut note = String::new();
+                    if let Job::Repair(id, source) = job {
+                        note = match db.repair(&id, &source) {
+                            Ok(Some(path)) => {
+                                format!("Restored. Changed file preserved at {}. ", path.display())
+                            }
+                            Ok(None) => "Verified and restored. ".into(),
+                            Err(e) => format!("{e} "),
+                        };
+                    }
+                    let result = db.resume().and_then(|_| db.library_books());
+                    let mut damaged = Vec::new();
+                    if let Ok(books) = &result {
+                        for book in books {
+                            if db.verified_path(&book.id).is_err() {
+                                damaged.push((book.id.clone(), book.title.clone()));
+                            }
+                        }
+                    }
+                    let issues = db.recovery_issues.clone();
+                    ui.update(move |s, tx| {
+                        s.checking = false;
+                        s.issues = issues;
+                        s.damaged = damaged;
+                        s.covers.clear();
+                        s.years.clear();
+                        s.status = match result {
+                            Ok(books) => {
+                                s.books = books;
+                                s.refresh();
+                                format!(
+                                    "{note}Checked {} books. {} missing or changed. {} conflicts.",
+                                    s.books.len(),
+                                    s.damaged.len(),
+                                    s.issues.len()
+                                )
+                            }
+                            Err(e) => format!("{note}{e}"),
+                        };
+                        tx.announce(s.status.clone(), rune::LiveRegion::Polite);
+                        tx.scroll_to("library-check", 0., 0.);
+                        tx.instant();
+                    });
+                }
                 Ok(Job::Preview(path)) => {
                     let review = match db.plan_epub(&path) {
                         Ok(plan) => Review::Ready(Box::new(plan)),

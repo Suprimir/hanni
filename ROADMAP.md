@@ -7,8 +7,8 @@ informs the design; this roadmap sets the delivery order.
 
 **First usable release: M1.** A newcomer can add a book, find it again after
 restarting Hanni, and open it in an external reader without an account,
-network connection, or dedicated device. Formats and storage strategy
-remain proposals to validate.
+network connection, or dedicated device. M1 supports managed EPUB 2 and EPUB 3 copies.
+See the [Linux validation record](reports/library-validation.md).
 
 ## Desktop platforms
 
@@ -18,7 +18,7 @@ outside the library core.
 
 | Target | Validation plan | Evidence so far |
 | --- | --- | --- |
-| Linux | Develop on Wayland and test the full workflow with keyboard and Orca. | UI prototype tested; Orca pending. |
+| Linux | Develop on Wayland and test the full workflow with keyboard and Orca. | Validated on nested Wayland with Orca and Okular. |
 | Windows | Use a VM to test launch, import, Unicode paths, restart, search, and opening a book. | Pending. |
 | macOS | Build the desktop app and run non-graphical tests on a GitHub-hosted macOS runner. Arrange a hands-on Mac test with VoiceOver before claiming support. | Pending. |
 
@@ -47,8 +47,7 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   [tested revision](https://github.com/anomalyco/rune/tree/1cb1da99e5bf03fd888a2a7e7c94203f362be105)
   and verify a clean build before adopting updates.
 - [x] Select Linux as the first validation host and Orca as the screen reader.
-- [ ] Validate the file chooser,
-  searchable list, progress announcement, and retry dialog with keyboard
+- [x] Validate the file chooser, searchable list, progress announcement, and retry dialog with keyboard
   and screen reader, including reduced motion.
 - [x] Research a [SQLite catalog model](reports/Hanni%20library%20data%20model.md)
   and probe identity, duplicate handling, and recovery in Python.
@@ -56,10 +55,10 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   to each edition through `contribution`. Never merge people by name alone.
 - [x] Validate the proposal with Rust and rusqlite, including a restore
   into a new library and a check that edited metadata survives.
-- [ ] Compare managed copies with links to existing files. Prototype managed
+- [x] Compare managed copies with links to existing files. Prototype managed
   copies first. Record the space cost, backup strategy, and behavior when
   the source moves. Keep book identity separate from file paths and hashes.
-- [ ] Prepare synthetic unprotected EPUB 2, EPUB 3, and PDF samples with
+- [x] Prepare synthetic unprotected EPUB 2, EPUB 3, and PDF samples with
   SHA-256 hashes. Include a duplicate, two editions with the same title,
   missing metadata, a malformed file, and an unwritable library location.
 
@@ -71,20 +70,20 @@ and a screen reader. Physical e-reader selection can wait until M3.
 
 - [x] Connect the Rune library view to the local catalog. Exercise search,
   keyboard navigation, favorites, title edits and compact book details on Linux.
-- [ ] Verify the native chooser and external reader workflow on Wayland,
+- [x] Verify the native chooser and external reader workflow on Wayland,
   including keyboard focus at desktop and compact widths in both themes.
 
 - [x] Review one EPUB at a time. Preview the source, library location and
   copy size. Preserve the original and verify the reviewed bytes on import.
-- [ ] Check available disk space and make the original discoverable after import.
+- [x] Check available disk space and make the original discoverable after import.
 - [x] Persist managed EPUB IDs and relative paths. Reserve names without
   overwriting and regenerate pending `metadata.json` files from the catalog.
-- [ ] Check destination length before staging and present recovery conflicts
+- [x] Check destination length before staging and present recovery conflicts
   without blocking access to unaffected records.
-- [ ] Show cover, title, and author with text fallbacks. Allow local metadata
+- [x] Show cover, title, and author with text fallbacks. Allow local metadata
   edits, search by title or author, and opening in an external reader.
 - [x] Offer to skip identical files without merging distinct editions.
-- [ ] Document how to restore the catalog and books together from a backup.
+- [x] Document how to restore the catalog and books together from a backup.
 
 **Exit:** After restarting offline, find and open each supported sample.
 For managed copies, repeat with the source moved. Restore into an empty

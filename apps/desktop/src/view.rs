@@ -328,21 +328,38 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .build(&Kit::neutral(s.dark))
                     .key("title-edit"),
             )
-            .child(primary("save", "Save title", p, |s, _| s.save()))
+            .child(label("Primary author", 14., p.soft))
+            .child(
+                TextInput::new(&s.author_edit)
+                    .label("Primary author")
+                    .width(Some(width - 42.))
+                    .on_edit(|s: &mut State| &mut s.author_edit)
+                    .on_submit(|s: &mut State, _| s.save())
+                    .build(&Kit::neutral(s.dark))
+                    .key("author-edit"),
+            )
+            .child(primary("save", "Save details", p, |s, _| s.save()))
             .child(action("cancel", "Cancel", p, |s, _| s.edit = None));
     } else {
         body = body
-            .child(heading(&b.title, 24., p))
-            .child(text(author(b).to_owned()).color(p.soft))
+            .child(heading(&b.title, 24., p).wrap_anywhere().w_full())
+            .child(
+                text(author(b).to_owned())
+                    .color(p.soft)
+                    .wrap_anywhere()
+                    .w_full(),
+            )
             .child(primary("open", "Open book", p, |s, _| {
                 if let Some(id) = &s.selected {
                     s.send(Job::Open(id.clone()))
                 }
             }))
             .child(
-                action("edit", "Edit title", p, |s, tx| {
+                action("edit", "Edit details", p, |s, tx| {
                     if let Some(b) = s.current() {
-                        s.edit = Some(TextEdit::new(b.title.clone()));
+                        let title = b.title.clone();
+                        s.author_edit = TextEdit::new(b.primary_author.clone());
+                        s.edit = Some(TextEdit::new(title));
                         tx.focus("title-edit", true)
                     }
                 })
@@ -351,6 +368,11 @@ fn details(s: &State, p: Theme, width: f32) -> El {
             .child(action("reveal", "Show library copy", p, |s, _| {
                 if let Some(id) = &s.selected {
                     s.send(Job::Reveal(id.clone()))
+                }
+            }))
+            .child(action("original", "Show original", p, |s, _| {
+                if let Some(id) = &s.selected {
+                    s.send(Job::Original(id.clone()))
                 }
             }));
     }
@@ -586,8 +608,9 @@ fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
                     .child(line(dest.display().to_string()))
                     .child(el().h(1.).fill(p.line))
                     .child(line(format!(
-                        "Copy size: {:.2} MiB ({bytes} bytes)",
-                        bytes as f64 / 1048576.
+                        "Copy size: {:.2} MiB ({bytes} bytes)   ·   {:.1} MiB available",
+                        bytes as f64 / 1048576.,
+                        plan.available_bytes as f64 / 1048576.
                     )))
                     .child(line(
                         "The original stays in place. Hanni also stores catalog and recovery data."
@@ -600,7 +623,7 @@ fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
                     .iter()
                     .find(|b| Some(b.id.as_str()) == plan.duplicate_id());
                 let name = existing.map_or("an existing book", |b| b.title.as_str());
-                body=body.child(line(format!("Already in your library as “{name}”. The files are identical. No copy is needed.")));
+                body = body.child(line(format!("Already in your library as “{name}”. The files are identical. No copy is needed.")));
             }
         }
     }
@@ -608,16 +631,31 @@ fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
         if total > 1 || matches!(stage,Review::Ready(plan) if plan.duplicate_id().is_some()) {
             buttons = buttons.child(action("skip", "Skip", p, State::skip).border(1., p.line));
         }
-        buttons = buttons.child(action(
-            "cancel-batch",
-            if total > 1 {
-                "Cancel remaining"
-            } else {
-                "Cancel"
-            },
-            p,
-            State::finish_batch,
-        ));
+        let context = match stage {
+            Review::Failed(error) => error.clone(),
+            Review::Ready(plan) if plan.duplicate_id().is_some() => {
+                "Already in your library. Skip this duplicate.".into()
+            }
+            Review::Ready(plan) => format!(
+                "Review {}. Copy size {} bytes.",
+                plan.metadata().title,
+                plan.size_bytes()
+            ),
+            _ => String::new(),
+        };
+        buttons = buttons.child(
+            action(
+                "cancel-batch",
+                if total > 1 {
+                    "Cancel remaining"
+                } else {
+                    "Cancel"
+                },
+                p,
+                State::finish_batch,
+            )
+            .description(context),
+        );
         body = body.child(el().h(6.)).child(buttons);
     }
     col()
@@ -630,9 +668,129 @@ fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
         })
         .child(row().w_full().justify_center().child(body))
 }
+fn recovery(s: &State, p: Theme, width: f32) -> El {
+    let w = (width - 32.).clamp(190., 660.);
+    let info = |msg: String| {
+        text(msg)
+            .color(p.ink)
+            .font(TextStyle::new(15., 450.))
+            .wrap_anywhere()
+            .w_full()
+    };
+    let mut body = col()
+        .w(w)
+        .gap(14.)
+        .py(22.)
+        .child(action("back", "Back to library", p, State::close_check))
+        .child(heading("Library check", 26., p))
+        .child(info(s.root.display().to_string()))
+        .child(info(s.status.clone()).live_region(rune::LiveRegion::Polite));
+    if !s.checking {
+        body = body.child(action("check-again", "Check again", p, State::check).border(1., p.line));
+        if !s.issues.is_empty() {
+            body = body.child(info(
+                concat!(
+                    "Keep a backup. Move conflicting files aside or restore ",
+                    "the expected files from backup, then check again."
+                )
+                .into(),
+            ));
+            for issue in &s.issues {
+                body = body.child(info(issue.clone()))
+            }
+        }
+        if !s.damaged.is_empty() {
+            body = body.child(info(concat!("Choose the original or a backup for each missing or changed book. ", "Only matching bytes will be restored. Changed files are kept as .bak copies beside the book.").into()));
+            for (id, title) in &s.damaged {
+                let key = format!("repair-{id}");
+                let id = id.clone();
+                body = body
+                    .child(el().h(1.).fill(p.line))
+                    .child(info(title.clone()))
+                    .child(
+                        primary("repair", "Restore from file…", p, move |_, tx| {
+                            let id = id.clone();
+                            tx.open_file(
+                                FileDialogOptions {
+                                    title: "Choose the unchanged book".into(),
+                                    add_to_recent: false,
+                                    ..Default::default()
+                                },
+                                move |s: &mut State, result, _| match result {
+                                    Ok(Some(path)) => {
+                                        s.checking = true;
+                                        s.send(Job::Repair(id, path))
+                                    }
+                                    Ok(None) => {}
+                                    Err(_) => s.status = "Could not open the file chooser.".into(),
+                                },
+                            );
+                        })
+                        .key(key)
+                        .label(format!("Restore {title} from file")),
+                    );
+            }
+        }
+    }
+    col()
+        .key("library-check")
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}
 pub fn library(s: &State, cx: &mut Cx<State>) -> El {
+    if s.reduce_motion {
+        cx.reduced_motion(true)
+    }
     let (width, _) = cx.window_size();
     let p = palette(s.dark);
+    if s.startup_error {
+        return col()
+            .w_full()
+            .h_full()
+            .fill(p.paper)
+            .padding(26.)
+            .gap(16.)
+            .child(heading("Cannot open library", 26., p))
+            .child(
+                text(s.root.display().to_string())
+                    .color(p.soft)
+                    .wrap_anywhere(),
+            )
+            .child(text(s.status.clone()).color(p.ink).wrap_anywhere())
+            .child(
+                text("Choose a writable library folder or an empty folder to start a new library.")
+                    .color(p.ink)
+                    .wrap_anywhere(),
+            )
+            .child(
+                action("retry-open", "Try again", p, |s, _| {
+                    s.startup_error = false;
+                    s.send(Job::Retry(s.root.clone()))
+                })
+                .description(format!("{} Choose a writable library folder.", s.status)),
+            )
+            .child(primary(
+                "choose-library",
+                "Choose library folder…",
+                p,
+                |_, tx| {
+                    tx.open_folder(FileDialogOptions::default(), |s: &mut State, result, _| {
+                        if let Ok(Some(path)) = result {
+                            s.startup_error = false;
+                            s.send(Job::Retry(path))
+                        }
+                    })
+                },
+            ));
+    }
+    if s.show_check {
+        return recovery(s, p, width);
+    }
     if let Some(stage) = &s.batch.review {
         return review(s, stage, p, width);
     }
@@ -683,6 +841,27 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                 .h(32.)
                 .center_y()
                 .px(16.)
-                .child(label(status, 13., p.soft).shrink()),
+                .child(
+                    label(status, 13., p.soft)
+                        .shrink()
+                        .min_w(0.)
+                        .grow(1.)
+                        .live_region(rune::LiveRegion::Polite),
+                )
+                .child(if s.ready && !s.checking {
+                    action(
+                        "health",
+                        if s.issues.is_empty() && s.damaged.is_empty() {
+                            "Library check"
+                        } else {
+                            "Review issues"
+                        },
+                        p,
+                        State::check,
+                    )
+                    .h(30.)
+                } else {
+                    el()
+                }),
         )
 }

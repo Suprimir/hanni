@@ -4,6 +4,12 @@ Hanni is designed to work without telemetry. It will not collect usage
 statistics or automatically send crash reports. Diagnostic logs will stay
 on your device.
 
+The library database includes titles, credits, favorites, file hashes and
+the original path for new imports when it can be stored as Unicode. Paths
+can include your username. Original paths are not written to the recovery
+JSON. Backups include the database. Opening a book or revealing a file
+passes its path to your chosen desktop application.
+
 ## If you choose to report a bug
 
 In a future version, **Report a problem** will prepare a technical summary

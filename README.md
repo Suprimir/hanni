@@ -1,10 +1,8 @@
 # Hanni
 
-Hanni is the working name of a local ebook manager inspired by Calibre.
-The goal is to help you organize your books and prepare a copy for your
-e-reader without having to look up which formats it supports.
-
-**Status:** Early prototyping. There is no installable release yet.
+**Hanni 0.1.0** is an offline desktop library for unprotected EPUB 2 and
+EPUB 3 books. Organize local copies, search your catalog and open a book
+in your preferred reader. This first version targets Linux.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
 library layout, light and dark themes, and compact view.
@@ -24,7 +22,7 @@ Hanni aims to bring library management, conversion, device transfer, and
 reading together in one local application. Longer term, the same library
 could support editing, annotations, optional synchronization, and extensions.
 
-### The first workflow we want to test
+### Local library workflow
 
 1. Add a book and see where Hanni keeps it.
 2. Find it by title or author after restarting the application.
@@ -41,7 +39,7 @@ resources.” If a step fails, preserve the work and offer a way forward.
 Support keyboard navigation, visible focus, and screen reader labels.
 Communicate progress and errors without relying on color alone.
 
-### Evaluating the first prototype
+### Evaluating usability
 
 Ask a newcomer to add a sample book, restart Hanni, and find and open
 the book without button hints. Check whether they can identify the original
@@ -49,38 +47,77 @@ and the library copy. Repeat with a keyboard alone and a screen reader.
 
 ## Run the desktop library
 
-From the repository root, with stable Rust:
+On Linux, use a desktop session with a working file chooser portal and an
+EPUB reader registered for `application/epub+zip` (tested with Okular).
+Build with stable Rust from the repository root:
 
 ```sh
-cargo run --locked -p hanni-desktop
+cargo build --release --locked -p hanni-desktop
+./target/release/hanni-desktop
+```
+
+The first build needs the dependencies in `Cargo.lock`. Once built, Hanni
+does not need a network connection. Run the executable directly or pass an
+explicit library folder and optional EPUBs to review:
+
+```sh
+./target/release/hanni-desktop ./local/demo-library "path/to/book.epub"
 ```
 
 By default Hanni opens or creates `Hanni Library` in your home directory.
-To use a different library, pass its root folder (the one containing
-`library.db`), for example:
+A library root contains `library.db` and `books/`. Only one Hanni process
+can use it at a time. If opening fails, **Choose library folder** selects
+another root for the current session. Pass that path again on the next run.
 
-```sh
-cargo run --locked -p hanni-desktop -- ./local/demo-library
-```
+**Upgrading:** back up the entire folder before opening a development
+catalog. Versions 1 and 2 migrate to schema 3 automatically in a transaction.
+Older builds cannot open the upgraded catalog. To roll back, use the old
+build with the untouched backup. Prior imports have no recorded source path.
 
-Only one process can open a library at a time. Opening a version 1 catalog
-upgrades it to version 2 for favorites. Older builds reject the newer schema.
-To back up a library, close Hanni and copy the entire library folder.
+### Add, find and open books
 
-**Add books** reviews one EPUB at a time. Check the source, destination
-and copy size before choosing **Add to library**. Identical files are
-identified by size and SHA-256 and can be skipped. Escape cancels the
-remaining reviews and keeps previously confirmed copies. You can also
-start a review by passing EPUB paths after the library folder:
+1. Choose **Add books** and select one or more EPUBs. Review the title,
+   source, proposed destination and copy size. Hanni checks path length and
+   available space before staging, with a 1 MiB allowance for metadata.
+   **Add to library** copies the file and verifies the bytes. **Skip** leaves
+   a duplicate out. **Esc** cancels remaining reviews, keeping completed ones.
+2. Search by title or author with **Ctrl+F**. Press **Enter** to focus the
+   selection and **↑/↓** to move between rows. Switch between **List** and
+   **Covers**, use **Details** to hide or show the right pane, or select a
+   book in a narrow window to open its details. **Esc** returns to the list.
+   Set `HANNI_REDUCE_MOTION=1` to force reduced motion.
+3. **Edit details** changes the title and primary author on that edition
+   only. Clearing the author removes the primary credit. Additional credits
+   stay in order. Neither edits nor favorites change or move the EPUB.
+4. **Open book** verifies the managed file before requesting the system
+   reader. **Show library copy** locates it in the file manager. **Show
+   original** locates the source when its recorded path and contents still
+   match. Moving the source does not affect the managed copy.
 
-```sh
-cargo run --locked -p hanni-desktop -- ./local/demo-library "path/to/book.epub"
-```
+### Back up, restore and repair
 
-Title changes and favorites belong to the catalog; the source
-file is untouched. Use **Ctrl+F** to search by title or author, **Enter**
-to focus the selection and **↑/↓** to move between rows. **Open book**
-uses the system reader. **Show library copy** locates the managed file.
+1. Close Hanni. Copy the **entire library folder**, including `library.db`,
+   `books/` and hidden files, to a separate location. Keep original files
+   separately if you need their original paths or other unimported data.
+2. To restore, copy the backup into an **empty directory**. Open that
+   directory, not its `books/` subfolder. Do not merge two catalogs.
+3. Run **Library check** in the footer. It retries pending imports and
+   metadata writes and verifies each managed EPUB against its stored size
+   and SHA-256. Check a known title, edit and favorite before relying on
+   the restored library. Keep the backup until verification succeeds.
+4. For a missing or changed book, choose **Restore from file** and supply
+   an unchanged original or backup. Hanni rejects different bytes and keeps
+   a changed copy as `changed-<UUID>.bak` alongside the restored file.
+   If the filesystem cannot preserve the old file with a hard link, move
+   that file to a safe location yourself and retry.
+5. For a pending conflict, back up the affected folder first. Move unrelated
+   files out of the reported path or restore the expected bytes, then choose
+   **Check again**. Other records remain available. If `library.db` itself
+   is missing or corrupt, restore the complete backup. `metadata.json`
+   alone is not a replacement database.
+
+See the [Linux validation record](reports/library-validation.md) for fixture
+generation, tested workflows and limits.
 
 ## Try the metadata preview
 
@@ -147,9 +184,7 @@ stores relative names. Edits update the catalog and `metadata.json` without
 renaming or rewriting EPUBs. On restart, Hanni verifies pending publications
 and retries pending metadata writes. Conflicting files require review.
 
-For a backup, close Hanni and copy the entire library directory. Restore it
-to an empty location, run `search` there and check file hashes against
-`metadata.json`. A metadata file alone is not a complete backup.
+See [backup and recovery](#back-up-restore-and-repair) before moving a library.
 
 ## Privacy
 

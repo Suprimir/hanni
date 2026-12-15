@@ -109,7 +109,7 @@ fn version_one_catalog_migrates_and_keeps_its_books() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     drop(db);
     let catalog = Catalog::open(&root).unwrap(); // already v2: reopening is a no-op
     assert!(catalog.library_books().unwrap()[0].favorite);
@@ -265,4 +265,124 @@ fn changed_bytes_or_new_destination_require_another_review() {
     assert!(db.commit_epub(plan).is_err());
     assert_eq!(fs::read(destination).unwrap(), b"existing");
     assert!(db.library_books().unwrap().is_empty());
+}
+
+#[test]
+fn original_is_optional_and_verified_repairs_preserve_changed_bytes() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("Library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, d.path(), "first.epub", "One", "A");
+    let other = import(&mut db, d.path(), "second.epub", "Two", "B");
+    let original = db.original_path(&id).unwrap();
+    let copy = db.verified_path(&id).unwrap();
+    let other_copy = db.verified_path(&other).unwrap();
+    let moved = d.path().join("moved.epub");
+    fs::rename(original, &moved).unwrap();
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    assert!(db.original_path(&id).is_err());
+    assert_eq!(db.verified_path(&id).unwrap(), copy);
+    fs::write(&copy, b"changed").unwrap();
+    assert!(db.verified_path(&id).is_err());
+    assert!(db.repair(&id, &other_copy).is_err());
+    assert_eq!(fs::read(&copy).unwrap(), b"changed");
+    let backup = db.repair(&id, &moved).unwrap().unwrap();
+    assert_eq!(fs::read(backup).unwrap(), b"changed");
+    assert_eq!(db.verified_path(&id).unwrap(), copy);
+    fs::remove_dir_all(copy.parent().unwrap()).unwrap();
+    assert!(db.verified_path(&id).is_err());
+    db.repair(&id, &moved).unwrap();
+    assert_eq!(
+        fs::read(db.verified_path(&id).unwrap()).unwrap(),
+        fs::read(moved).unwrap()
+    );
+    assert_eq!(sidecar(&copy)["book_id"], id);
+    assert_eq!(db.library_books().unwrap().len(), 2);
+}
+
+#[test]
+fn conflicts_are_isolated_and_retryable() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("Library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, d.path(), "first.epub", "One", "A");
+    let other = import(&mut db, d.path(), "second.epub", "Two", "B");
+    let json = db.asset_path(&id).unwrap().with_file_name("metadata.json");
+    fs::write(&json, b"foreign").unwrap();
+    assert!(db.rename(&id, "Revised").is_err());
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    assert_eq!(db.recovery_issues.len(), 1);
+    assert!(db.verified_path(&other).is_ok());
+    assert_eq!(fs::read(&json).unwrap(), b"foreign");
+    fs::rename(&json, json.with_extension("old")).unwrap();
+    db.resume().unwrap();
+    assert!(db.recovery_issues.is_empty());
+    assert_eq!(sidecar(&db.asset_path(&id).unwrap())["title"], "Revised");
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_never_follows_a_replaced_book_folder() {
+    let d = tempdir().unwrap();
+    let mut db = Catalog::open(&d.path().join("Library")).unwrap();
+    let id = import(&mut db, d.path(), "source.epub", "Test", "A");
+    let src = db.original_path(&id).unwrap();
+    let path = db.asset_path(&id).unwrap();
+    let dir = path.parent().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    std::os::unix::fs::symlink(d.path(), dir).unwrap();
+    assert!(db.repair(&id, &src).is_err());
+    assert!(!d.path().join(path.file_name().unwrap()).exists());
+}
+
+#[test]
+fn editing_one_edition_preserves_other_credits_and_shared_identities() {
+    let d = tempdir().unwrap();
+    let mut db = Catalog::open(&d.path().join("Library")).unwrap();
+    let first = import(&mut db, d.path(), "1.epub", "First", "A, B");
+    let second = import(&mut db, d.path(), "2.epub", "Second", "C");
+    let person = sidecar(&db.asset_path(&first).unwrap())["contributors"][0]["contributor_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    db.credit_existing(&second, &person, "author").unwrap();
+    db.add_contributor(&first, "D", "author").unwrap();
+    db.edit_details(&first, "New title", "New name").unwrap();
+    let books = db.library_books().unwrap();
+    assert_eq!(find(&books, &first).author, "New name, D");
+    assert_eq!(find(&books, &second).author, "C, A, B");
+    assert_eq!(find(&books, &second).primary_author, "C");
+    assert!(db.edit_details(&first, " ", "Other").is_err());
+    assert_eq!(
+        find(&db.library_books().unwrap(), &first).title,
+        "New title"
+    );
+    db.edit_details(&first, "New title", "").unwrap();
+    assert_eq!(find(&db.library_books().unwrap(), &first).author, "D");
+}
+
+#[test]
+fn version_two_keeps_favorites_without_inventing_original_paths() {
+    let d = tempdir().unwrap();
+    let root = d.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, d.path(), "legacy.epub", "Legacy", "A");
+    db.set_favorite(&id, true).unwrap();
+    let file = db.verified_path(&id).unwrap();
+    drop(db);
+
+    let conn = Connection::open(root.join("library.db")).unwrap();
+    conn.execute_batch(
+        "ALTER TABLE asset DROP COLUMN source_path;
+        ALTER TABLE import_job DROP COLUMN source_path;
+        PRAGMA user_version=2;",
+    )
+    .unwrap();
+    drop(conn);
+    let db = Catalog::open(&root).unwrap();
+    assert!(find(&db.library_books().unwrap(), &id).favorite);
+    assert_eq!(db.verified_path(&id).unwrap(), file);
+    assert!(db.original_path(&id).is_err());
 }

@@ -10,7 +10,7 @@ use std::{
 use tempfile::NamedTempFile;
 use uuid::Uuid;
 
-fn fingerprint(file: &mut File) -> Result<(u64, String)> {
+pub(super) fn fingerprint(file: &mut File) -> Result<(u64, String)> {
     file.rewind()?;
     let mut hasher = Sha256::new();
     let mut buf = [0; 65536];
@@ -42,6 +42,7 @@ pub struct ImportPlan {
     layout: ManagedLayout,
     filename: String,
     duplicate: Option<String>,
+    pub available_bytes: u64,
 }
 impl ImportPlan {
     pub fn metadata(&self) -> &hanni_core::Preview {
@@ -113,7 +114,17 @@ impl Catalog {
             }
         }
         let filename = plan.add_file(BookFormat::Epub, None).to_owned();
+        let available_bytes = if duplicate.is_none() {
+            super::storage::preflight(
+                &self.books,
+                &self.books.join(plan.folder()).join(&filename),
+                size,
+            )?
+        } else {
+            0
+        };
         Ok(ImportPlan {
+            available_bytes,
             source: path,
             root: self.books.clone(),
             size,
@@ -144,7 +155,12 @@ impl Catalog {
         if !path.metadata()?.is_file() || self.books.join(plan.folder()).try_exists()? {
             return Err(Error::Conflict);
         }
-        let mut source = File::open(path)?;
+        super::storage::preflight(
+            &self.books,
+            &self.books.join(plan.folder()).join(&filename),
+            size,
+        )?;
+        let mut source = File::open(&path)?;
         if !source.metadata()?.is_file() || source.metadata()?.len() != size {
             return Err(Error::Conflict);
         }
@@ -163,9 +179,9 @@ impl Catalog {
             return Err(Error::Conflict);
         }
         self.db.execute(
-            "INSERT INTO import_job(id,book_id,asset_id,folder,folder_key,filename,size_bytes,sha256,title,author,state)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'planned')",
-            params![job,id,asset,folder,key(folder),filename,size,hash,title,author])?;
+            "INSERT INTO import_job(id,book_id,asset_id,folder,folder_key,filename,size_bytes,sha256,title,author,state,source_path)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'planned',?11)",
+            params![job,id,asset,folder,key(folder),filename,size,hash,title,author,path.to_str()])?;
         let dir = self.books.join(folder);
         if let Err(e) = fs::create_dir(&dir) {
             self.db
@@ -197,8 +213,8 @@ impl Catalog {
                     SELECT book_id,title,?2,folder,folder_key,1 FROM import_job WHERE id=?1",
             params![job, key(&title)],
         )?;
-        tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256)
-                    SELECT asset_id,book_id,filename,?2,'epub',size_bytes,sha256 FROM import_job WHERE id=?1",
+        tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,source_path)
+                    SELECT asset_id,book_id,filename,?2,'epub',size_bytes,sha256,source_path FROM import_job WHERE id=?1",
                    params![job,key(&filename)])?;
         if let Some(author) = author {
             append_credit(
@@ -216,7 +232,9 @@ impl Catalog {
 
     /// A crash can occur between publishing the file and recording its state.
     /// Verify the bytes even if SQLite says the file was already published.
-    pub(super) fn resume(&mut self) -> Result<()> {
+    pub fn resume(&mut self) -> Result<()> {
+        directory(&self.books)?;
+        self.recovery_issues.clear();
         let jobs = self
             .db
             .prepare("SELECT id,folder,filename,size_bytes,sha256,state FROM import_job")?
@@ -232,25 +250,34 @@ impl Catalog {
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for (job, folder, filename, size, hash, state) in jobs {
-            component(&folder)?;
-            component(&filename)?;
-            let dir = self.books.join(folder);
-            let file = dir.join(filename);
-            if dir.try_exists()? {
-                directory(&dir)?;
+            let recover = || -> Result<()> {
+                component(&folder)?;
+                component(&filename)?;
+                let dir = self.books.join(&folder);
+                if dir.is_symlink() || !filename.to_ascii_lowercase().ends_with(".epub") {
+                    return Err(Error::Conflict);
+                }
+                let file = dir.join(&filename);
+                if dir.try_exists()? {
+                    directory(&dir)?;
+                }
+                if state == "planned" && !file.try_exists()? {
+                    self.db
+                        .execute("DELETE FROM import_job WHERE id=?1", [&job])?;
+                    return Ok(());
+                }
+                if !file.symlink_metadata()?.is_file()
+                    || dir.join("metadata.json").try_exists()?
+                    || fingerprint(&mut File::open(file)?)? != (size, hash)
+                {
+                    return Err(Error::Conflict);
+                }
+                self.finish(&job)
+            };
+            if let Err(e) = recover() {
+                self.recovery_issues
+                    .push(format!("Interrupted import: {folder}/{filename}. {e}"))
             }
-            if state == "planned" && !file.try_exists()? {
-                self.db
-                    .execute("DELETE FROM import_job WHERE id=?1", [job])?;
-                continue;
-            }
-            if !file.symlink_metadata()?.is_file()
-                || dir.join("metadata.json").try_exists()?
-                || fingerprint(&mut File::open(file)?)? != (size, hash)
-            {
-                return Err(Error::Conflict);
-            }
-            self.finish(&job)?;
         }
         let stale = self
             .db
@@ -258,7 +285,13 @@ impl Catalog {
             .query_map([], |r| r.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         for id in stale {
-            self.refresh(&id)?;
+            if let Err(e) = self.refresh(&id) {
+                let folder: String =
+                    self.db
+                        .query_row("SELECT folder FROM book WHERE id=?1", [id], |r| r.get(0))?;
+                self.recovery_issues
+                    .push(format!("{folder}/metadata.json: {e}"))
+            }
         }
         Ok(())
     }
