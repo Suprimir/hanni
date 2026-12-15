@@ -91,7 +91,15 @@ The embedded cover and the library thumbnail are distinct. Hanni 0.6.0
 writes only the book. Calibre's [MTP driver](https://github.com/kovidgoyal/calibre/blob/master/src/calibre/devices/mtp/driver.py#L679-L756)
 also uploads and caches a JPEG. The generated file's EXTH 113 is Boko's
 fixed placeholder `EBOK000000`. Do not reuse this as a shared thumbnail
-key for different books. Inspect the device cache before testing changes.
+key for different books.
+
+On reconnection, a read-only MTP check confirmed that the AZW3 was
+present and the thumbnail directory was accessible. The expected
+`thumbnail_EBOK000000_EBOK_portrait.jpg` was missing. The sole matching
+name had the additional suffix `.tmp.partial` and contained zero bytes.
+This does not establish which process created it or why. No device files
+were modified. A 331 × 500 JPEG was prepared locally from EXTH 201 for
+a controlled thumbnail-only test.
 
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5
