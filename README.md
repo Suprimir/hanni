@@ -9,7 +9,7 @@ e-reader without having to look up which formats it supports.
 See the [approved desktop design](apps/desktop/assets/README.md) for the
 library layout, light and dark themes, and compact view.
 
-Hanni will use Rust with [Rune](https://github.com/anomalyco/rune) and
+Hanni uses Rust with [Rune](https://github.com/anomalyco/rune) and
 [Rune Kit](https://github.com/anomalyco/rune/tree/dev/crates/rune-kit)
 for the desktop interface. The [modular architecture](reports/Hanni%20modular%20architecture.md)
 keeps library logic independent of the UI and file format engines.
@@ -46,6 +46,32 @@ Communicate progress and errors without relying on color alone.
 Ask a newcomer to add a sample book, restart Hanni, and find and open
 the book without button hints. Check whether they can identify the original
 and the library copy. Repeat with a keyboard alone and a screen reader.
+
+## Run the desktop library
+
+From the repository root, with stable Rust:
+
+```sh
+cargo run --locked -p hanni-desktop
+```
+
+By default Hanni opens or creates `Hanni Library` in your home directory.
+To use a different library, pass its root folder (the one containing
+`library.db`), for example:
+
+```sh
+cargo run --locked -p hanni-desktop -- ./local/demo-library
+```
+
+Only one process can open a library at a time. Opening a version 1 catalog
+upgrades it to version 2 for favorites. Older builds reject the newer schema.
+To back up a library, close Hanni and copy the entire library folder.
+
+**Add books** copies EPUBs into the library and skips byte-identical
+duplicates. Title changes and favorites belong to the catalog; the source
+file is untouched. Use **Ctrl+F** to search by title or author, **Enter**
+to focus the selection and **↑/↓** to move between rows. **Open book**
+uses the system reader. **Show library copy** locates the managed file.
 
 ## Try the metadata preview
 

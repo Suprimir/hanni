@@ -1,0 +1,588 @@
+use crate::{Filter, Job, LibraryBook, Sort, State};
+use rune::{
+    Color, Cx, El, Family, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
+    el, row, text,
+};
+use rune_kit::{Kit, TextInput};
+use std::{borrow::Cow, collections::BTreeMap};
+
+#[derive(Clone, Copy)]
+struct Theme {
+    paper: Color,
+    rail: Color,
+    pane: Color,
+    line: Color,
+    ink: Color,
+    soft: Color,
+    accent: Color,
+    on: Color,
+    selected: Color,
+    focus: Color,
+    rust: Color,
+}
+fn palette(dark: bool) -> Theme {
+    let c = |a, b| Color::srgb(if dark { b } else { a });
+    Theme {
+        paper: c(0xfffefa, 0x212422),
+        rail: c(0xf4f1e9, 0x191c1a),
+        pane: c(0xfaf8f2, 0x262925),
+        line: c(0xdfddd4, 0x41443e),
+        ink: c(0x292c27, 0xf8f4e8),
+        soft: c(0x626459, 0xbabeb1),
+        accent: c(0x18574c, 0x9fd8bf),
+        on: c(0xfffefa, 0x183129),
+        selected: c(0xe1eee8, 0x30483f),
+        focus: c(0xab4117, 0xffb382),
+        rust: c(0xa24728, 0xffaf80),
+    }
+}
+fn label(v: impl Into<String>, size: f32, color: Color) -> El {
+    text(v.into())
+        .font(TextStyle::new(size, 450.))
+        .color(color)
+        .truncate()
+}
+fn heading(v: &str, size: f32, p: Theme) -> El {
+    text(v.to_owned())
+        .font(
+            TextStyle::new(size, 500.)
+                .family(Family::Named("Georgia, Liberation Serif, DejaVu Serif")),
+        )
+        .color(p.ink)
+}
+fn button(
+    id: &'static str,
+    name: &str,
+    p: Theme,
+    action: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    row()
+        .key(id)
+        .role("button")
+        .label(name.to_owned())
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
+        .h(36.)
+        .px(10.)
+        .radius(5.)
+        .center()
+        .hover(p.selected)
+        .on_press(action)
+}
+fn action(id: &'static str, name: &str, p: Theme, f: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    button(id, name, p, f).child(label(name, 14., p.ink))
+}
+fn primary(
+    id: &'static str,
+    name: &str,
+    p: Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    button(id, name, p, f)
+        .fill(p.accent)
+        .hover(p.accent.alpha(0.9))
+        .child(label(name, 15., p.on))
+}
+fn add(_: &mut State, tx: &mut Tx) {
+    tx.open_files(
+        FileDialogOptions {
+            title: "Add books".into(),
+            filters: vec![("EPUB books".into(), vec!["epub".into()])],
+            add_to_recent: false,
+            ..Default::default()
+        },
+        |s: &mut State, result, _| match result {
+            Ok(Some(files)) => s.send(Job::Import(files)),
+            Err(_) => s.status = "Could not open file picker.".into(),
+            _ => {}
+        },
+    );
+}
+fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
+    let mut bar = row()
+        .w_full()
+        .h(67.)
+        .center_y()
+        .gap(12.)
+        .pr(14.)
+        .fill(p.paper);
+    if rail > 0. {
+        bar = bar.child(
+            row()
+                .w(rail)
+                .h_full()
+                .fill(p.rail)
+                .pl(20.)
+                .gap(10.)
+                .center_y()
+                .child(el().size(33., 33.).pixels_fit(&s.logo, SurfaceFit::Fit))
+                .child(heading("Hanni", 28., p)),
+        )
+    } else {
+        bar = bar.child(
+            button("filters", "Library filters", p, |s, _| {
+                s.show_filters = !s.show_filters;
+                s.inspect = false
+            })
+            .child(label("☰", 21., p.ink)),
+        )
+    }
+    let search = TextInput::new(&s.search)
+        .label("Search by title or author")
+        .placeholder(if w < 600. {
+            "Search"
+        } else {
+            "Search by title or author"
+        })
+        .width(Some((w - rail - 224.).clamp(80., 470.)))
+        .on_edit(|s: &mut State| &mut s.search)
+        .on_change(|s: &mut State, tx| {
+            s.inspect = false;
+            s.show_filters = false;
+            s.reset(tx)
+        })
+        .on_submit(|s: &mut State, tx| s.navigate(0, tx))
+        .build(&Kit::neutral(s.dark))
+        .key("search");
+    bar.child(search)
+        .child(el().grow(1.))
+        .child(primary(
+            "add",
+            if w < 510. { "+ Add" } else { "+ Add books" },
+            p,
+            add,
+        ))
+        .child(
+            button(
+                "theme",
+                if s.dark { "Light mode" } else { "Dark mode" },
+                p,
+                |s, _| s.dark = !s.dark,
+            )
+            .child(label(if s.dark { "☀" } else { "☾" }, 21., p.ink)),
+        )
+}
+fn filters(s: &State, p: Theme, width: f32) -> El {
+    let mut body = col().w_full().padding(12.).gap(3.);
+    let entry = |f: Filter, n: usize| {
+        let selected = s.filter == f;
+        let name = f.name().to_owned();
+        let mut item = row()
+            .key(format!("filter-{name}"))
+            .h(38.)
+            .px(10.)
+            .radius(5.)
+            .center_y()
+            .gap(6.)
+            .role("button")
+            .label(format!("{name}, {n}"))
+            .focusable(true)
+            .press_on_return()
+            .focus_ring(2., -2., p.focus)
+            .hover(p.line)
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.order = if f == Filter::Recent {
+                    Sort::Added
+                } else {
+                    Sort::Title
+                };
+                s.reverse = false;
+                s.filter = f.clone();
+                s.show_filters = false;
+                s.inspect = false;
+                s.reset(tx)
+            });
+        if selected {
+            item = item.fill(p.selected)
+        }
+        item.child(
+            label(name, 14., if selected { p.accent } else { p.ink })
+                .grow(1.)
+                .shrink()
+                .min_w(0.),
+        )
+        .child(label(n.to_string(), 13., p.soft))
+    };
+    let mut authors = BTreeMap::new();
+    for b in &s.books {
+        if !b.author.is_empty() {
+            *authors.entry(&b.author).or_default() += 1
+        }
+    }
+    for (filter, n) in [
+        (Filter::All, s.books.len()),
+        (Filter::Recent, s.books.len().min(20)),
+        (
+            Filter::Favorites,
+            s.books.iter().filter(|b| b.favorite).count(),
+        ),
+    ] {
+        body = body.child(entry(filter, n));
+    }
+    if !authors.is_empty() {
+        body = body
+            .child(el().h(12.))
+            .child(el().h(1.).fill(p.line))
+            .child(
+                row()
+                    .h(44.)
+                    .pl(10.)
+                    .center_y()
+                    .child(label("Authors", 13., p.soft)),
+            );
+        for (a, n) in authors {
+            body = body.child(entry(Filter::Author(a.clone()), n))
+        }
+    }
+    col()
+        .key("navigation")
+        .w(width)
+        .h_full()
+        .fill(p.rail)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(body)
+}
+fn cover(s: &State, b: &LibraryBook, w: f32, p: Theme) -> El {
+    let frame = el().size(w, w * 1.5).radius(2.);
+    match s.cover(&b.id) {
+        Some(image) => frame.pixels_fit(image, SurfaceFit::Fit),
+        None => frame.fill(p.accent).center().child(label(
+            b.title.chars().next().unwrap_or('?').to_string(),
+            w * 0.44,
+            p.on,
+        )),
+    }
+}
+fn author(b: &LibraryBook) -> &str {
+    if b.author.is_empty() {
+        "Unknown author"
+    } else {
+        &b.author
+    }
+}
+fn year(s: &State, b: &LibraryBook) -> String {
+    s.years.get(&b.id).map_or("—".into(), u16::to_string)
+}
+fn details(s: &State, p: Theme, width: f32) -> El {
+    let mut top = row().center_y().h(56.).gap(6.);
+    if s.compact.get() {
+        top = top.child(action("back", "Back", p, |s, tx| {
+            tx.instant();
+            s.inspect = false;
+            s.edit = None;
+            s.navigate(0, tx)
+        }))
+    }
+    top = top
+        .child(label("Book details", 14., p.ink))
+        .child(el().grow(1.));
+    let pane = col()
+        .key("details")
+        .w(width)
+        .h_full()
+        .fill(p.pane)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+    let mut body = col().w_full().px(21.).pb(24.).gap(12.);
+    let Some(b) = s.current() else {
+        return pane.child(body.child(top));
+    };
+    let fav = b.favorite;
+    top = top.child(
+        button(
+            "favorite",
+            if fav {
+                "Remove from favorites"
+            } else {
+                "Add to favorites"
+            },
+            p,
+            |s, _| {
+                if let Some(b) = s.current() {
+                    s.send(Job::Favorite(b.id.clone(), !b.favorite))
+                }
+            },
+        )
+        .child(label(if fav { "♥" } else { "♡" }, 23., p.rust)),
+    );
+    body = body
+        .child(top)
+        .child(
+            row()
+                .center()
+                .child(cover(s, b, (width * 0.62).min(186.), p)),
+        )
+        .child(el().h(4.));
+    if let Some(edit) = &s.edit {
+        body = body
+            .child(
+                TextInput::new(edit)
+                    .label("Title")
+                    .width(Some(width - 42.))
+                    .on_edit(|s: &mut State| s.edit.as_mut().unwrap())
+                    .on_submit(|s: &mut State, _| s.save())
+                    .build(&Kit::neutral(s.dark))
+                    .key("title-edit"),
+            )
+            .child(primary("save", "Save title", p, |s, _| s.save()))
+            .child(action("cancel", "Cancel", p, |s, _| s.edit = None));
+    } else {
+        body = body
+            .child(heading(&b.title, 24., p))
+            .child(text(author(b).to_owned()).color(p.soft))
+            .child(primary("open", "Open book", p, |s, _| {
+                if let Some(id) = &s.selected {
+                    s.send(Job::Open(id.clone()))
+                }
+            }))
+            .child(
+                action("edit", "Edit title", p, |s, tx| {
+                    if let Some(b) = s.current() {
+                        s.edit = Some(TextEdit::new(b.title.clone()));
+                        tx.focus("title-edit", true)
+                    }
+                })
+                .border(1., p.line),
+            )
+            .child(action("reveal", "Show library copy", p, |s, _| {
+                if let Some(id) = &s.selected {
+                    s.send(Job::Reveal(id.clone()))
+                }
+            }));
+    }
+    body = body.child(el().h(1.).fill(p.line));
+    for (name, value) in [
+        ("Published", year(s, b)),
+        ("Format", b.format.to_uppercase()),
+    ] {
+        body = body.child(
+            row()
+                .justify_between()
+                .child(label(name, 14., p.soft))
+                .child(label(value, 14., p.ink)),
+        )
+    }
+    pane.child(body)
+}
+fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
+    let b = &s.books[s.visible[i]];
+    let id = b.id.clone();
+    let selected = Some(&id) == s.selected.as_ref();
+    let mut cell = if s.grid {
+        col().size(w, 248.).center().gap(6.)
+    } else {
+        row().w_full().h(69.).center_y().gap(12.).pr(15.)
+    };
+    cell = cell
+        .key(id.clone())
+        .focusable(true)
+        .role("button")
+        .label(format!(
+            "{}, {}{}{}",
+            b.title,
+            author(b),
+            if selected { ", selected" } else { "" },
+            if b.favorite { ", favorite" } else { "" }
+        ))
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
+        .hover(p.pane)
+        .on_press(move |s: &mut State, tx: &mut Tx| s.pick(id.clone(), tx));
+    if selected {
+        cell = cell.fill(p.selected).hover(p.selected)
+    }
+    let title = label(&b.title, 15., p.ink).font(TextStyle::new(15., 620.));
+    let by = label(author(b), 14., p.soft);
+    if s.grid {
+        return cell
+            .child(cover(s, b, 118., p))
+            .child(title.w(w - 20.))
+            .child(by.w(w - 20.));
+    }
+    let mut info = col().grow(1.).shrink().min_w(0.).gap(3.).child(title);
+    if w < 550. {
+        info = info.child(label(author(b), 14., p.soft))
+    }
+    cell = cell
+        .child(
+            el().w(3.)
+                .h_full()
+                .fill(if selected { p.accent } else { p.paper }),
+        )
+        .child(cover(s, b, 36., p))
+        .child(info);
+    if w >= 550. {
+        cell = cell.child(by.w(w * 0.26))
+    }
+    if w >= 410. {
+        cell = cell.child(label(year(s, b), 14., p.soft).w(52.))
+    }
+    if w >= 680. {
+        cell = cell.child(label(b.format.to_uppercase(), 14., p.soft).w(60.))
+    }
+    col()
+        .w_full()
+        .h(70.)
+        .child(cell.child(label(if b.favorite { "♥" } else { "" }, 16., p.rust).w(18.)))
+        .child(el().h(1.).fill(p.line))
+}
+fn center(s: &State, p: Theme, w: f32) -> El {
+    let mut head = row().h(65.).center_y().px(14.).gap(6.).child(
+        heading(s.filter.name(), if w < 500. { 21. } else { 26. }, p)
+            .truncate()
+            .shrink()
+            .min_w(0.),
+    );
+    if w >= 550. {
+        head = head.child(label(format!("  {} books", s.visible.len()), 14., p.soft))
+    }
+    head = head.child(el().grow(1.));
+    for (id, grid) in [("List", false), ("Covers", true)] {
+        let mut btn = action(id, id, p, move |s, tx| {
+            tx.instant();
+            s.grid = grid;
+            s.navigate(0, tx)
+        });
+        if grid == s.grid {
+            btn = btn.fill(p.selected)
+        }
+        head = head.child(btn);
+    }
+    if !s.compact.get() {
+        head = head.child(action("pane", "Details", p, |s, _| {
+            s.hide_details = !s.hide_details;
+            s.edit = None
+        }))
+    }
+    let mut middle = col().w(w).h_full().child(head);
+    if !s.grid {
+        let sort = |id, name: &str, order| {
+            let arrow = if order != s.order {
+                ""
+            } else if s.reverse {
+                " ↓"
+            } else {
+                " ↑"
+            };
+            action(id, &format!("{name}{arrow}"), p, move |s, tx| {
+                s.reverse = s.order == order && !s.reverse;
+                s.order = order;
+                s.reset(tx)
+            })
+            .px(0.)
+            .justify_start()
+        };
+        let mut header = row()
+            .fill(p.pane)
+            .h(37.)
+            .center_y()
+            .pl(15.)
+            .pr(15.)
+            .gap(12.)
+            .child(sort("title", "Title", Sort::Title).grow(1.));
+        if w >= 550. {
+            header = header.child(sort("author", "Author", Sort::Author).w(w * 0.26))
+        }
+        if w >= 410. {
+            header = header.child(label("Year", 13., p.soft).w(52.))
+        }
+        if w >= 680. {
+            header = header.child(label("Format", 13., p.soft).w(60.))
+        }
+        middle = middle.child(header.child(el().w(18.)));
+    }
+    let mut viewport = col()
+        .key("books")
+        .w_full()
+        .grow(1.)
+        .min_h(0.)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        });
+    fn key(s: &State, i: usize) -> Cow<'_, str> {
+        Cow::Borrowed(&s.books[s.visible[i]].id)
+    }
+    let n = s.visible.len();
+    let cols = if s.grid {
+        ((w / 155.) as usize).max(1)
+    } else {
+        1
+    };
+    s.columns.set(cols);
+    let cw = (w / cols as f32).floor();
+    let body = col()
+        .key(if s.grid { "cover-grid" } else { "book-list" })
+        .w_full();
+    viewport = viewport.child(if n == 0 {
+        let msg = if !s.ready {
+            &s.status
+        } else if s.books.is_empty() {
+            "Add EPUB books to start your library."
+        } else {
+            "No matching books."
+        };
+        body.padding(32.).child(text(msg.to_owned()).color(p.soft))
+    } else if s.grid {
+        body.virtual_grid(n, (cw, 248.), key, move |s: &State, i| item(s, i, cw, p))
+    } else {
+        body.virtual_grid(n, (w, 70.), key, move |s: &State, i| item(s, i, w, p))
+    });
+    middle.child(viewport)
+}
+pub fn library(s: &State, cx: &mut Cx<State>) -> El {
+    let (width, _) = cx.window_size();
+    let p = palette(s.dark);
+    let rail = if width >= 1000. {
+        (width * 0.165).clamp(190., 260.)
+    } else {
+        0.
+    };
+    let compact = width < 760.;
+    s.compact.set(compact);
+    let pane = if compact || s.hide_details {
+        0.
+    } else {
+        (width * 0.23).clamp(270., 360.)
+    };
+    let mut content = row().w_full().grow(1.).min_h(0.);
+    if rail > 0. {
+        content = content.child(filters(s, p, rail))
+    }
+    if rail == 0. && s.show_filters {
+        content = content.child(filters(s, p, width))
+    } else if compact && s.inspect {
+        content = content.child(details(s, p, width))
+    } else {
+        content = content.child(center(s, p, width - rail - pane));
+        if pane > 0. {
+            content = content.child(details(s, p, pane))
+        }
+    }
+    let status = if s.status.is_empty() {
+        format!(
+            "{} books     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",
+            s.visible.len()
+        )
+    } else {
+        s.status.clone()
+    };
+    col()
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .child(toolbar(s, p, width, rail))
+        .child(el().h(1.).fill(p.line))
+        .child(content)
+        .child(el().h(1.).fill(p.line))
+        .child(
+            row()
+                .h(32.)
+                .center_y()
+                .px(16.)
+                .child(label(status, 13., p.soft).shrink()),
+        )
+}

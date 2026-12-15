@@ -43,7 +43,7 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   transitions over the abrupt changes in the GPUI prototype.
 - [x] Adopt [Library (proposal D)](apps/desktop/assets/README.md) as the
   desktop reference: list first, optional covers, filters and book details.
-- [ ] Pin Rune and its required Cargo patches together. Start from the
+- [x] Pin Rune and its required Cargo patches together. Start from the
   [tested revision](https://github.com/anomalyco/rune/tree/1cb1da99e5bf03fd888a2a7e7c94203f362be105)
   and verify a clean build before adopting updates.
 - [x] Select Linux as the first validation host and Orca as the screen reader.
@@ -69,9 +69,10 @@ and a screen reader. Physical e-reader selection can wait until M3.
 
 ## M1 — Local library MVP
 
-- [ ] Connect the Rune library view to the local catalog. Verify selection,
-  search, keyboard focus and pane behavior against the approved design at
-  desktop and compact widths in both themes.
+- [x] Connect the Rune library view to the local catalog. Exercise search,
+  keyboard navigation, favorites, title edits and compact book details on Linux.
+- [ ] Verify the native chooser and external reader workflow on Wayland,
+  including keyboard focus at desktop and compact widths in both themes.
 
 - [ ] Import one file at a time. Preview the source, library location, and
   space required. Preserve the original and make both locations discoverable.

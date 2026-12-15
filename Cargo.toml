@@ -7,3 +7,18 @@ version = "0.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105", features = ["native-file-dialog"] }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105", default-features = false }
+
+# Keep Rune's renderer, windowing and text patches at its tested revision.
+[patch.crates-io]
+wgpu = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "1cb1da99e5bf03fd888a2a7e7c94203f362be105" }
+
+[profile.dev]
+debug = 0

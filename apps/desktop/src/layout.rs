@@ -141,7 +141,7 @@ fn folder_name(book: &Preview, id: Uuid, length: usize) -> String {
 }
 
 /// Version 1 comparison key shared by the planner and the catalog.
-pub(crate) fn key(value: &str) -> String {
+pub fn key(value: &str) -> String {
     value.nfd().default_case_fold().nfd().collect()
 }
 

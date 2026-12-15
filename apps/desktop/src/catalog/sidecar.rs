@@ -10,11 +10,11 @@ impl Catalog {
     }
 
     fn write_sidecar(&self, id: &str) -> Result<()> {
-        let (folder, title): (String, String) =
-            self.db
-                .query_row("SELECT folder,title FROM book WHERE id=?1", [id], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?;
+        let (folder, title, favorite): (String, String, bool) = self.db.query_row(
+            "SELECT folder,title,favorite FROM book WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
         component(&folder)?;
         directory(&self.books)?;
         let dir = self.books.join(folder);
@@ -60,7 +60,7 @@ impl Catalog {
             .collect::<rusqlite::Result<Vec<Value>>>()?;
         let data = json!({
             "schema_version":1, "book_id":id, "title":title,
-            "contributors":contributors, "files":files,
+            "favorite":favorite, "contributors":contributors, "files":files,
         });
         let mut temp = NamedTempFile::new_in(&dir)?;
         writeln!(temp, "{data:#}")?;

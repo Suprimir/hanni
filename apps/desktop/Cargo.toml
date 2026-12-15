@@ -6,6 +6,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rune.workspace = true
+rune-kit.workspace = true
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 caseless = "0.2.2"
 hanni-core = { path = "../../crates/hanni-core" }
 roxmltree = "0.21.3"

@@ -38,6 +38,20 @@ pub struct Book {
     pub title: String,
 }
 
+/// One row of the library view.
+#[derive(Clone, Debug)]
+pub struct LibraryBook {
+    pub id: String,
+    pub title: String,
+    /// Authors in credit order, joined by ", "; empty when none are credited.
+    pub author: String,
+    pub favorite: bool,
+    /// Unix seconds when the first asset was added (book creation time if it has none).
+    pub added_at: i64,
+    /// Format of the first asset ("epub" or "pdf"); empty when none.
+    pub format: String,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ImportOutcome {
     Imported(String),
@@ -114,6 +128,89 @@ impl Catalog {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every book, sorted by title, with the fields the library view needs.
+    pub fn library_books(&self) -> Result<Vec<LibraryBook>> {
+        let mut books = self.db.prepare(
+            "SELECT b.id,b.title,b.favorite,
+                    coalesce((SELECT a.added_at FROM asset a WHERE a.book_id=b.id
+                              ORDER BY a.added_at,a.id LIMIT 1), b.created_at),
+                    coalesce((SELECT a.format FROM asset a WHERE a.book_id=b.id
+                              ORDER BY a.added_at,a.id LIMIT 1), '')
+             FROM book b ORDER BY b.sort_title,b.id",
+        )?;
+        let mut authors = self.db.prepare(
+            "SELECT p.display_name FROM contribution c JOIN contributor p ON p.id=c.contributor_id
+             WHERE c.book_id=?1 AND c.role='author' ORDER BY c.position",
+        )?;
+        let rows = books.query_map([], |r| {
+            Ok(LibraryBook {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                author: String::new(),
+                favorite: r.get(2)?,
+                added_at: r.get(3)?,
+                format: r.get(4)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let mut book = row?;
+            let names = authors
+                .query_map([&book.id], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            book.author = names.join(", ");
+            out.push(book);
+        }
+        Ok(out)
+    }
+
+    /// Persist the favorite flag and refresh the recovery sidecar.
+    pub fn set_favorite(&mut self, id: &str, value: bool) -> Result<()> {
+        if self.db.execute(
+            "UPDATE book SET favorite=?2,updated_at=unixepoch(),sidecar_stale=1 WHERE id=?1",
+            params![id, value],
+        )? == 0
+        {
+            return Err(Error::Invalid);
+        }
+        self.refresh(id)
+    }
+
+    /// Path of the book's first asset, only if it is a regular file inside the managed library.
+    /// Rejects unsafe stored components, symlinks (the books directory, the book folder and
+    /// the file itself), non-regular files and an extension that disagrees with the format.
+    pub fn asset_path(&self, id: &str) -> Result<PathBuf> {
+        let (folder, filename, format): (String, String, String) = self
+            .db
+            .query_row(
+                "SELECT b.folder,a.filename,a.format FROM asset a JOIN book b ON b.id=a.book_id
+                 WHERE a.book_id=?1 ORDER BY a.added_at,a.id LIMIT 1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Error::Invalid,
+                e => e.into(),
+            })?;
+        component(&folder)?;
+        component(&filename)?;
+        let extension = Path::new(&filename)
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        if !matches!(format.as_str(), "epub" | "pdf") || extension.as_deref() != Some(&format) {
+            return Err(Error::Conflict);
+        }
+        directory(&self.books)?;
+        let dir = self.books.join(folder);
+        directory(&dir)?;
+        let file = dir.join(filename);
+        if !file.symlink_metadata()?.is_file() {
+            return Err(Error::Conflict);
+        }
+        Ok(file)
     }
 
     pub fn rename(&mut self, id: &str, title: &str) -> Result<()> {

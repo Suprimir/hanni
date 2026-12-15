@@ -1,17 +1,20 @@
-//! Catalog schema bootstrap: ownership checks and the atomic v1 migration.
+//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1, v2).
 
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 
 /// "HANI": identifies a database as a Hanni catalog.
 const APPLICATION_ID: i32 = 0x4841_4E49;
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 /// Algorithm that produced the stored `*_key` columns (see catalog_meta).
 const KEY_ALGORITHM: &str = "1";
 const MIGRATION_001: &str = include_str!("001.sql");
+const MIGRATION_002: &str = include_str!("002.sql");
 
 #[derive(PartialEq, Debug)]
 enum State {
     Empty,
+    /// A valid version 1 catalog that still needs migration 002.
+    V1,
     Current,
 }
 
@@ -25,7 +28,7 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
     let ver: i32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
     if app == APPLICATION_ID {
         return match ver {
-            SCHEMA_VERSION => {
+            1 | SCHEMA_VERSION => {
                 let algorithm: String = conn.query_row(
                     "SELECT value FROM catalog_meta WHERE key='key_algorithm'",
                     [],
@@ -37,7 +40,7 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
                         "unsupported catalog key version".into(),
                     ));
                 }
-                Ok(State::Current)
+                Ok(if ver == 1 { State::V1 } else { State::Current })
             }
             v if v > SCHEMA_VERSION => Err(reject(
                 ffi::SQLITE_SCHEMA,
@@ -69,22 +72,29 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
     Ok(State::Empty)
 }
 
-fn apply(tx: &Transaction<'_>, sql: &str) -> rusqlite::Result<()> {
-    tx.execute_batch(sql)?;
+fn apply(tx: &Transaction<'_>, base: &str) -> rusqlite::Result<()> {
+    tx.execute_batch(base)?;
     tx.execute(
         "INSERT INTO catalog_meta(key, value) VALUES ('key_algorithm', ?1)",
         [KEY_ALGORITHM],
     )?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-    Ok(())
+    upgrade(tx)
 }
 
-fn migrate(conn: &mut Connection, sql: &str) -> rusqlite::Result<()> {
+/// Version 1 -> 2. Stamps the new version in the same transaction.
+fn upgrade(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(MIGRATION_002)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)
+}
+
+fn migrate(conn: &mut Connection, base: &str) -> rusqlite::Result<()> {
     // IMMEDIATE: take the write lock first, then re-check, so concurrent openers cannot both migrate.
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if inspect(&tx)? == State::Empty {
-        apply(&tx, sql)?;
+    match inspect(&tx)? {
+        State::Empty => apply(&tx, base)?,
+        State::V1 => upgrade(&tx)?,
+        State::Current => {}
     }
     tx.commit() // dropping `tx` on any error above rolls everything back
 }
@@ -165,7 +175,7 @@ mod tests {
     fn fresh_database_is_stamped_and_idempotent() {
         let mut c = open();
         assert_eq!(pragma(&c, "application_id"), APPLICATION_ID as i64);
-        assert_eq!(pragma(&c, "user_version"), 1);
+        assert_eq!(pragma(&c, "user_version"), 2);
         assert_eq!(pragma(&c, "foreign_keys"), 1);
         let alg: String = c
             .query_row(
@@ -223,9 +233,9 @@ mod tests {
     #[test]
     fn rejects_future_version_without_changes() {
         let mut c = open();
-        c.pragma_update(None, "user_version", 2).unwrap();
+        c.pragma_update(None, "user_version", 3).unwrap();
         assert_eq!(code(initialize(&mut c)), ErrorCode::SchemaChanged);
-        assert_eq!(pragma(&c, "user_version"), 2);
+        assert_eq!(pragma(&c, "user_version"), 3);
     }
 
     #[test]
@@ -240,7 +250,7 @@ mod tests {
         assert_eq!(pragma(&c, "application_id"), 0);
         assert_eq!(pragma(&c, "user_version"), 0);
         initialize(&mut c).unwrap(); // retry succeeds
-        assert_eq!(pragma(&c, "user_version"), 1);
+        assert_eq!(pragma(&c, "user_version"), 2);
     }
 
     #[test]
