@@ -1,6 +1,7 @@
 //! Desktop composition. The UI consumes Hanni values, not parser objects.
 
 mod epub;
+pub mod layout;
 
 use hanni_core::{MetadataReader, Preview, PreviewError, preview};
 use std::{fs::File, path::Path};

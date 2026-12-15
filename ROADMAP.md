@@ -34,6 +34,8 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   Keep library policy in `hanni-core` and compose adapters in `hanni-desktop`.
 - [x] Verify the offline preview contract with a fixture reader and a real
   EPUB metadata reader. The first proof runs without a window.
+- [x] Preview the [managed layout](README.md#managed-library-layout) with
+  readable filenames, a short folder ID, and full IDs in recovery metadata.
 
 - [x] Select Rust with Rune and Rune Kit for the desktop UI. Both Linux
   prototypes sustained roughly 60 requested updates per second with 10,000
@@ -61,6 +63,9 @@ and a screen reader. Physical e-reader selection can wait until M3.
 
 - [ ] Import one file at a time. Preview the source, library location, and
   space required. Preserve the original and make both locations discoverable.
+- [ ] Persist the planned IDs and relative paths. Check destination length
+  and reserve names without overwriting. Regenerate `metadata.json` from
+  committed catalog data and verify recovery after moving the library.
 - [ ] Show cover, title, and author with text fallbacks. Allow local metadata
   edits, search by title or author, and opening in an external reader.
 - [ ] Offer to skip identical files without merging distinct editions.

@@ -57,6 +57,30 @@ It uses the filename when the title is missing. It reads UTF-8 metadata
 from stored or deflated entries without extracting files or importing the book.
 It does not validate the whole publication. See [local checks](CONTRIBUTING.md#local-checks).
 
+### Managed library layout
+
+Add `--layout` before the book path to preview a new managed record:
+
+```sh
+cargo run --locked -p hanni-desktop --example preview -- --layout "path/to/book.epub"
+```
+
+```text
+books/
+└── Foundation - Isaac Asimov [a81f24bc901e]/
+    ├── Foundation.epub
+    └── metadata.json
+```
+
+Only the folder carries a short book ID. Copying the EPUB to a reader keeps
+its filename clean. Distinct files of the same format can use a known label
+such as `Foundation (Illustrated).epub`, or a number such as `Foundation (2).epub`.
+The recovery JSON pairs each relative filename with its full asset UUID and
+records the full book UUID. Catalog edits should not rename files automatically.
+
+This command prints a draft for an empty destination. It generates fresh IDs
+per run and writes neither the book nor the JSON to disk.
+
 ## Privacy
 
 Hanni is designed for offline use without telemetry. Read about

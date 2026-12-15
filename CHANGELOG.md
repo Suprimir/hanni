@@ -9,6 +9,8 @@ Notable changes to Hanni are recorded here. This file follows
 ### Added
 
 - Read-only EPUB metadata preview for development, with a filename fallback.
+- Managed library layout preview with readable ebook filenames and a draft
+  recovery record.
 - Initial product vision and accessibility criteria for preparing books for e-readers.
 - Privacy and security policies for local diagnostics and manual issue reporting.
 - Contribution guidelines, coding conventions, and a code of conduct.

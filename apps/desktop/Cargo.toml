@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+caseless = "0.2.2"
 hanni-core = { path = "../../crates/hanni-core" }
 roxmltree = "0.21.3"
+serde_json = "1.0"
+unicode-normalization = "0.1.26"
+uuid = { version = "1", features = ["v4"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
