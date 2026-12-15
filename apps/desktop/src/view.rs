@@ -368,21 +368,39 @@ fn details(s: &State, p: Theme, width: f32) -> El {
             ));
         if let Some(asset) = b.generated.clone() {
             body = body.child(
-                primary("open-epub", "Open EPUB", p, move |s, _| {
-                    if let Some(id) = &s.selected {
-                        s.send(Job::Open(id.clone(), Some(asset.clone())))
-                    }
-                })
-                .description("Both TXT and EPUB are available for this book."),
+                primary(
+                    "open-generated",
+                    if b.format == "epub" {
+                        "Open AZW3"
+                    } else {
+                        "Open EPUB"
+                    },
+                    p,
+                    move |s, _| {
+                        if let Some(id) = &s.selected {
+                            s.send(Job::Open(id.clone(), Some(asset.clone())))
+                        }
+                    },
+                )
+                .description(format!("Available formats: {}", b.formats())),
             );
-        } else if b.format == "txt" {
+        } else if matches!(b.format.as_str(), "txt" | "epub") {
             body = body.child(
-                action("convert", "Convert to EPUB…", p, |s, _| {
-                    if let Some(id) = &s.selected {
-                        s.send(Job::Analyze(id.clone()))
-                    }
-                })
-                .description("Create a separate, reflowable EPUB from the TXT.")
+                action(
+                    "convert",
+                    if b.format == "epub" {
+                        "Convert to AZW3…"
+                    } else {
+                        "Convert to EPUB…"
+                    },
+                    p,
+                    |s, _| {
+                        if let Some(id) = &s.selected {
+                            s.send(Job::Analyze(id.clone()))
+                        }
+                    },
+                )
+                .description("Create a separate copy and keep the original.")
                 .border(1., p.line),
             );
         }
@@ -420,17 +438,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
             }));
     }
     body = body.child(el().h(1.).fill(p.line));
-    for (name, value) in [
-        ("Published", year(s, b)),
-        (
-            "Format",
-            if b.generated.is_some() {
-                "TXT + EPUB".into()
-            } else {
-                b.format.to_uppercase()
-            },
-        ),
-    ] {
+    for (name, value) in [("Published", year(s, b)), ("Format", b.formats())] {
         body = body.child(
             row()
                 .justify_between()
@@ -494,18 +502,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         cell = cell.child(label(year(s, b), 14., p.soft).w(52.))
     }
     if w >= 680. {
-        cell = cell.child(
-            label(
-                if b.generated.is_some() {
-                    "TXT + EPUB".into()
-                } else {
-                    b.format.to_uppercase()
-                },
-                14.,
-                p.soft,
-            )
-            .w(92.),
-        )
+        cell = cell.child(label(b.formats(), 14., p.soft).w(116.))
     }
     col()
         .w_full()
@@ -638,15 +635,16 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
         action("kindle-close", "Back to library", p, State::close_kindle)
             .description(msg.to_owned())
     };
-    if k.book.format != "txt" {
-        let msg = "Kindle USB transfer requires TXT. EPUB cannot be read directly by the Kindle. Add a UTF-8 TXT edition to send it.";
+    if k.book.kindle_format().is_none() {
+        let msg = "Choose Convert to AZW3 in book details before sending this EPUB to Kindle.";
         body = body.child(line(msg.into())).child(back(msg));
     } else {
+        let ext = k.book.kindle_format().unwrap();
         match &k.phase {
             Phase::Checking => body = body.child(line("Looking for a Kindle over USB…".into())),
             Phase::Sending => {
                 body = body.child(line(
-                    "Sending and verifying TXT… Keep the Kindle connected.".into(),
+                    "Sending and verifying… Keep the Kindle connected.".into(),
                 ))
             }
             Phase::Failed(error) => {
@@ -663,26 +661,30 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     "Kindle connected via USB · {:.2} GB free",
                     *free as f64 / 1e9
                 );
-                let reason = "TXT opens directly on Kindle. No conversion or Amazon account is needed for this copy.";
-                let dest = format!("documents/{}.txt", k.name.text);
+                let reason = if ext == "azw3" {
+                    "AZW3 is the converted Kindle copy. The original EPUB stays in your library."
+                } else {
+                    "TXT opens directly on Kindle. No conversion or Amazon account is needed for this copy."
+                };
+                let dest = format!("documents/{}.{ext}", k.name.text);
                 body=body.child(line(info.clone())).child(line(reason.into()))
                     .child(label("Filename without extension",14.,p.soft))
                     .child(TextInput::new(&k.name).label("Kindle filename without extension").width(Some(w))
                         .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
                         .build(&Kit::neutral(s.dark)).key("kindle-name").description(format!("{info}. {reason}")))
-                    .child(line(format!("{dest}  ·  {} bytes",k.book.source_size)))
+                    .child(line(format!("{dest}  ·  {} bytes",if ext=="azw3"{k.book.generated_size.unwrap_or_default()}else{k.book.source_size})))
                     .child(line("Keep USB connected until verification finishes. An interrupted transfer may leave an incomplete file.".into()))
                     .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
                     .child(action("kindle-close","Cancel",p,State::close_kindle));
             }
             Phase::Verified { hash, existing } => {
                 let status = if *existing {
-                    "Identical TXT already on Kindle"
+                    "Identical copy already on Kindle"
                 } else {
                     "Kindle copy verified"
                 };
                 let summary = format!(
-                    "{status}. Disconnect USB and check the Kindle library for {}.txt.",
+                    "{status}. Disconnect USB and check the Kindle library for {}.{ext}.",
                     k.name.text
                 );
                 body = body
@@ -823,8 +825,14 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 State::close_export,
             ));
     } else {
-        let ext = if e.use_epub { "epub" } else { "txt" };
-        let reason = if e.use_epub {
+        let ext = if e.use_generated {
+            e.book.output_format()
+        } else {
+            &e.book.format
+        };
+        let reason = if ext == "azw3" {
+            "AZW3 is the converted copy for Kindle."
+        } else if ext == "epub" {
             "EPUB is available for ebook readers. No conversion needed."
         } else if e.book.generated.is_some() {
             "TXT keeps the original text for a plain text reader."
@@ -840,22 +848,30 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
             body = body.child(
                 action(
                     "format",
-                    if e.use_epub {
-                        "Use TXT instead"
-                    } else {
-                        "Use EPUB instead"
-                    },
+                    &format!(
+                        "Use {} instead",
+                        if e.use_generated {
+                            &e.book.format
+                        } else {
+                            e.book.output_format()
+                        }
+                        .to_uppercase()
+                    ),
                     p,
                     |s, tx| {
                         if let Some(e) = s.export.as_mut() {
-                            e.use_epub = !e.use_epub;
+                            e.use_generated = !e.use_generated;
                             e.error.clear();
                             tx.announce(
-                                if e.use_epub {
-                                    "EPUB selected"
-                                } else {
-                                    "TXT selected"
-                                },
+                                format!(
+                                    "{} selected",
+                                    if e.use_generated {
+                                        e.book.output_format()
+                                    } else {
+                                        &e.book.format
+                                    }
+                                    .to_uppercase()
+                                ),
                                 rune::LiveRegion::Polite,
                             )
                         }
@@ -863,13 +879,22 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 )
                 .border(1., p.line),
             )
-        } else if !e.use_epub {
+        } else if matches!(ext, "txt" | "epub") {
             body = body.child(
-                action("convert", "Convert to EPUB…", p, |s, _| {
-                    if let Some(id) = s.selected.clone() {
-                        s.send(Job::Analyze(id))
-                    }
-                })
+                action(
+                    "convert",
+                    if ext == "epub" {
+                        "Convert to AZW3…"
+                    } else {
+                        "Convert to EPUB…"
+                    },
+                    p,
+                    |s, _| {
+                        if let Some(id) = s.selected.clone() {
+                            s.send(Job::Analyze(id))
+                        }
+                    },
+                )
                 .border(1., p.line),
             );
         }
@@ -960,7 +985,7 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
             if !e.error.is_empty() {
                 body = body.child(line(e.error.clone()))
             }
-            let size = if e.use_epub {
+            let size = if e.use_generated {
                 e.book.generated_size.unwrap_or(e.book.source_size)
             } else {
                 e.book.source_size
@@ -1021,13 +1046,48 @@ fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
             .wrap_anywhere()
             .w_full()
     };
+    let azw3 = c.preview.azw3;
     let mut body = col()
         .w((width - 32.).clamp(200., 620.))
         .gap(13.)
         .py(24.)
-        .child(heading("TXT to EPUB 3", 25., p));
+        .child(heading(
+            if azw3 {
+                "EPUB to Kindle (AZW3)"
+            } else {
+                "TXT to EPUB 3"
+            },
+            25.,
+            p,
+        ));
     if c.cancel.is_some() {
-        body = body.child(line("Creating EPUB…".into()));
+        body = body.child(line(
+            if azw3 {
+                "Creating AZW3…"
+            } else {
+                "Creating EPUB…"
+            }
+            .into(),
+        ));
+    } else if azw3 {
+        let summary = if c.preview.chapters == 0 {
+            "No table of contents found. The Kindle copy may lack chapter navigation.".to_string()
+        } else {
+            format!("{} entries in the table of contents.", c.preview.chapters)
+        };
+        body=body.child(line(summary.clone()))
+            .child(line("Create a separate Kindle edition with the book’s text, images and styles. Layout may vary. The original EPUB stays in your library.".into()));
+        if !c.preview.sample.is_empty() {
+            body = body
+                .child(label("Contents preview", 14., p.soft))
+                .child(line(c.preview.sample.clone()));
+        }
+        body = body.child(
+            primary("create", "Create AZW3", p, State::convert).description(format!(
+                "{summary} Keep the original EPUB. {}",
+                c.preview.sample
+            )),
+        );
     } else {
         let settings = c.settings;
         let preview = &c.preview;

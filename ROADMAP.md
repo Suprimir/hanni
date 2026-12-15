@@ -94,6 +94,9 @@ read-only destination without coaching.
 
 ## M2 — Convert a book locally
 
+- [x] Convert a managed EPUB to AZW3 locally, preview navigation, and
+  keep both verified formats under the same edition.
+
 - [x] Import UTF-8 TXT and produce a reflowable EPUB 3 with chapter links.
 - [x] Preview settings, override language, headings and line breaks, or
   cancel. Keep both files on the edition and record conversion provenance.
@@ -107,6 +110,8 @@ and test navigation, speech, and resizing. Compare with the original to
 confirm the intended reading benefit.
 
 ## M3 — Export and transfer
+
+- [ ] Verify AZW3 import, cover, contents links and offline reopen on the Paperwhite.
 
 - [x] Export to a folder with format selection, a reason, a destination
   preview and an editable filename. Offer conversion for TXT-only books.

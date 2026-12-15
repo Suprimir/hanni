@@ -28,6 +28,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     check("copy", 0, "﻿Estación\r\n".encode())
     check("fixed", 0)
+    check("binary", 0, bytes(60) + b"BOOKMOBI" + bytes(32), name=b"Book.azw3")
+    check("wrong-type", 10, b"wrong", name=b"Book.azw3")
     check("existing", 11)
     check("existing", 7, b"xyz")
     check("existing", 7, b"abc123")

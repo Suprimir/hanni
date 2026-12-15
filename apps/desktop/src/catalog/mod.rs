@@ -1,4 +1,5 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
+mod azw3;
 pub mod conversion;
 mod destination;
 pub use destination::Destination;
@@ -40,7 +41,13 @@ pub enum Error {
     UnsupportedExport,
     #[error("Choose non-empty UTF-8 prose up to 8 MiB without binary or invalid XML characters.")]
     Text,
-    #[error("Conversion cancelled. The TXT is unchanged.")]
+    #[error("Could not preserve this EPUB as a Kindle book. Check its contents and cover.")]
+    KindleFormat,
+    #[error(
+        "Use an EPUB up to 64 MiB, 256 MiB unpacked and 10,000 entries. AZW3 output is limited to 64 MiB."
+    )]
+    KindleLimit,
+    #[error("Conversion cancelled. The original is unchanged.")]
     Cancelled,
     #[error("More than 10,000 headings. Select title-only contents and try again.")]
     TooManyHeadings,
@@ -98,6 +105,30 @@ pub struct LibraryBook {
     pub generated: Option<String>,
     pub source_size: u64,
     pub generated_size: Option<u64>,
+}
+
+impl LibraryBook {
+    pub fn output_format(&self) -> &'static str {
+        if self.format == "epub" {
+            "azw3"
+        } else {
+            "epub"
+        }
+    }
+    pub fn formats(&self) -> String {
+        if self.generated.is_some() {
+            format!("{} + {}", self.format, self.output_format()).to_uppercase()
+        } else {
+            self.format.to_uppercase()
+        }
+    }
+    pub fn kindle_format(&self) -> Option<&'static str> {
+        match self.format.as_str() {
+            "txt" => Some("txt"),
+            "epub" if self.generated.is_some() => Some("azw3"),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -272,7 +303,7 @@ impl Catalog {
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
-        if !matches!(format.as_str(), "epub" | "pdf" | "txt")
+        if !matches!(format.as_str(), "epub" | "pdf" | "txt" | "azw3")
             || extension.as_deref() != Some(&format)
         {
             return Err(Error::Conflict);

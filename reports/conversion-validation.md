@@ -63,3 +63,27 @@ The identifier and timestamp can differ between runs.
   separate import and conversion run recorded zero IPv4 or IPv6 socket
   events. The check follows child processes, not independently activated
   desktop services. The converter uses local files and SQLite only.
+
+## EPUB to Kindle KF8 — 0.6.0
+
+On Linux, a keyboard-only Wayland run with Orca converted a full-length
+EPUB 2 novel through the desktop. Hanni displayed 37 contents entries.
+The input and managed copy shared a SHA-256 before and after conversion.
+The exported AZW3 matched the managed 1,721,771-byte file.
+
+KindleUnpack 0.83 identified KF8 version 8. All 37 NCX labels matched;
+each linked to a distinct document with matching normalized body text
+(case-folded, excluding punctuation and spaces). All 36 original JPEG
+byte streams were in the AZW3. EXTH 201 pointed at the exact source
+cover. KindleUnpack also treated that same record as a thumbnail, so
+counting only the images in its repacked EPUB would undercount by one.
+
+The release desktop selected the AZW3 and verified its bytes with a
+simulated MTP backend. Physical Kindle indexing, cover display, chapter
+navigation and offline reopening remain pending. The earlier TXT hardware
+test did not cover AZW3.
+
+Run `cargo test --workspace --locked --offline` and
+`python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5
+migration with provenance, a generated EPUB 3 fixture, KF8 round trip,
+collision and cancellation, export, corruption and binary USB handling.

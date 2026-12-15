@@ -15,6 +15,11 @@ the source hash, converter version, language and text layout settings.
 The EPUB contains the book text, title and credited authors. Hanni does
 not send the text to a conversion or speech service.
 
+EPUB to AZW3 conversion runs locally with Boko. The generated Kindle
+book contains text, embedded metadata and resources from the EPUB.
+The recovery record includes the source hash, engine version, contents
+count and cover availability.
+
 Folder export writes the selected book to the destination you choose.
 While a copy is pending, the local catalog records a hashed folder identifier,
 a random staging name and file identity for cleanup after interruption.
@@ -27,7 +32,7 @@ mount path to GIO.
 
 On Linux, Send to Kindle starts a local helper to inspect USB devices,
 storage and the documents folder. The helper receives the chosen name and
-verified TXT through a temporary file, then compares the reader's copy
+verified TXT or AZW3 through a local pipe, then compares the reader's copy
 with the source. Hanni does not save the device listing or serial number
 in the catalog or contact Amazon.
 

@@ -30,6 +30,7 @@ pub enum Request {
         id: String,
         token: String,
         stem: String,
+        asset: Option<String>,
     },
 }
 
@@ -39,13 +40,13 @@ impl State {
             return;
         };
         let name = TextEdit::new(suggested_name(&book.title));
-        let text = book.format == "txt";
+        let compatible = book.kindle_format().is_some();
         self.kindle = Some(Transfer {
             book,
             name,
             phase: Phase::Checking,
         });
-        if text {
+        if compatible {
             self.check_kindle(tx)
         } else {
             tx.focus("kindle-close", true);
@@ -71,18 +72,23 @@ impl State {
             id: k.book.id.clone(),
             token: token.clone(),
             stem: k.name.text.clone(),
+            asset: if k.book.format == "epub" {
+                k.book.generated.clone()
+            } else {
+                None
+            },
         };
         k.phase = Phase::Sending;
         self.send(Job::Kindle(task));
         tx.announce(
-            "Sending TXT and verifying the Kindle copy. Keep USB connected.",
+            "Sending and verifying the Kindle copy. Keep USB connected.",
             rune::LiveRegion::Polite,
         );
         tx.instant();
     }
     pub fn close_kindle(&mut self, tx: &mut Tx) {
         if self.kindle.as_ref().is_some_and(|k| {
-            k.book.format == "txt" && matches!(k.phase, Phase::Checking | Phase::Sending)
+            k.book.kindle_format().is_some() && matches!(k.phase, Phase::Checking | Phase::Sending)
         }) {
             return;
         }
@@ -134,7 +140,7 @@ fn message(code: Option<i32>, sending: bool) -> &'static str {
             "A different file already has that name. Choose a new filename. Nothing was replaced."
         }
         Some(8) => "Not enough free space on the Kindle. Free space and retry.",
-        Some(10) => "Could not prepare the TXT. Check the filename and local free space.",
+        Some(10) => "Could not prepare the book. Check the filename and local free space.",
         Some(126 | 127) => MISSING,
         _ if sending => INTERRUPTED,
         _ => "The Kindle did not respond. Reconnect and try again.",
@@ -142,7 +148,13 @@ fn message(code: Option<i32>, sending: bool) -> &'static str {
 }
 
 pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Result<Phase, String> {
-    let Request::Send { id, token, stem } = request else {
+    let Request::Send {
+        id,
+        token,
+        stem,
+        asset,
+    } = request
+    else {
         let mut child = Command::new(helper()?)
             .arg("session")
             .stdin(Stdio::piped())
@@ -172,11 +184,17 @@ pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Resul
     {
         return Err("Enter a short filename without the extension or reserved characters.".into());
     }
-    let (text, hash) = db.verified_text(&id).map_err(|e| e.to_string())?;
+    let (data, hash, ext) = if let Some(asset) = asset {
+        let (bytes, hash) = db.verified_azw3(&id, &asset).map_err(|e| e.to_string())?;
+        (bytes, hash, "azw3")
+    } else {
+        let (text, hash) = db.verified_text(&id).map_err(|e| e.to_string())?;
+        (text.into_bytes(), hash, "txt")
+    };
     let mut child = session.take().ok_or_else(|| message(Some(6), true))?;
     let mut input = child.stdin.take().unwrap();
-    let sent = writeln!(input, "{token}\n{stem}.txt\n{hash}")
-        .and_then(|_| input.write_all(text.as_bytes()));
+    let sent =
+        writeln!(input, "{token}\n{stem}.{ext}\n{hash}").and_then(|_| input.write_all(&data));
     drop(input);
     let result = child.wait_with_output().map_err(|_| INTERRUPTED)?;
     if sent.is_err() {

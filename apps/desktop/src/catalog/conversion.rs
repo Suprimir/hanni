@@ -67,7 +67,7 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn check(cancel: &AtomicBool) -> Result<()> {
+pub(super) fn check(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
         Err(Error::Cancelled)
     } else {
@@ -76,8 +76,9 @@ fn check(cancel: &AtomicBool) -> Result<()> {
 }
 
 pub struct Preview {
+    pub azw3: bool,
     pub chapters: usize,
-    sample: String,
+    pub sample: String,
     pub first_heading: Option<String>,
 }
 
@@ -135,10 +136,18 @@ impl Catalog {
     }
 
     pub fn preview_conversion(&self, id: &str) -> Result<Preview> {
+        if self
+            .asset_path(id)?
+            .extension()
+            .is_some_and(|e| e == "epub")
+        {
+            return self.preview_azw3(id);
+        }
         let (text, _) = self.prose(id)?;
         let mut heads = text.lines().filter(|s| heading(s));
         let first_heading = heads.next().map(|s| s.trim().to_owned());
         Ok(Preview {
+            azw3: false,
             chapters: usize::from(first_heading.is_some()) + heads.count(),
             first_heading,
             sample: text.trim().chars().take(300).collect(),
@@ -147,22 +156,16 @@ impl Catalog {
 
     pub fn convert(&mut self, id: &str, settings: Settings, cancel: &AtomicBool) -> Result<String> {
         check(cancel)?;
+        if self
+            .asset_path(id)?
+            .extension()
+            .is_some_and(|e| e == "epub")
+        {
+            return self.convert_azw3(id, cancel);
+        }
         let (lang, _) = LANGUAGES.get(settings.language).ok_or(Error::Invalid)?;
         let (text, hash) = self.prose(id)?;
-        let path = self.asset_path(id)?.with_extension("epub");
-        if path.try_exists()?
-            || self.db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM asset WHERE book_id=?1 AND conversion IS NOT NULL)",
-                [id],
-                |r| r.get::<_, bool>(0),
-            )?
-        {
-            return Err(Error::Conflict);
-        }
-        let name = path
-            .file_name()
-            .and_then(|v| v.to_str())
-            .ok_or(Error::Invalid)?;
+        let path = self.conversion_path(id, "epub")?;
         let (title, author, date): (String, Option<String>, String) = self.db.query_row(
             "SELECT title,(SELECT group_concat(display_name, ', ' ORDER BY position)
             FROM contribution JOIN contributor ON contributor.id=contributor_id WHERE book_id=?1 AND role='author'),
@@ -192,13 +195,45 @@ impl Catalog {
         preflight(&self.books, &path, 0)?;
         let mut tmp = NamedTempFile::new_in(&self.books)?;
         book.write(tmp.as_file_mut(), &text, settings, cancel)?;
-        tmp.as_file().sync_all()?;
         verify(&tmp, cancel)?;
+        self.publish_conversion(id, asset, path, tmp, info, cancel)
+    }
+    pub(super) fn conversion_path(&self, id: &str, ext: &str) -> Result<std::path::PathBuf> {
+        let path = self.asset_path(id)?.with_extension(ext);
+        if path.try_exists()?
+            || self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM asset WHERE book_id=?1 AND conversion IS NOT NULL)",
+                [id],
+                |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(path)
+    }
+    pub(super) fn publish_conversion(
+        &mut self,
+        id: &str,
+        asset: String,
+        path: std::path::PathBuf,
+        mut tmp: NamedTempFile,
+        info: serde_json::Value,
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        let name = path
+            .file_name()
+            .and_then(|v| v.to_str())
+            .ok_or(Error::Invalid)?;
+        let format = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .ok_or(Error::Invalid)?;
+        tmp.as_file().sync_all()?;
         let (size, digest) = fingerprint(tmp.as_file_mut())?;
         preflight(&self.books, &path, 0)?;
         let tx = self.db.transaction()?;
         tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,conversion)
-            VALUES(?1,?2,?3,?4,'epub',?5,?6,?7)",params![asset,id,name,key(name),size,digest,info.to_string()])?;
+            VALUES(?1,?2,?3,?4,?8,?5,?6,?7)",params![asset,id,name,key(name),size,digest,info.to_string(),format])?;
         tx.execute(
             "UPDATE book SET sidecar_stale=1,updated_at=unixepoch() WHERE id=?1",
             [id],

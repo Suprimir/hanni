@@ -8,7 +8,7 @@
 static LIBMTP_devicestorage_t storage = {
     .id = 3, .MaxCapacity = 99999999, .FreeSpaceInBytes = 9999999};
 static LIBMTP_mtpdevice_t device = {.storage = &storage};
-static char bytes[4096];
+static char bytes[2 * 1024 * 1024];
 static size_t size;
 static const char *filename;
 static int scenario(const char *s) { return getenv("SCENARIO") && !strcmp(getenv("SCENARIO"), s); }

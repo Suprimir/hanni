@@ -160,7 +160,11 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                                 damaged.push((
                                     book.id.clone(),
                                     Some(asset.clone()),
-                                    format!("{} (EPUB)", book.title),
+                                    format!(
+                                        "{} ({})",
+                                        book.title,
+                                        book.output_format().to_uppercase()
+                                    ),
                                 ));
                             }
                         }
@@ -352,6 +356,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         }
                         match result {
                             Ok(preview) => {
+                                let azw3 = preview.azw3;
                                 s.conversion = Some(crate::Conversion {
                                     id,
                                     preview,
@@ -359,7 +364,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                                     cancel: None,
                                 });
                                 s.status.clear();
-                                tx.focus("language", true)
+                                tx.focus(if azw3 { "create" } else { "language" }, true)
                             }
                             Err(e) => {
                                 s.status = e.to_string();
@@ -376,21 +381,22 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     let result = db.convert(&id, options, &cancel);
                     let books = db.library_books();
                     ui.update(move |s, tx| {
-                        s.conversion = None;
+                        let azw3 = s.conversion.take().is_some_and(|c| c.preview.azw3);
                         if let Ok(books) = books {
                             s.books = books;
                             s.refresh();
                         }
                         s.status = match result {
+                            Ok(_) if azw3 => "AZW3 created. Both formats are available.".into(),
                             Ok(_) => "EPUB created. Both formats are available.".into(),
                             Err(e) => e.to_string(),
                         };
                         if let Some(export) = s.export.as_mut() {
                             if let Some(updated) = s.books.iter().find(|b| b.id == id) {
                                 export.book = updated.clone();
-                                export.use_epub = updated.generated.is_some();
+                                export.use_generated = updated.generated.is_some();
                             }
-                            export.error = if export.use_epub {
+                            export.error = if export.use_generated {
                                 String::new()
                             } else {
                                 s.status.clone()
@@ -399,7 +405,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         } else {
                             tx.focus(
                                 if s.current().is_some_and(|b| b.generated.is_some()) {
-                                    "open-epub"
+                                    "open-generated"
                                 } else {
                                     "convert"
                                 },

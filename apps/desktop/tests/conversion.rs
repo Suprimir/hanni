@@ -171,3 +171,57 @@ fn reject_invalid_text_before_copying() {
     assert!(matches!(db.plan_import(&src), Err(Error::Text)));
     assert!(db.library_books().unwrap().is_empty());
 }
+
+#[test]
+fn epub_to_kf8_preserves_navigation_source_and_verified_export() {
+    let dir = tempdir().unwrap();
+    let mut source = Catalog::open(&dir.path().join("fixture")).unwrap();
+    let txt = dir.path().join("sample.txt");
+    fs::write(&txt, TEXT).unwrap();
+    let source_id = import(&mut source, &txt);
+    let flag = AtomicBool::new(false);
+    let asset = source
+        .convert(&source_id, Settings::default(), &flag)
+        .unwrap();
+    let epub = source.verified_file(&source_id, Some(&asset)).unwrap();
+    let original = fs::read(&epub).unwrap();
+    let root = dir.path().join("test");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, &epub);
+    let preview = db.preview_conversion(&id).unwrap();
+    assert!(preview.azw3 && preview.chapters >= 2);
+    let path = db.verified_path(&id).unwrap().with_extension("azw3");
+    assert!(matches!(
+        db.convert(&id, Settings::default(), &AtomicBool::new(true)),
+        Err(Error::Cancelled)
+    ));
+    assert!(!path.exists());
+    fs::write(&path, b"occupied").unwrap();
+    assert!(matches!(
+        db.convert(&id, Settings::default(), &flag),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), b"occupied");
+    fs::remove_file(&path).unwrap();
+    let kf = db.convert(&id, Settings::default(), &flag).unwrap();
+    drop(db);
+    let db = Catalog::open(&root).unwrap();
+    let book = db.library_books().unwrap().pop().unwrap();
+    assert_eq!(book.kindle_format(), Some("azw3"));
+    assert_eq!(book.generated.as_ref(), Some(&kf));
+    assert_eq!(fs::read(db.verified_path(&id).unwrap()).unwrap(), original);
+    let copy = db.verified_file(&id, Some(&kf)).unwrap();
+    let kindle = boko::Book::open(&copy).unwrap();
+    assert_eq!(kindle.toc().len(), preview.chapters);
+    assert!(kindle.toc().iter().any(|v| v.title.contains("El río")));
+    let out = dir.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let receipt = db
+        .export_file(&id, Some(&kf), &out, "Test", |_| true)
+        .unwrap();
+    assert_eq!(receipt.path, out.join("Test.azw3"));
+    assert_eq!(fs::read(&copy).unwrap(), fs::read(receipt.path).unwrap());
+    assert_eq!(db.verified_azw3(&id, &kf).unwrap().1, receipt.sha256);
+    fs::write(copy, b"modified").unwrap();
+    assert!(matches!(db.verified_azw3(&id, &kf), Err(Error::Damaged)));
+}

@@ -20,7 +20,11 @@ pub struct Receipt {
 pub fn suggested_name(title: &str) -> String {
     let base = title
         .rsplit_once('.')
-        .filter(|(_, ext)| ext.eq_ignore_ascii_case("epub") || ext.eq_ignore_ascii_case("txt"))
+        .filter(|(_, ext)| {
+            ext.eq_ignore_ascii_case("epub")
+                || ext.eq_ignore_ascii_case("txt")
+                || ext.eq_ignore_ascii_case("azw3")
+        })
         .map_or(title, |(base, _)| base);
     portable(base, 160)
 }
@@ -38,7 +42,7 @@ fn available(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn check_epub(file: &mut File) -> Result<()> {
+pub(super) fn check_epub(file: &mut (impl Read + Seek)) -> Result<()> {
     let mut zip = zip::ZipArchive::new(file).map_err(|_| Error::UnsupportedExport)?;
     if zip.index_for_name("META-INF/rights.xml").is_some() {
         return Err(Error::UnsupportedExport);
@@ -189,6 +193,7 @@ impl Catalog {
                 "epub"
             }
             Some("txt") => "txt",
+            Some("azw3") => "azw3",
             _ => return Err(Error::UnsupportedExport),
         };
         let path = pinned.join(format!("{stem}.{ext}"));

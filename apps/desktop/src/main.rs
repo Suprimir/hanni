@@ -25,7 +25,7 @@ use hanni_desktop::catalog::export::{Receipt, suggested_name};
 
 struct Export {
     book: LibraryBook,
-    use_epub: bool,
+    use_generated: bool,
     folder: Option<Destination>,
     drives: Vec<Destination>,
     pending: bool,
@@ -54,7 +54,7 @@ impl State {
         };
         let name = TextEdit::new(suggested_name(&book.title));
         self.export = Some(Export {
-            use_epub: book.generated.is_some() || book.format == "epub",
+            use_generated: book.generated.is_some() && book.format == "txt",
             book,
             name,
             folder: None,
@@ -85,7 +85,7 @@ impl State {
         e.cancel = Some(cancel.clone());
         e.percent = 0;
         e.error.clear();
-        let asset = if e.use_epub {
+        let asset = if e.use_generated {
             e.book.generated.clone()
         } else {
             None
@@ -144,10 +144,18 @@ impl State {
         {
             let flag = Arc::new(AtomicBool::new(false));
             c.cancel = Some(flag.clone());
+            let azw3 = c.preview.azw3;
             let job = Job::Convert(c.id.clone(), c.settings, flag);
             self.send(job);
             tx.focus("cancel-conversion", true);
-            tx.announce("Creating EPUB", rune::LiveRegion::Polite);
+            tx.announce(
+                if azw3 {
+                    "Creating AZW3"
+                } else {
+                    "Creating EPUB"
+                },
+                rune::LiveRegion::Polite,
+            );
             tx.instant()
         }
     }

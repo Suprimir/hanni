@@ -94,12 +94,15 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
     g_strchomp(hash);
     if (strcmp(expected, token))
         return CHANGED;
-    if (!g_str_has_suffix(name, ".txt") || name[0] == '.' || strpbrk(name, "/\\:\r\n"))
+    bool azw3 = g_str_has_suffix(name, ".azw3");
+    if ((!azw3 && !g_str_has_suffix(name, ".txt")) || name[0] == '.' || strpbrk(name, "/\\:\r\n"))
         return INVALID_INPUT;
-    const size_t limit = 8 * 1024 * 1024;
+    const size_t limit = (azw3 ? 64 : 8) * 1024 * 1024;
     g_autofree unsigned char *data = g_malloc(limit + 1);
     size_t size = fread(data, 1, limit + 1, stdin);
-    if (!size || size > limit || ferror(stdin) || !g_utf8_validate((char *)data, size, NULL))
+    if (!size || size > limit || ferror(stdin) ||
+        (azw3 ? (size < 78 || memcmp(data + 60, "BOOKMOBI", 8))
+              : !g_utf8_validate((char *)data, size, NULL)))
         return INVALID_INPUT;
     g_autofree char *actual = g_compute_checksum_for_data(G_CHECKSUM_SHA256, data, size);
     if (strcmp(hash, actual))
@@ -129,7 +132,7 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
         file->storage_id = dev->storage->id;
         file->parent_id = docs;
         file->filename = g_strdup(name);
-        file->filetype = LIBMTP_FILETYPE_TEXT;
+        file->filetype = azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT;
         file->filesize = size;
         // The tested Paperwhite rejects SetObjectPropValue (rename). Issue
         // one create, never a second upload to the same name after failure.
@@ -162,8 +165,10 @@ static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool s
     snprintf(token, sizeof token, "%u:%u:%u:%" PRIu64, bus, number, dev->storage->id,
              dev->storage->MaxCapacity);
     fprintf(reply, "%s %" PRIu64 "\n", token, dev->storage->FreeSpaceInBytes);
-    if (!send) return OK;
-    if (fflush(reply)) return INVALID_INPUT;
+    if (!send)
+        return OK;
+    if (fflush(reply))
+        return INVALID_INPUT;
     alarm(300);
     return transfer(dev, docs.id, token);
 }

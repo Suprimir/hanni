@@ -1,8 +1,8 @@
 # Hanni
 
-**Hanni 0.5.1** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.6.0** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
-original text and export either format to a folder on Linux.
+original text, or convert EPUB to a separate Kindle AZW3 copy.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
 library layout, light and dark themes, and compact view.
@@ -70,7 +70,7 @@ can use it at a time. If opening fails, **Choose library folder** selects
 another root for the current session. Pass that path again on the next run.
 
 **Upgrading:** back up the entire folder before opening a development
-catalog. Versions 1–3 migrate to schema 4 automatically in a transaction.
+catalog. Versions 1–4 migrate to schema 5 automatically in a transaction.
 Older builds cannot open the upgraded catalog. To roll back, use the old
 build with the untouched backup. Imports from schemas 1 and 2 have no recorded source path.
 
@@ -118,13 +118,29 @@ destination. Catalog edits after conversion do not rewrite the EPUB.
 Back up both files: restoring a generated EPUB requires its exact bytes.
 See [conversion validation](reports/conversion-validation.md).
 
+### Convert EPUB to Kindle AZW3
+
+1. Select an imported, unprotected EPUB. Choose **Convert to AZW3…**.
+   Review the number of contents entries and the first few labels.
+2. Choose **Create AZW3**. Hanni uses [Boko 0.6.0](https://github.com/zacharydenton/boko)
+   locally to write KF8. Cancel before publication to discard the result.
+   The EPUB and AZW3 share one library entry. The original stays intact.
+3. Choose **Open AZW3** with a compatible system reader, **Export to
+   folder…** → **Use AZW3 instead**, or **Send to Kindle…** on Linux.
+
+Hanni reads the embedded EPUB metadata. Styling, fonts and page layout can
+change. An EPUB without navigation may not have chapter links on Kindle.
+The converter accepts up to 64 MiB per EPUB, entry and output, 256 MiB
+total declared unpacked size and 10,000 entries. It creates one derivative
+per imported edition. Back up both files. See [conversion checks](reports/conversion-validation.md).
+
 ### Export to a folder
 
 1. Select a book and choose **Export to folder…**. Hanni prefers an
    existing EPUB. Choose **Use TXT instead** to copy the original text.
    If only TXT is available, you can copy it directly or convert it first.
 2. Choose a writable destination outside the library. Edit the filename
-   without its extension. Hanni adds `.epub` or `.txt`. Check the full
+   without its extension. Hanni adds `.epub`, `.azw3` or `.txt`. Check the full
    destination before choosing **Copy and verify**.
 3. Use **Cancel export** or **Esc** before publication to stop. For a name
    conflict, change the name or folder. After a disconnection, reconnect
@@ -159,25 +175,24 @@ The mounted-drive workflow has only been tested with simulated storage.
 A [separate USB MTP test](reports/export-validation.md#kindle-paperwhite-usb-probe--2026-12-15)
 confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
 
-### Send TXT to Kindle over USB (Linux)
+### Send TXT or AZW3 to Kindle over USB (Linux)
 
 1. Connect one unlocked Kindle with a USB data cable. Enable file transfer
    if prompted and close any file manager using the reader.
-2. Select a book with an original TXT and choose **Send to Kindle…**.
-   Hanni uses the verified TXT even if you also created an EPUB. An
-   EPUB-only edition cannot be sent by this route.
+2. Choose **Send to Kindle…**. For an imported EPUB, first create the AZW3
+   copy. For a TXT original Hanni sends the TXT even if an EPUB exists.
 3. Review free space and the filename under `documents/`. Choose **Send
    and verify** and keep USB connected until Hanni reports the result.
 4. Disconnect after verification and check the Kindle library. A verified
    copy confirms file contents, not indexing by the reader.
 
 This experimental route targets USB ID `1949:9981`, shared by multiple
-models. It uses libmtp, not Amazon's online service. Desktop transfer and readback were tested on a Paperwhite 12 with
+models. It uses libmtp, not Amazon's online service. TXT transfer and readback were tested on a Paperwhite 12 with
 firmware `5.18.5.0.1`. Review the filename within five minutes; if the
 session expires, check the connection again.
 
 The tested reader rejected renaming. Hanni creates the final file directly,
-so interruption may leave an incomplete TXT. Reconnect, choose **Check
+so interruption may leave an incomplete file. Reconnect, choose **Check
 again** and retry the same name. Hanni verifies identical files without
 uploading twice. If the file differs, choose another name. Hanni does not
 delete files from the reader. Cancel before sending; an active upload

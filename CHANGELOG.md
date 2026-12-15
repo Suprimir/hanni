@@ -6,6 +6,21 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
+Catalog schema 5 adds AZW3. Back up the library before migration.
+
+### Added
+
+- Local EPUB to Kindle KF8 conversion using Boko, with contents preview,
+  cancellation, source verification and recovery metadata.
+- Open or export the AZW3 separately. Linux Kindle USB transfer selects
+  the converted AZW3 for EPUB originals. Hardware AZW3 testing is pending.
+
+### Fixed
+
+- Avoid requesting a USB reset on release for Kindle ID 1949:9981.
+
 ## [0.5.1] - 2026-12-15
 
 ### Fixed
