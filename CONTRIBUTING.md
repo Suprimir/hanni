@@ -101,7 +101,7 @@ from the repository root.
 - For conversions, how you checked the output and preserved the original.
 
 While the project is documentation-only, check relative links, examples, and
-whitespace. Build and test commands will be added once we choose the toolchain.
+whitespace. Build and test commands will be added with the Cargo workspace.
 
 ## Versioning and releases
 

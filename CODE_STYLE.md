@@ -127,6 +127,11 @@ Apply the [accessibility criteria](README.md#accessibility-and-usability)
 to every step. Keep advanced controls discoverable and return focus to a
 useful control after a dialog closes.
 
+Use short transitions to help people follow changes in selection, layout,
+and panel visibility. Respond to input immediately and let new input
+interrupt a transition. Respect reduced-motion preferences and keep focus
+and state changes clear when animations are disabled.
+
 ## 12. Internationalization
 
 Keep user-facing text separate from application logic. Use complete messages
@@ -166,6 +171,11 @@ leaves no pending upload.
 
 ## 15. Language-specific guidelines
 
+Use Rust for the desktop application. Follow the
+[Rust Style Guide](https://doc.rust-lang.org/style-guide/) and use rustfmt.
+Keep Rune types and Rune Kit components in the UI layer so library logic
+can be tested without a window.
+
 When introducing a language, adopt its official style guide and formatter
 where available. Document the selected tools, versions, commands, and any
 exceptions here or in a linked language guide. Align `.editorconfig` with
@@ -179,7 +189,7 @@ to catch whitespace errors. For documentation, verify relative links and example
 EditorConfig applies defaults in compatible editors; it does not enforce them
 in Git.
 
-No language toolchain has been selected yet. When adding one, document
+When adding the Cargo workspace, document
 commands for formatting checks, linting, static analysis, and tests in
 [CONTRIBUTING.md](CONTRIBUTING.md). Run the same checks locally and in CI.
 Keep formatting checks read-only in CI and explain any narrow suppressions.

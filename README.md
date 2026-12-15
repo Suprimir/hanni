@@ -4,7 +4,11 @@ Hanni is the working name of a local ebook manager inspired by Calibre.
 The goal is to help you organize your books and prepare a copy for your
 e-reader without having to look up which formats it supports.
 
-**Status:** Product planning. There is no application to install yet.
+**Status:** Early prototyping. There is no installable release yet.
+
+Hanni will use Rust with [Rune](https://github.com/anomalyco/rune) and
+[Rune Kit](https://github.com/anomalyco/rune/tree/dev/crates/rune-kit)
+for the desktop interface. The library core will remain independent of the UI.
 
 See the [roadmap](ROADMAP.md) for the proposed MVP and how to verify it.
 

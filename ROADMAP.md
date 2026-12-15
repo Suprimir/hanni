@@ -7,13 +7,21 @@ informs the design; this roadmap sets the delivery order.
 
 **First usable release: M1.** A newcomer can add a book, find it again after
 restarting Hanni, and open it in an external reader without an account,
-network connection, or dedicated device. Formats, storage strategy, platform,
-and tooling below are proposals to validate, not claims of current support.
+network connection, or dedicated device. Formats, storage strategy, and
+target platforms remain proposals to validate.
 
 ## M0 — Define the library prototype
 
-- [ ] Choose one host OS and screen reader. Compare UI toolkits using a file
-  chooser, searchable list, progress announcement, and retry dialog.
+- [x] Select Rust with Rune and Rune Kit for the desktop UI. Both Linux
+  prototypes sustained roughly 60 requested updates per second with 10,000
+  synthetic records. Hands-on review favored the continuity of Rune's
+  transitions over the abrupt changes in the GPUI prototype.
+- [ ] Pin Rune and its required Cargo patches together. Start from the
+  [tested revision](https://github.com/anomalyco/rune/tree/1cb1da99e5bf03fd888a2a7e7c94203f362be105)
+  and verify a clean build before adopting updates.
+- [ ] Choose a host OS and screen reader. Validate the file chooser,
+  searchable list, progress announcement, and retry dialog with keyboard
+  and screen reader, including reduced motion.
 - [ ] Compare managed copies with links to existing files. Prototype managed
   copies first. Record the space cost, backup strategy, and behavior when
   the source moves. Keep book identity separate from file paths and hashes.
