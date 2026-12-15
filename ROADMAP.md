@@ -1,97 +1,105 @@
 # Hanni roadmap
 
-**Planning only.** The [product vision](README.md#product-vision) sets the
-commitments: preserve originals, work offline without telemetry and make the
-whole workflow accessible. The milestones, managed storage, formats and
-pilot device below are proposals. The platform and stack remain open.
-See the [research and evidence](reports/Hanni%20product%20roadmap.md).
+**Product direction:** Build a complete ebook ecosystem in stages. Start
+with a local library, then add conversion, transfer, and reading. Each stage
+should be useful on its own. The [research report](reports/Hanni%20product%20roadmap.md)
+informs the design; this roadmap sets the delivery order.
 
-**Proposed MVP: M0–M3.** Add one unprotected EPUB or PDF, find it again,
-choose a destination and verify an unchanged copy. A folder is a valid
-destination. Claim reader support only for a tested model and route.
+**First usable release: M1.** A newcomer can add a book, find it again after
+restarting Hanni, and open it in an external reader without an account,
+network connection, or dedicated device. Formats, storage strategy, platform,
+and tooling below are proposals to validate, not claims of current support.
 
-## M0 — Choose the first target (no dependencies)
+## M0 — Define the library prototype
 
-- [ ] Check which physical reader is available. Prefer a configured Kobo
-  Clara BW over mounted USB if available. Otherwise check the available
-  model's documented USB formats. With no suitable hardware, select a local
-  folder and mark device validation pending.
-- [ ] Pick one host OS and screen reader. Compare candidate UI toolkits
-  with an accessible file chooser, progress message and retry dialog.
-  Record the choice and trade-offs in the implementation pull request.
-- [ ] Create synthetic EPUB 2, EPUB 3 and PDF samples with SHA-256 hashes,
-  plus duplicate, same-title, missing-metadata and unsupported inputs.
-  Prepare a read-only destination and a conflicting filename.
+- [ ] Choose one host OS and screen reader. Compare UI toolkits using a file
+  chooser, searchable list, progress announcement, and retry dialog.
+- [ ] Compare managed copies with links to existing files. Prototype managed
+  copies first. Record the space cost, backup strategy, and behavior when
+  the source moves. Keep book identity separate from file paths and hashes.
+- [ ] Prepare synthetic unprotected EPUB 2, EPUB 3, and PDF samples with
+  SHA-256 hashes. Include a duplicate, two editions with the same title,
+  missing metadata, a malformed file, and an unwritable library location.
 
-**Exit:** Record one target, route, host and assistive setup, a fixture
-manifest with expected outcomes and a keyboard and screen reader walkthrough
-of the chooser and retry dialog. Record hardware gaps explicitly.
+**Exit:** Record the platform, toolkit, storage decision, fixture manifest,
+and expected outcomes. Demonstrate the prototype with keyboard navigation
+and a screen reader. Physical e-reader selection can wait until M3.
 
-## M1 — Add and find a book (requires M0)
+## M1 — Local library MVP
 
-- [ ] Preview source, library path and space needed. Copy safely into a
-  local library. Separate stable book IDs from file paths and hashes.
-- [ ] Show cover, title and author with text fallbacks. Allow local edits,
-  title and author search, opening in an external reader and locating files.
-- [ ] Offer to skip exact duplicates. Keep distinct editions separate.
-  Document backup and restore of the catalog and files together.
+- [ ] Import one file at a time. Preview the source, library location, and
+  space required. Preserve the original and make both locations discoverable.
+- [ ] Show cover, title, and author with text fallbacks. Allow local metadata
+  edits, search by title or author, and opening in an external reader.
+- [ ] Offer to skip identical files without merging distinct editions.
+  Document how to back up and restore the catalog and books together.
 
-**Exit:** After restart with the source moved, find and open each supported
-sample offline. Restore into an empty location and verify all hashes and
-edits. Skipping a duplicate adds zero records; two distinct same-title
-files remain available. Interrupted import leaves no broken entry.
+**Exit:** After restarting offline, find and open each supported sample.
+For managed copies, repeat with the source moved. Restore into an empty
+location and verify hashes and edits. Skipping a duplicate adds no records;
+both same-title editions remain available. Interrupted imports leave no
+broken entries. A newcomer can recover from an unsupported file and a
+read-only destination without coaching.
 
-## M2 — Prepare a safe copy (requires M1)
+## M2 — Convert a book locally
 
-- [ ] Show destination, format, reason and editable filename. Prefer a
-  compatible existing file; offer another destination for a mismatch.
-  Explain protected, unknown or unsupported inputs without modifying them.
-- [ ] Stage and verify the copy, recheck conflicts at publication and offer
-  a new name. Provide progress, cancel and retry. Distinguish **Copied**
-  from reader import; show eject and verification steps for mounted readers.
+- [ ] Choose one input/output pair based on a reading need. UTF-8 TXT to
+  EPUB 3 is a candidate for improving prose navigation. Support importing
+  the chosen input if M1 does not already cover it.
+- [ ] Preview changes and recommended settings. Allow overrides and
+  cancellation. Keep the output as a separate format of the same book.
+  Record the source hash, settings, and converter version.
 
-**Exit:** All valid exports match source hashes. Exercise cancellation,
-name collision, permission denial, full storage and interrupted writes.
-Require zero overwritten files or partial final copies. After recovery,
-retry successfully without reimporting. Clean up owned temporary files
-when the destination is available again.
+**Exit:** Open both formats independently. Verify unchanged source bytes,
+preserved text, and no partial output after cancellation or failure. For
+EPUB output, require zero EPUBCheck errors, review warnings and Ace findings,
+and test navigation, speech, and resizing. Compare with the original to
+confirm the intended reading benefit.
 
-## M3 — Validate the MVP (requires M2)
+## M3 — Export and transfer
 
-- [ ] Ask a newcomer to prepare a book without button hints, identify the
-  original and exported copy, and recover from an incompatible file and
-  a read-only folder. Record completions, prompts and mistakes per task.
-- [ ] Repeat keyboard-only and with the selected screen reader. Check
-  visible focus, labels, focus return and announced non-color status.
-- [ ] Block and monitor outbound traffic, including child processes.
-  Inspect local diagnostics against the [privacy policy](PRIVACY.md).
-- [ ] For a device claim, record OS, model, firmware and route. Verify
-  each claimed sample on hardware offline: hash, eject, import, open and
-  reopen after restart. Without hardware, publish folder-only scope.
+- [ ] Start with a folder. Pick a physical reader and route for device
+  testing when available. A mounted Kobo Clara BW over USB is a candidate.
+- [ ] Show the chosen format, reason, destination, and editable filename.
+  Prefer a compatible existing file. Offer conversion only when useful.
+  Explain unsupported or protected inputs without modifying them.
+- [ ] Stage and verify the copy. Recheck name conflicts before writing.
+  Support cancel and retry. Distinguish a verified copy from device import.
 
-**Exit:** Demonstrate each task without coaching in each interaction mode,
-with zero lost originals, network attempts, queued uploads or private book
-data in diagnostics. Record failures and retest fixes. Require every claimed
-device case to pass; folder results never count as hardware results.
+**Exit:** Exported hashes match the selected files. Test collisions, full
+storage, permission denial, cancellation, and interrupted writes. Require
+zero overwrites or partial final copies. Clean up owned temporary files
+on reconnection and retry without reimporting.
 
-## M4 — Test one conversion (optional, requires M3)
+For device claims, record host OS, model, firmware, and route. Verify hashes,
+eject, confirm import, open, and reopen after restarting offline. Without
+hardware, report folder export only.
 
-- [ ] Collect a concrete unmet reading need. For prose navigation, compare
-  native UTF-8 TXT with EPUB 3 on hardware. Preview changes, allow overrides
-  and retain source hash, settings and converter version.
+## M4 — Read inside Hanni
 
-**Exit:** Proceed only if readers demonstrate a benefit over direct copy.
-Require unchanged sources, matching normalized paragraphs, zero EPUBCheck
-errors, reviewed warnings and Ace findings, and successful manual navigation,
-speech and resizing checks. Otherwise keep direct copy.
+- [ ] Start with one format, preferably reflowable EPUB. Support chapter
+  navigation, text resizing, and local reading progress.
+- [ ] Keep external readers available and store reading state separately
+  from book files.
 
-## Deferred work and releases
+**Exit:** Open a book from the library, navigate to another chapter, resize
+text, and resume at the same passage after restarting offline. Verify keyboard
+and screen reader navigation and an unchanged book hash.
 
-Defer PDF reflow, OCR, bulk and watched imports, online metadata, sync,
-Kindle delivery, built-in reading, annotations, plugins and servers until
-a validated need justifies them. DRM removal is out of scope.
+## Beyond M4 — Expand the ecosystem
 
-Milestone IDs are not versions. Follow the [release policy](CONTRIBUTING.md#versioning-and-releases):
-start development releases at `0.1.0`; during `0.y.z`, use minor bumps for
-features or incompatible changes and patches for compatible fixes. Document
-migrations and the compatibility contract before `1.0.0`.
+Prioritize each addition against observed needs. Candidate areas include
+bulk organization, metadata enrichment, book editing, annotations, additional
+formats and devices, optional sync, and plugins. Evaluate PDF reflow and OCR
+separately from ordinary conversion. DRM removal is out of scope.
+
+## Checks for every milestone
+
+- Test the new workflow without button hints, then with keyboard alone and
+  a screen reader. Record completion, prompts, errors, and recovery. Retest
+  failures, including focus loss or unannounced status changes.
+- Preserve originals. For local workflows, block and monitor outbound traffic,
+  including child processes. Require no network attempts, queued uploads, or
+  private book data in diagnostics. Follow the [privacy policy](PRIVACY.md).
+- Milestones describe outcomes, not version numbers. Use the
+  [release policy](CONTRIBUTING.md#versioning-and-releases) when shipping.
