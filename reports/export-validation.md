@@ -201,3 +201,12 @@ indexing or large-file performance.
 | Hanni 01 - El faro | 206 | `4797e0675a4a20a2686388e2fc184205a1f86b351d3285df3e106968e24cf9f0` |
 | Hanni 02 - La carta | 197 | `2e945485ef0d768b59bb1b97efd3ef7269d7c0cdab4664eca965258f0c16f907` |
 | Hanni 03 - El jardín | 203 | `d661b308ec0813294d24770a24f9d2d74343cb525068ae427fbec528ca0c33c0` |
+
+### Full-length text transfer
+
+A separate local script extracted plain text in spine order from a
+user-provided EPUB. The original EPUB hash was unchanged. The release
+helper uploaded the 874,065-byte TXT and verified every byte. A second
+session returned SAME without re-uploading. Both reported zero USB
+resets and retained the same address. This tests MTP transfer size, not
+native EPUB support, formatting fidelity or on-device rendering.
