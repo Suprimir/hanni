@@ -79,6 +79,16 @@ impl Catalog {
     }
 
     pub fn plan_epub(&self, path: &Path) -> Result<ImportPlan> {
+        self.plan(path, false)
+    }
+    pub fn plan_import(&self, path: &Path) -> Result<ImportPlan> {
+        self.plan(
+            path,
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt")),
+        )
+    }
+    fn plan(&self, path: &Path, txt: bool) -> Result<ImportPlan> {
         let path = std::path::absolute(path)?;
         if !path.metadata()?.is_file() {
             return Err(Error::Invalid);
@@ -88,8 +98,24 @@ impl Catalog {
             return Err(Error::Invalid);
         }
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
-        let book = hanni_core::preview(&crate::metadata_reader(), &mut source, &name)
-            .map_err(Error::Preview)?;
+        let book = if txt {
+            super::conversion::read_text(&mut source)?;
+            hanni_core::Preview {
+                title: path
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .trim()
+                    .to_owned(),
+                author: None,
+            }
+        } else {
+            hanni_core::preview(&crate::metadata_reader(), &mut source, &name)
+                .map_err(Error::Preview)?
+        };
+        if book.title.is_empty() {
+            return Err(Error::Invalid);
+        }
         let (size, hash) = fingerprint(&mut source)?;
         let duplicate = self.duplicate(&hash, size)?;
         directory(&self.books)?;
@@ -113,7 +139,16 @@ impl Catalog {
                 return Err(Error::Conflict);
             }
         }
-        let filename = plan.add_file(BookFormat::Epub, None).to_owned();
+        let filename = plan
+            .add_file(
+                if txt {
+                    BookFormat::Txt
+                } else {
+                    BookFormat::Epub
+                },
+                None,
+            )
+            .to_owned();
         let available_bytes = if duplicate.is_none() {
             super::storage::preflight(
                 &self.books,
@@ -136,6 +171,9 @@ impl Catalog {
     }
 
     pub fn commit_epub(&mut self, proposal: ImportPlan) -> Result<ImportOutcome> {
+        self.commit_import(proposal)
+    }
+    pub fn commit_import(&mut self, proposal: ImportPlan) -> Result<ImportOutcome> {
         let ImportPlan {
             source: path,
             root,
@@ -214,7 +252,7 @@ impl Catalog {
             params![job, key(&title)],
         )?;
         tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,source_path)
-                    SELECT asset_id,book_id,filename,?2,'epub',size_bytes,sha256,source_path FROM import_job WHERE id=?1",
+                    SELECT asset_id,book_id,filename,?2,CASE WHEN lower(substr(filename,-4))='.txt' THEN 'txt' ELSE 'epub' END,size_bytes,sha256,source_path FROM import_job WHERE id=?1",
                    params![job,key(&filename)])?;
         if let Some(author) = author {
             append_credit(
@@ -254,7 +292,11 @@ impl Catalog {
                 component(&folder)?;
                 component(&filename)?;
                 let dir = self.books.join(&folder);
-                if dir.is_symlink() || !filename.to_ascii_lowercase().ends_with(".epub") {
+                if dir.is_symlink()
+                    || ![".epub", ".txt"]
+                        .iter()
+                        .any(|ext| filename.to_ascii_lowercase().ends_with(ext))
+                {
                     return Err(Error::Conflict);
                 }
                 let file = dir.join(&filename);

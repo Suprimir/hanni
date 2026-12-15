@@ -1,8 +1,8 @@
 # Hanni
 
-**Hanni 0.1.0** is an offline desktop library for unprotected EPUB 2 and
-EPUB 3 books. Organize local copies, search your catalog and open a book
-in your preferred reader. This first version targets Linux.
+**Hanni 0.2.0** is an offline desktop library for unprotected EPUB 2,
+EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
+original text and open either format in your preferred reader on Linux.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
 library layout, light and dark themes, and compact view.
@@ -58,7 +58,7 @@ cargo build --release --locked -p hanni-desktop
 
 The first build needs the dependencies in `Cargo.lock`. Once built, Hanni
 does not need a network connection. Run the executable directly or pass an
-explicit library folder and optional EPUBs to review:
+explicit library folder and optional EPUB or TXT files to review:
 
 ```sh
 ./target/release/hanni-desktop ./local/demo-library "path/to/book.epub"
@@ -70,13 +70,13 @@ can use it at a time. If opening fails, **Choose library folder** selects
 another root for the current session. Pass that path again on the next run.
 
 **Upgrading:** back up the entire folder before opening a development
-catalog. Versions 1 and 2 migrate to schema 3 automatically in a transaction.
+catalog. Versions 1–3 migrate to schema 4 automatically in a transaction.
 Older builds cannot open the upgraded catalog. To roll back, use the old
-build with the untouched backup. Prior imports have no recorded source path.
+build with the untouched backup. Imports from schemas 1 and 2 have no recorded source path.
 
 ### Add, find and open books
 
-1. Choose **Add books** and select one or more EPUBs. Review the title,
+1. Choose **Add books** and select one or more EPUB or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
@@ -94,6 +94,30 @@ build with the untouched backup. Prior imports have no recorded source path.
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
 
+### Convert a text book to EPUB 3
+
+1. Add a non-empty UTF-8 `.txt` file up to 8 MiB. Hanni uses its filename
+   without the extension as the title. Use **Edit details** before converting
+   if you want another title or author in the EPUB.
+2. Choose **Convert to EPUB…** in the details pane. Set **Book language**
+   to match the text for speech and pronunciation. The button cycles through
+   English (default), Spanish, French, German, Italian and Portuguese.
+   It does not translate the text.
+3. Review the opening passage and detected headings. Short lines beginning
+   with a chapter marker such as `Chapter`, `Capítulo`, `#` or `##` followed
+   by a space and text become headings and links. Switch **Contents** to
+   title only for false matches or more than 10,000 headings.
+   Blank lines separate paragraphs. **Join wrapped lines** replaces single
+   line breaks with spaces; choose **Keep line breaks** for verse.
+4. Choose **Create EPUB**. Press **Esc** or **Cancel** before publication
+   to discard the conversion. **Open TXT** and **Open EPUB** use their
+   respective system applications. Both files belong to one library entry.
+
+This version creates one EPUB per TXT edition. It never overwrites a
+destination. Catalog edits after conversion do not rewrite the EPUB.
+Back up both files: restoring a generated EPUB requires its exact bytes.
+See [conversion validation](reports/conversion-validation.md).
+
 ### Back up, restore and repair
 
 1. Close Hanni. Copy the **entire library folder**, including `library.db`,
@@ -102,7 +126,7 @@ build with the untouched backup. Prior imports have no recorded source path.
 2. To restore, copy the backup into an **empty directory**. Open that
    directory, not its `books/` subfolder. Do not merge two catalogs.
 3. Run **Library check** in the footer. It retries pending imports and
-   metadata writes and verifies each managed EPUB against its stored size
+   metadata writes and verifies each managed file against its stored size
    and SHA-256. Check a known title, edit and favorite before relying on
    the restored library. Keep the backup until verification succeeds.
 4. For a missing or changed book, choose **Restore from file** and supply

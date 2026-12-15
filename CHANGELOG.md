@@ -6,6 +6,20 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Back up the entire closed library before upgrading. Schema versions 1–3
+migrate automatically to 4. Older Hanni builds need the pre-upgrade backup.
+
+### Added
+
+- Import UTF-8 TXT and create a local EPUB 3 with a linked table of contents.
+  Preview the opening passage, select a language and adjust chapter and line
+  handling before conversion.
+- Open and repair the TXT and EPUB independently in one library entry.
+  Conversion settings, source hash and converter version accompany the EPUB
+  in the catalog and recovery metadata.
+
 ## [0.1.0] - 2026-12-15
 
 Back up the closed library before opening it. Development catalogs at

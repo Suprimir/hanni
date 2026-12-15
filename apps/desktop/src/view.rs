@@ -88,7 +88,10 @@ fn add(_: &mut State, tx: &mut Tx) {
     tx.open_files(
         FileDialogOptions {
             title: "Add books".into(),
-            filters: vec![("EPUB books".into(), vec!["epub".into()])],
+            filters: vec![(
+                "EPUB and TXT books".into(),
+                vec!["epub".into(), "txt".into()],
+            )],
             add_to_recent: false,
             ..Default::default()
         },
@@ -349,11 +352,41 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .wrap_anywhere()
                     .w_full(),
             )
-            .child(primary("open", "Open book", p, |s, _| {
-                if let Some(id) = &s.selected {
-                    s.send(Job::Open(id.clone()))
-                }
-            }))
+            .child(primary(
+                "open",
+                if b.format == "txt" {
+                    "Open TXT"
+                } else {
+                    "Open book"
+                },
+                p,
+                |s, _| {
+                    if let Some(id) = &s.selected {
+                        s.send(Job::Open(id.clone(), None))
+                    }
+                },
+            ));
+        if let Some(asset) = b.generated.clone() {
+            body = body.child(
+                primary("open-epub", "Open EPUB", p, move |s, _| {
+                    if let Some(id) = &s.selected {
+                        s.send(Job::Open(id.clone(), Some(asset.clone())))
+                    }
+                })
+                .description("Both TXT and EPUB are available for this book."),
+            );
+        } else if b.format == "txt" {
+            body = body.child(
+                action("convert", "Convert to EPUB…", p, |s, _| {
+                    if let Some(id) = &s.selected {
+                        s.send(Job::Analyze(id.clone()))
+                    }
+                })
+                .description("Create a separate, reflowable EPUB from the TXT.")
+                .border(1., p.line),
+            );
+        }
+        body = body
             .child(
                 action("edit", "Edit details", p, |s, tx| {
                     if let Some(b) = s.current() {
@@ -379,7 +412,14 @@ fn details(s: &State, p: Theme, width: f32) -> El {
     body = body.child(el().h(1.).fill(p.line));
     for (name, value) in [
         ("Published", year(s, b)),
-        ("Format", b.format.to_uppercase()),
+        (
+            "Format",
+            if b.generated.is_some() {
+                "TXT + EPUB".into()
+            } else {
+                b.format.to_uppercase()
+            },
+        ),
     ] {
         body = body.child(
             row()
@@ -444,7 +484,18 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         cell = cell.child(label(year(s, b), 14., p.soft).w(52.))
     }
     if w >= 680. {
-        cell = cell.child(label(b.format.to_uppercase(), 14., p.soft).w(60.))
+        cell = cell.child(
+            label(
+                if b.generated.is_some() {
+                    "TXT + EPUB".into()
+                } else {
+                    b.format.to_uppercase()
+                },
+                14.,
+                p.soft,
+            )
+            .w(92.),
+        )
     }
     col()
         .w_full()
@@ -513,7 +564,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
             header = header.child(label("Year", 13., p.soft).w(52.))
         }
         if w >= 680. {
-            header = header.child(label("Format", 13., p.soft).w(60.))
+            header = header.child(label("Format", 13., p.soft).w(92.))
         }
         middle = middle.child(header.child(el().w(18.)));
     }
@@ -543,7 +594,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
         let msg = if !s.ready {
             &s.status
         } else if s.books.is_empty() {
-            "Add EPUB books to start your library."
+            "Add EPUB or TXT books to start your library."
         } else {
             "No matching books."
         };
@@ -554,6 +605,115 @@ fn center(s: &State, p: Theme, w: f32) -> El {
         body.virtual_grid(n, (w, 70.), key, move |s: &State, i| item(s, i, w, p))
     });
     middle.child(viewport)
+}
+fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
+    use hanni_desktop::catalog::conversion::LANGUAGES;
+    let line = |v: String| {
+        text(v)
+            .font(TextStyle::new(15., 450.))
+            .color(p.ink)
+            .wrap_anywhere()
+            .w_full()
+    };
+    let mut body = col()
+        .w((width - 32.).clamp(200., 620.))
+        .gap(13.)
+        .py(24.)
+        .child(heading("TXT to EPUB 3", 25., p));
+    if c.cancel.is_some() {
+        body = body.child(line("Creating EPUB…".into()));
+    } else {
+        let settings = c.settings;
+        let preview = &c.preview;
+        let summary = format!(
+            "{} chapter headings found. Add a reflowable EPUB to this book. Keep the TXT unchanged.",
+            preview.chapters
+        );
+        let chapters = if settings.flat || preview.chapters == 0 {
+            "Contents: title only".to_string()
+        } else {
+            format!("Contents: title and {} headings", preview.chapters)
+        };
+        let lang = format!("Book language: {}  ›", LANGUAGES[settings.language].1);
+        body = body
+            .child(line(summary.clone()))
+            .child(
+                label(
+                    "Recommended for prose: detect chapters and join wrapped lines",
+                    14.,
+                    p.soft,
+                )
+                .wrap_anywhere()
+                .w_full(),
+            )
+            .child(
+                action("language", &lang, p, |s, tx| {
+                    if let Some(c) = s.conversion.as_mut() {
+                        c.settings.language = (c.settings.language + 1) % LANGUAGES.len();
+                        tx.announce(LANGUAGES[c.settings.language].1, rune::LiveRegion::Polite)
+                    }
+                })
+                .description(format!("{summary} Press to cycle languages."))
+                .border(1., p.line),
+            );
+        if let Some(first) = &preview.first_heading {
+            body = body.child(
+                action("chapters", &chapters, p, |s, _| {
+                    if let Some(c) = s.conversion.as_mut() {
+                        c.settings.flat = !c.settings.flat
+                    }
+                })
+                .border(1., p.line),
+            );
+            if !settings.flat {
+                body = body.child(line(format!("First chapter link: {first}")))
+            }
+        } else {
+            body = body.child(line(chapters.clone()))
+        }
+        let sample = preview.opening(settings);
+        body = body
+            .child(
+                action(
+                    "lines",
+                    if settings.keep_lines {
+                        "Keep line breaks"
+                    } else {
+                        "Join wrapped lines"
+                    },
+                    p,
+                    |s, _| {
+                        if let Some(c) = s.conversion.as_mut() {
+                            c.settings.keep_lines = !c.settings.keep_lines
+                        }
+                    },
+                )
+                .border(1., p.line),
+            )
+            .child(label("Opening text", 14., p.soft))
+            .child(line(sample))
+            .child(
+                primary("create", "Create EPUB", p, State::convert).description(format!(
+                    "{chapters}. Preview: {}",
+                    preview.opening(settings)
+                )),
+            );
+    }
+    body = body.child(action(
+        "cancel-conversion",
+        "Cancel",
+        p,
+        State::cancel_conversion,
+    ));
+    col()
+        .key("conversion")
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
 }
 fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
     use crate::Review;
@@ -590,7 +750,7 @@ fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
         .child(line(batch.files[0].display().to_string()));
     match stage {
         Review::Checking => {
-            body = body.child(line("Checking EPUB and looking for duplicates…".into()))
+            body = body.child(line("Checking book and looking for duplicates…".into()))
         }
         Review::Copying => {
             body = body.child(line("Copying and verifying the library file…".into()))
@@ -701,8 +861,9 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
         }
         if !s.damaged.is_empty() {
             body = body.child(info(concat!("Choose the original or a backup for each missing or changed book. ", "Only matching bytes will be restored. Changed files are kept as .bak copies beside the book.").into()));
-            for (id, title) in &s.damaged {
-                let key = format!("repair-{id}");
+            for (id, asset, title) in &s.damaged {
+                let key = format!("repair-{}", asset.as_ref().unwrap_or(id));
+                let asset = asset.clone();
                 let id = id.clone();
                 body = body
                     .child(el().h(1.).fill(p.line))
@@ -710,6 +871,7 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
                     .child(
                         primary("repair", "Restore from file…", p, move |_, tx| {
                             let id = id.clone();
+                            let asset = asset.clone();
                             tx.open_file(
                                 FileDialogOptions {
                                     title: "Choose the unchanged book".into(),
@@ -719,7 +881,7 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
                                 move |s: &mut State, result, _| match result {
                                     Ok(Some(path)) => {
                                         s.checking = true;
-                                        s.send(Job::Repair(id, path))
+                                        s.send(Job::Repair(id, asset, path))
                                     }
                                     Ok(None) => {}
                                     Err(_) => s.status = "Could not open the file chooser.".into(),
@@ -787,6 +949,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                     })
                 },
             ));
+    }
+    if let Some(c) = &s.conversion {
+        return conversion(c, p, width);
     }
     if s.show_check {
         return recovery(s, p, width);

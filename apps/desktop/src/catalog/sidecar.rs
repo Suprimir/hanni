@@ -47,7 +47,7 @@ impl Catalog {
             })?
             .collect::<rusqlite::Result<Vec<Value>>>()?;
         let mut assets = self.db.prepare(
-            "SELECT id,filename,format,size_bytes,sha256 FROM asset WHERE book_id=?1 ORDER BY id",
+            "SELECT id,filename,format,size_bytes,sha256,conversion FROM asset WHERE book_id=?1 ORDER BY id",
         )?;
         let files = assets
             .query_map([id], |r| {
@@ -55,6 +55,7 @@ impl Catalog {
                     "asset_id":r.get::<_,String>(0)?, "filename":r.get::<_,String>(1)?,
                     "format":r.get::<_,String>(2)?, "size_bytes":r.get::<_,i64>(3)?,
                     "sha256":r.get::<_,String>(4)?,
+                    "conversion": r.get::<_,Option<String>>(5)?.and_then(|v| serde_json::from_str::<Value>(&v).ok()),
                 }))
             })?
             .collect::<rusqlite::Result<Vec<Value>>>()?;

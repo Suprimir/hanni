@@ -1,10 +1,10 @@
-//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v3).
+//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v4).
 
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 
 /// "HANI": identifies a database as a Hanni catalog.
 const APPLICATION_ID: i32 = 0x4841_4E49;
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 /// Algorithm that produced the stored `*_key` columns (see catalog_meta).
 const KEY_ALGORITHM: &str = "1";
 const MIGRATION_001: &str = include_str!("001.sql");
@@ -16,6 +16,7 @@ enum State {
     /// A valid version 1 catalog that still needs migration 002.
     V1,
     V2,
+    V3,
     Current,
 }
 
@@ -44,6 +45,7 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
                 Ok(match ver {
                     1 => State::V1,
                     2 => State::V2,
+                    3 => State::V3,
                     _ => State::Current,
                 })
             }
@@ -94,6 +96,10 @@ fn upgrade(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 }
 fn upgrade_v2(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("003.sql"))?;
+    upgrade_v3(tx)
+}
+fn upgrade_v3(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("004.sql"))?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)
 }
 
@@ -104,6 +110,7 @@ fn migrate(conn: &mut Connection, base: &str) -> rusqlite::Result<()> {
         State::Empty => apply(&tx, base)?,
         State::V1 => upgrade(&tx)?,
         State::V2 => upgrade_v2(&tx)?,
+        State::V3 => upgrade_v3(&tx)?,
         State::Current => {}
     }
     tx.commit() // dropping `tx` on any error above rolls everything back
@@ -185,7 +192,7 @@ mod tests {
     fn fresh_database_is_stamped_and_idempotent() {
         let mut c = open();
         assert_eq!(pragma(&c, "application_id"), APPLICATION_ID as i64);
-        assert_eq!(pragma(&c, "user_version"), 3);
+        assert_eq!(pragma(&c, "user_version"), 4);
         assert_eq!(pragma(&c, "foreign_keys"), 1);
         let alg: String = c
             .query_row(
@@ -243,9 +250,9 @@ mod tests {
     #[test]
     fn rejects_future_version_without_changes() {
         let mut c = open();
-        c.pragma_update(None, "user_version", 4).unwrap();
+        c.pragma_update(None, "user_version", 5).unwrap();
         assert_eq!(code(initialize(&mut c)), ErrorCode::SchemaChanged);
-        assert_eq!(pragma(&c, "user_version"), 4);
+        assert_eq!(pragma(&c, "user_version"), 5);
     }
 
     #[test]
@@ -260,7 +267,7 @@ mod tests {
         assert_eq!(pragma(&c, "application_id"), 0);
         assert_eq!(pragma(&c, "user_version"), 0);
         initialize(&mut c).unwrap(); // retry succeeds
-        assert_eq!(pragma(&c, "user_version"), 3);
+        assert_eq!(pragma(&c, "user_version"), 4);
     }
 
     #[test]

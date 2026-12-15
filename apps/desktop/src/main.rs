@@ -13,6 +13,45 @@ use std::{
 };
 use worker::Job;
 
+use hanni_desktop::catalog::conversion::{Preview, Settings};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+struct Conversion {
+    id: String,
+    preview: Preview,
+    settings: Settings,
+    cancel: Option<Arc<AtomicBool>>,
+}
+impl State {
+    fn cancel_conversion(&mut self, tx: &mut Tx) {
+        if let Some(flag) = self.conversion.as_ref().and_then(|c| c.cancel.as_ref()) {
+            flag.store(true, Ordering::Relaxed);
+            tx.announce("Cancelling conversion", rune::LiveRegion::Polite)
+        } else {
+            self.conversion = None;
+            self.status = "Conversion cancelled".into();
+            tx.focus("convert", true);
+            tx.announce(self.status.clone(), rune::LiveRegion::Polite);
+        }
+        tx.instant()
+    }
+    fn convert(&mut self, tx: &mut Tx) {
+        if let Some(c) = self.conversion.as_mut()
+            && c.cancel.is_none()
+        {
+            let flag = Arc::new(AtomicBool::new(false));
+            c.cancel = Some(flag.clone());
+            let job = Job::Convert(c.id.clone(), c.settings, flag);
+            self.send(job);
+            tx.focus("cancel-conversion", true);
+            tx.announce("Creating EPUB", rune::LiveRegion::Polite);
+            tx.instant()
+        }
+    }
+}
 enum Review {
     Checking,
     Ready(Box<ImportPlan>),
@@ -45,7 +84,7 @@ impl State {
         tx.instant();
         if let Some(path) = self.batch.files.front() {
             self.batch.review = Some(Review::Checking);
-            tx.announce("Checking EPUB", rune::LiveRegion::Polite);
+            tx.announce("Checking book", rune::LiveRegion::Polite);
             self.send(Job::Preview(path.clone()));
         } else {
             self.finish_batch(tx);
@@ -113,8 +152,9 @@ struct State {
     checking: bool,
     show_check: bool,
     issues: Vec<String>,
-    damaged: Vec<(String, String)>,
+    damaged: Vec<(String, Option<String>, String)>,
     batch: Batch,
+    conversion: Option<Conversion>,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -299,7 +339,7 @@ fn main() {
         .is_some_and(|arg| arg == "--help" || arg == "-h")
     {
         println!(
-            "Usage: hanni-desktop [LIBRARY [BOOK.epub ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
+            "Usage: hanni-desktop [LIBRARY [BOOK.epub|BOOK.txt ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
         );
         return;
     }
@@ -313,6 +353,13 @@ fn main() {
         });
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
+            if s.conversion.is_some() {
+                if e.key == Key::Escape {
+                    s.cancel_conversion(tx);
+                    return true;
+                }
+                return false;
+            }
             if s.show_check {
                 if e.key == Key::Escape {
                     s.close_check(tx);

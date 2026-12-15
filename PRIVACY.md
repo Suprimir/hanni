@@ -10,6 +10,11 @@ can include your username. Original paths are not written to the recovery
 JSON. Backups include the database. Opening a book or revealing a file
 passes its path to your chosen desktop application.
 
+TXT conversion runs locally. The library database and recovery JSON store
+the source hash, converter version, language and text layout settings.
+The EPUB contains the book text, title and credited authors. Hanni does
+not send the text to a conversion or speech service.
+
 ## If you choose to report a bug
 
 In a future version, **Report a problem** will prepare a technical summary

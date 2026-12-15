@@ -40,31 +40,34 @@ pub(super) fn preflight(root: &Path, path: &Path, size: u64) -> Result<u64> {
 }
 
 impl Catalog {
-    fn expected(&self, id: &str) -> Result<(u64, String)> {
+    pub(super) fn expected(&self, id: &str, asset: Option<&str>) -> Result<(u64, String)> {
         Ok(self.db.query_row(
-            "SELECT size_bytes,sha256 FROM asset WHERE book_id=?1 ORDER BY added_at,id LIMIT 1",
-            [id],
+            "SELECT size_bytes,sha256 FROM asset WHERE book_id=?1 AND (?2 IS NULL OR id=?2) ORDER BY conversion IS NOT NULL,added_at,id LIMIT 1",
+            rusqlite::params![id,asset],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?)
     }
     /// Never launch a file whose bytes no longer match the catalog.
     pub fn verified_path(&self, id: &str) -> Result<PathBuf> {
-        let path = self.asset_path(id)?;
-        if fingerprint(&mut File::open(&path)?)? != self.expected(id)? {
+        self.verified_file(id, None)
+    }
+    pub fn verified_file(&self, id: &str, asset: Option<&str>) -> Result<PathBuf> {
+        let path = self.file_for(id, asset)?;
+        if fingerprint(&mut File::open(&path)?)? != self.expected(id, asset)? {
             return Err(Error::Damaged);
         }
         Ok(path)
     }
     pub fn original_path(&self, id: &str) -> Result<PathBuf> {
         let source: Option<String> = self.db.query_row(
-            "SELECT source_path FROM asset WHERE book_id=?1 ORDER BY added_at,id LIMIT 1",
+            "SELECT source_path FROM asset WHERE book_id=?1 ORDER BY conversion IS NOT NULL,added_at,id LIMIT 1",
             [id],
             |r| r.get(0),
         )?;
         let path = PathBuf::from(source.ok_or(Error::Original)?);
         if !path.is_absolute()
             || !path.is_file()
-            || fingerprint(&mut File::open(&path)?)? != self.expected(id)?
+            || fingerprint(&mut File::open(&path)?)? != self.expected(id, None)?
         {
             return Err(Error::Original);
         }
@@ -73,9 +76,17 @@ impl Catalog {
 
     /// Restore only a byte-identical copy. Keep a changed file beside it for inspection.
     pub fn repair(&mut self, id: &str, source: &Path) -> Result<Option<PathBuf>> {
-        let path = self.destination(id)?;
+        self.repair_file(id, None, source)
+    }
+    pub fn repair_file(
+        &mut self,
+        id: &str,
+        asset: Option<&str>,
+        source: &Path,
+    ) -> Result<Option<PathBuf>> {
+        let path = self.destination(id, asset)?;
         let dir = path.parent().ok_or(Error::Invalid)?;
-        let expected = self.expected(id)?;
+        let expected = self.expected(id, asset)?;
         if !source.is_file() || source.metadata()?.len() != expected.0 {
             return Err(Error::WrongCopy);
         }

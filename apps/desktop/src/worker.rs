@@ -8,13 +8,19 @@ use std::{path::PathBuf, sync::mpsc::Receiver};
 pub enum Job {
     Retry(PathBuf),
     Check,
-    Repair(String, PathBuf),
+    Repair(String, Option<String>, PathBuf),
     Original(String),
     Preview(PathBuf),
     Commit(Box<ImportPlan>),
     Favorite(String, bool),
     Edit(String, String, String),
-    Open(String),
+    Open(String, Option<String>),
+    Analyze(String),
+    Convert(
+        String,
+        crate::Settings,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
     Reveal(String),
     Cover(String),
 }
@@ -39,15 +45,17 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
             rune::reveal_path(path).map_err(|_| "Could not show the original.".to_string())?;
             Ok("Requested original in file manager".into())
         }
-        Job::Open(id) => {
-            let path = db.verified_path(&id).map_err(|_| {
+        Job::Open(id, asset) => {
+            let path = db.verified_file(&id, asset.as_deref()).map_err(|_| {
                 "Missing or changed file. Use Library check to restore it.".to_string()
             })?;
             rune::open_path(path)
                 .map_err(|_| "Could not open the book in an external reader.".to_string())?;
             Ok("Sent to external reader".into())
         }
-        Job::Check
+        Job::Analyze(_)
+        | Job::Convert(..)
+        | Job::Check
         | Job::Repair(..)
         | Job::Retry(_)
         | Job::Cover(_)
@@ -99,10 +107,10 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
         loop {
             match receiver.recv() {
                 Err(_) => return,
-                Ok(job @ (Job::Check | Job::Repair(_, _))) => {
+                Ok(job @ (Job::Check | Job::Repair(..))) => {
                     let mut note = String::new();
-                    if let Job::Repair(id, source) = job {
-                        note = match db.repair(&id, &source) {
+                    if let Job::Repair(id, asset, source) = job {
+                        note = match db.repair_file(&id, asset.as_deref(), &source) {
                             Ok(Some(path)) => {
                                 format!("Restored. Changed file preserved at {}. ", path.display())
                             }
@@ -115,7 +123,20 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     if let Ok(books) = &result {
                         for book in books {
                             if db.verified_path(&book.id).is_err() {
-                                damaged.push((book.id.clone(), book.title.clone()));
+                                damaged.push((
+                                    book.id.clone(),
+                                    None,
+                                    format!("{} ({})", book.title, book.format.to_uppercase()),
+                                ));
+                            }
+                            if let Some(asset) = &book.generated
+                                && db.verified_file(&book.id, Some(asset)).is_err()
+                            {
+                                damaged.push((
+                                    book.id.clone(),
+                                    Some(asset.clone()),
+                                    format!("{} (EPUB)", book.title),
+                                ));
                             }
                         }
                     }
@@ -144,8 +165,63 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.instant();
                     });
                 }
+                Ok(Job::Analyze(id)) => {
+                    let result = db.preview_conversion(&id);
+                    ui.update(move |s, tx| {
+                        if s.selected.as_ref() != Some(&id)
+                            || s.show_check
+                            || s.batch.review.is_some()
+                            || s.edit.is_some()
+                            || s.conversion.is_some()
+                        {
+                            return;
+                        }
+                        match result {
+                            Ok(preview) => {
+                                s.conversion = Some(crate::Conversion {
+                                    id,
+                                    preview,
+                                    settings: Default::default(),
+                                    cancel: None,
+                                });
+                                s.status.clear();
+                                tx.focus("language", true)
+                            }
+                            Err(e) => {
+                                s.status = e.to_string();
+                                tx.announce(s.status.clone(), rune::LiveRegion::Assertive)
+                            }
+                        }
+                        tx.instant()
+                    });
+                }
+                Ok(Job::Convert(id, options, cancel)) => {
+                    let result = db.convert(&id, options, &cancel);
+                    let books = db.library_books();
+                    ui.update(move |s, tx| {
+                        s.conversion = None;
+                        if let Ok(books) = books {
+                            s.books = books;
+                            s.refresh();
+                        }
+                        s.status = match result {
+                            Ok(_) => "EPUB created. Both formats are available.".into(),
+                            Err(e) => e.to_string(),
+                        };
+                        tx.focus(
+                            if s.current().is_some_and(|b| b.generated.is_some()) {
+                                "open-epub"
+                            } else {
+                                "convert"
+                            },
+                            true,
+                        );
+                        tx.announce(s.status.clone(), rune::LiveRegion::Polite);
+                        tx.instant()
+                    })
+                }
                 Ok(Job::Preview(path)) => {
-                    let review = match db.plan_epub(&path) {
+                    let review = match db.plan_import(&path) {
                         Ok(plan) => Review::Ready(Box::new(plan)),
                         Err(e) => Review::Failed(e.to_string()),
                     };
@@ -157,7 +233,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 }
                 Ok(Job::Commit(plan)) => {
                     let result = db
-                        .commit_epub(*plan)
+                        .commit_import(*plan)
                         .and_then(|outcome| Ok((outcome, db.library_books()?)));
                     ui.update(move |s, tx| match result {
                         Ok((outcome, books)) => {

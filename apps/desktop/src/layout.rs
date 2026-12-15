@@ -6,6 +6,7 @@ use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 pub enum BookFormat {
+    Txt,
     Epub,
     Pdf,
 }
@@ -13,6 +14,7 @@ pub enum BookFormat {
 impl BookFormat {
     fn extension(&self) -> &'static str {
         match self {
+            Self::Txt => "txt",
             Self::Epub => "epub",
             Self::Pdf => "pdf",
         }

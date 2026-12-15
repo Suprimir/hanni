@@ -1,4 +1,5 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
+pub mod conversion;
 mod import;
 pub use import::ImportPlan;
 mod schema;
@@ -16,6 +17,14 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("Choose non-empty UTF-8 prose up to 8 MiB without binary or invalid XML characters.")]
+    Text,
+    #[error("Conversion cancelled. The TXT is unchanged.")]
+    Cancelled,
+    #[error("More than 10,000 headings. Select title-only contents and try again.")]
+    TooManyHeadings,
+    #[error("Could not create the EPUB. Check available space and retry.")]
+    Zip(#[from] zip::result::ZipError),
     #[error("This path is too long. Choose a library closer to the drive root.")]
     TooLong,
     #[error(
@@ -36,9 +45,9 @@ pub enum Error {
     Busy,
     #[error("The book is missing or the supplied metadata is invalid.")]
     Invalid,
-    #[error("Cannot read this file ({0:?}). Choose an unprotected EPUB or skip it.")]
+    #[error("Cannot read this file ({0:?}). Choose an UTF-8 TXT or unprotected EPUB or skip it.")]
     Preview(hanni_core::PreviewError),
-    #[error("The managed path or file contents differ from the import plan.")]
+    #[error("The destination is occupied or the file changed. Check the library copy and retry.")]
     Conflict,
     #[error("The catalog was saved, but the recovery file needs attention.")]
     Sidecar(#[source] Box<Error>),
@@ -63,8 +72,9 @@ pub struct LibraryBook {
     pub favorite: bool,
     /// Unix seconds when the first asset was added (book creation time if it has none).
     pub added_at: i64,
-    /// Format of the first asset ("epub" or "pdf"); empty when none.
+    /// Format of the first asset ("txt", "epub" or "pdf"); empty when none.
     pub format: String,
+    pub generated: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -155,9 +165,9 @@ impl Catalog {
         let mut books = self.db.prepare(
             "SELECT b.id,b.title,b.favorite,
                     coalesce((SELECT a.added_at FROM asset a WHERE a.book_id=b.id
-                              ORDER BY a.added_at,a.id LIMIT 1), b.created_at),
+                              ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), b.created_at),
                     coalesce((SELECT a.format FROM asset a WHERE a.book_id=b.id
-                              ORDER BY a.added_at,a.id LIMIT 1), '')
+                              ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), ''), (SELECT id FROM asset WHERE book_id=b.id AND conversion IS NOT NULL LIMIT 1)
              FROM book b ORDER BY b.sort_title,b.id",
         )?;
         let mut authors = self.db.prepare(
@@ -173,6 +183,7 @@ impl Catalog {
                 favorite: r.get(2)?,
                 added_at: r.get(3)?,
                 format: r.get(4)?,
+                generated: r.get(5)?,
             })
         })?;
         let mut out = Vec::new();
@@ -204,20 +215,23 @@ impl Catalog {
     /// Rejects unsafe stored components, symlinks (the books directory, the book folder and
     /// the file itself), non-regular files and an extension that disagrees with the format.
     pub fn asset_path(&self, id: &str) -> Result<PathBuf> {
-        let file = self.destination(id)?;
+        self.file_for(id, None)
+    }
+    fn file_for(&self, id: &str, asset: Option<&str>) -> Result<PathBuf> {
+        let file = self.destination(id, asset)?;
         directory(file.parent().ok_or(Error::Invalid)?)?;
         if !file.symlink_metadata()?.is_file() {
             return Err(Error::Conflict);
         }
         Ok(file)
     }
-    fn destination(&self, id: &str) -> Result<PathBuf> {
+    fn destination(&self, id: &str, asset: Option<&str>) -> Result<PathBuf> {
         let (folder, filename, format): (String, String, String) = self
             .db
             .query_row(
                 "SELECT b.folder,a.filename,a.format FROM asset a JOIN book b ON b.id=a.book_id
-                 WHERE a.book_id=?1 ORDER BY a.added_at,a.id LIMIT 1",
-                [id],
+                 WHERE a.book_id=?1 AND (?2 IS NULL OR a.id=?2) ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1",
+                params![id,asset],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(|e| match e {
@@ -230,7 +244,9 @@ impl Catalog {
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
-        if !matches!(format.as_str(), "epub" | "pdf") || extension.as_deref() != Some(&format) {
+        if !matches!(format.as_str(), "epub" | "pdf" | "txt")
+            || extension.as_deref() != Some(&format)
+        {
             return Err(Error::Conflict);
         }
         directory(&self.books)?;

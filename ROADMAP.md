@@ -94,12 +94,11 @@ read-only destination without coaching.
 
 ## M2 — Convert a book locally
 
-- [ ] Choose one input/output pair based on a reading need. UTF-8 TXT to
-  EPUB 3 is a candidate for improving prose navigation. Support importing
-  the chosen input if M1 does not already cover it.
-- [ ] Preview changes and recommended settings. Allow overrides and
-  cancellation. Keep the output as a separate format of the same book.
-  Record the source hash, settings, and converter version.
+- [x] Import UTF-8 TXT and produce a reflowable EPUB 3 with chapter links.
+- [x] Preview settings, override language, headings and line breaks, or
+  cancel. Keep both files on the edition and record conversion provenance.
+
+[Linux validation and reproducible sample](reports/conversion-validation.md).
 
 **Exit:** Open both formats independently. Verify unchanged source bytes,
 preserved text, and no partial output after cancellation or failure. For
