@@ -121,9 +121,17 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
             }
             Err(e) => s.status = e.to_string(),
         });
+        #[cfg(target_os = "linux")]
+        let mut session: Option<std::process::Child> = None;
         loop {
             match receiver.recv() {
-                Err(_) => return,
+                Err(_) => {
+                    #[cfg(target_os = "linux")]
+                    if let Some(mut child) = session.take() {
+                        let _ = child.wait();
+                    }
+                    return;
+                }
                 Ok(job @ (Job::Check | Job::Repair(..))) => {
                     let mut note = String::new();
                     if let Job::Repair(id, asset, source) = job {
@@ -184,8 +192,22 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 }
                 #[cfg(target_os = "linux")]
                 Ok(Job::Kindle(request)) => {
-                    use crate::kindle::Phase;
-                    let phase = crate::kindle::run(&db, request).unwrap_or_else(Phase::Failed);
+                    use crate::kindle::{Phase, Request};
+                    if !matches!(request, Request::Send { .. })
+                        && let Some(mut child) = session.take()
+                    {
+                        let _ = child.wait();
+                    }
+                    if matches!(request, Request::Close) {
+                        continue;
+                    }
+                    let phase = crate::kindle::run(&db, request, &mut session)
+                        .unwrap_or_else(Phase::Failed);
+                    if matches!(phase, Phase::Failed(_))
+                        && let Some(mut child) = session.take()
+                    {
+                        let _ = child.wait();
+                    }
                     ui.update(move |s, tx| {
                         if let Some(k) = s.kindle.as_mut() {
                             let focus = match &phase {

@@ -88,6 +88,7 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
     if (!fgets(expected, sizeof expected, stdin) || !fgets(name, sizeof name, stdin) ||
         !fgets(hash, sizeof hash, stdin))
         return INVALID_INPUT;
+    alarm(60);
     g_strchomp(expected);
     g_strchomp(name);
     g_strchomp(hash);
@@ -160,14 +161,15 @@ static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool s
     char token[80];
     snprintf(token, sizeof token, "%u:%u:%u:%" PRIu64, bus, number, dev->storage->id,
              dev->storage->MaxCapacity);
-    if (send)
-        return transfer(dev, docs.id, token);
     fprintf(reply, "%s %" PRIu64 "\n", token, dev->storage->FreeSpaceInBytes);
-    return OK;
+    if (!send) return OK;
+    if (fflush(reply)) return INVALID_INPUT;
+    alarm(300);
+    return transfer(dev, docs.id, token);
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "probe") && strcmp(argv[1], "send")))
+    if (argc != 2 || (strcmp(argv[1], "probe") && strcmp(argv[1], "session")))
         return INVALID_INPUT;
     reply = fdopen(dup(STDOUT_FILENO), "w");
     if (!reply || !freopen("/dev/null", "w", stdout))
@@ -197,7 +199,7 @@ int main(int argc, char **argv) {
         free(raw);
         return BUSY;
     }
-    int status = session(dev, chosen->bus_location, chosen->devnum, !strcmp(argv[1], "send"));
+    int status = session(dev, chosen->bus_location, chosen->devnum, !strcmp(argv[1], "session"));
     LIBMTP_Release_Device(dev);
     free(raw);
     fclose(reply);

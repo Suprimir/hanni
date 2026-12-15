@@ -1,12 +1,12 @@
 //! Linux USB transfer to the tested Kindle MTP family. The worker owns
-//! blocking calls; no USB session stays open while the user reviews a name.
+//! one MTP connection from destination review through readback.
 use crate::{Job, LibraryBook, State};
 use hanni_desktop::catalog::{Catalog, export::suggested_name};
 use rune::{TextEdit, Tx};
 use std::{
-    io::{Seek, Write},
+    io::{BufRead, BufReader, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
 };
 
 pub struct Transfer {
@@ -25,6 +25,7 @@ pub enum Phase {
 
 pub enum Request {
     Probe,
+    Close,
     Send {
         id: String,
         token: String,
@@ -85,6 +86,7 @@ impl State {
         }) {
             return;
         }
+        self.send(Job::Kindle(Request::Close));
         self.kindle = None;
         self.status.clear();
         tx.focus("kindle", true);
@@ -139,62 +141,53 @@ fn message(code: Option<i32>, sending: bool) -> &'static str {
     }
 }
 
-pub fn run(db: &Catalog, request: Request) -> Result<Phase, String> {
-    let mut command = Command::new(helper()?);
-    command.stderr(Stdio::null());
-    let hash = match request {
-        Request::Probe => {
-            command.arg("probe").stdin(Stdio::null());
-            None
+pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Result<Phase, String> {
+    let Request::Send { id, token, stem } = request else {
+        let mut child = Command::new(helper()?)
+            .arg("session")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| MISSING)?;
+        let mut line = String::new();
+        let ready = BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut line);
+        if !matches!(ready,Ok(n) if n>0) {
+            return Err(message(child.wait().ok().and_then(|s| s.code()), false).into());
         }
-        Request::Send { id, token, stem } => {
-            if stem.is_empty()
-                || suggested_name(&stem) != stem
-                || stem.starts_with('.')
-                || stem.chars().any(char::is_control)
-            {
-                return Err(
-                    "Enter a short filename without the extension or reserved characters.".into(),
-                );
-            }
-            let (text, hash) = db.verified_text(&id).map_err(|e| e.to_string())?;
-            // Keep book text and names out of process arguments and diagnostics.
-            let prepare = || -> std::io::Result<std::fs::File> {
-                let mut file = tempfile::tempfile()?;
-                writeln!(file, "{token}\n{stem}.txt\n{hash}")?;
-                file.write_all(text.as_bytes())?;
-                file.rewind()?;
-                Ok(file)
-            };
-            command
-                .arg("send")
-                .stdin(prepare().map_err(|_| message(Some(10), true))?);
-            Some(hash)
+        *session = Some(child);
+        let (token, free) = line.trim().split_once(' ').ok_or(MISSING)?;
+        if token.split(':').count() != 4 || token.split(':').any(|v| v.parse::<u64>().is_err()) {
+            return Err(MISSING.into());
         }
+        return Ok(Phase::Ready {
+            token: token.into(),
+            free: free.parse().map_err(|_| MISSING)?,
+        });
     };
-    let result = command.output().map_err(|_| MISSING)?;
+    if stem.is_empty()
+        || suggested_name(&stem) != stem
+        || stem.starts_with('.')
+        || stem.chars().any(char::is_control)
+    {
+        return Err("Enter a short filename without the extension or reserved characters.".into());
+    }
+    let (text, hash) = db.verified_text(&id).map_err(|e| e.to_string())?;
+    let mut child = session.take().ok_or_else(|| message(Some(6), true))?;
+    let mut input = child.stdin.take().unwrap();
+    let sent = writeln!(input, "{token}\n{stem}.txt\n{hash}")
+        .and_then(|_| input.write_all(text.as_bytes()));
+    drop(input);
+    let result = child.wait_with_output().map_err(|_| INTERRUPTED)?;
+    if sent.is_err() {
+        return Err(message(Some(6), true).into());
+    }
     let code = result.status.code();
-    if let Some(hash) = hash {
-        return match code {
-            Some(0 | 11) if result.stdout == format!("{hash}\n").as_bytes() => {
-                Ok(Phase::Verified {
-                    hash,
-                    existing: code == Some(11),
-                })
-            }
-            _ => Err(message(code, true).into()),
-        };
+    match code {
+        Some(0 | 11) if result.stdout == format!("{hash}\n").as_bytes() => Ok(Phase::Verified {
+            hash,
+            existing: code == Some(11),
+        }),
+        _ => Err(message(code, true).into()),
     }
-    if !result.status.success() {
-        return Err(message(code, false).into());
-    }
-    let data = std::str::from_utf8(&result.stdout).map_err(|_| MISSING)?;
-    let (token, free) = data.trim().split_once(' ').ok_or(MISSING)?;
-    if token.split(':').count() != 4 || token.split(':').any(|v| v.parse::<u64>().is_err()) {
-        return Err(MISSING.into());
-    }
-    Ok(Phase::Ready {
-        token: token.into(),
-        free: free.parse().map_err(|_| MISSING)?,
-    })
 }

@@ -120,8 +120,8 @@ confirm the intended reading benefit.
   firmware `5.18.5.0.1`.
 - [x] Integrate Linux Kindle TXT transfer with byte verification and
   conflict-aware retries. Direct MTP writes are not atomic.
-- [ ] Repeat the physical Paperwhite test from the desktop and investigate
-  recovery of incomplete MTP objects without deleting unrelated files.
+- [x] Verify desktop TXT upload and readback on the physical Paperwhite.
+- [ ] Investigate recovery of incomplete MTP objects without deleting unrelated files.
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require

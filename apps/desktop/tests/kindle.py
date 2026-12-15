@@ -19,11 +19,11 @@ with tempfile.TemporaryDirectory() as tmp:
     def check(case, expected, content=b"abc", connection=token, name=b"Viaje.txt"):
         digest = hashlib.sha256(content).hexdigest().encode()
         payload = b"\n".join([connection, name, digest, content])
-        result = subprocess.run([exe, "send"], input=payload, capture_output=True,
+        result = subprocess.run([exe, "session"], input=payload, capture_output=True,
                                 env=dict(os.environ, SCENARIO=case))
         assert result.returncode == expected, (case, result)
         if expected in (0, 11):
-            assert result.stdout.strip() == digest
+            assert result.stdout.splitlines() == [token + b" " + free, digest]
         print(case, "OK")
 
     check("copy", 0, "﻿Estación\r\n".encode())

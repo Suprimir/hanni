@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.5.0** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.5.1** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text and export either format to a folder on Linux.
 
@@ -172,8 +172,9 @@ confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
    copy confirms file contents, not indexing by the reader.
 
 This experimental route targets USB ID `1949:9981`, shared by multiple
-models. It uses libmtp, not Amazon's online service. A separate hardware
-probe confirmed TXT reading on a Paperwhite 12 with firmware `5.18.5.0.1`.
+models. It uses libmtp, not Amazon's online service. Desktop transfer and readback were tested on a Paperwhite 12 with
+firmware `5.18.5.0.1`. Review the filename within five minutes; if the
+session expires, check the connection again.
 
 The tested reader rejected renaming. Hanni creates the final file directly,
 so interruption may leave an incomplete TXT. Reconnect, choose **Check

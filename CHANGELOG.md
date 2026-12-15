@@ -6,6 +6,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-15
+
+### Fixed
+
+- Keep the USB session open through filename review and verification.
+  Closing it after detection disconnected the tested Paperwhite before
+  the transfer could start.
+
 ## [0.5.0] - 2026-12-15
 
 Uses catalog schema 4, unchanged from 0.4.0.

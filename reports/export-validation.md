@@ -115,7 +115,17 @@ through the simulated transport. Orca announced the destination and
 verified result. With the real helper and no reader connected, Orca read
 the connection guidance and Escape returned focus to Send to Kindle.
 
-The hardware probe above used a different program. A physical test of
-the packaged desktop is pending. In particular, direct writes cannot
+The hardware probe above used a different program. Direct writes cannot
 guarantee atomic publication. A failed transfer may leave a partial
 file; retry checks existing bytes and never attempts automatic deletion.
+
+## Physical desktop transfer — 0.5.1 fix
+
+On the same Paperwhite, closing the initial MTP session coincided with
+USB disconnects before sending. With the single-session release build,
+keyboard navigation in Wayland selected Viaje (TXT + EPUB), edited the
+name to `Hanni - Viaje` and sent `documents/Hanni - Viaje.txt`. The helper
+read back all 162 bytes before closing the session. Orca announced the
+verified copy. The displayed SHA-256 matched the original TXT:
+`f98deed35f2f73a731eff99f895ce1f8d3196c3471c41876d20013617f20c925`.
+Opening this second document on the reader is pending owner confirmation.
