@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
         print(case, "OK")
 
     check("copy", 0, "﻿Estación\r\n".encode())
+    check("fixed", 0)
     check("existing", 11)
     check("existing", 7, b"xyz")
     check("existing", 7, b"abc123")

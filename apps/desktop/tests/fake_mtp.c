@@ -19,12 +19,17 @@ LIBMTP_error_number_t LIBMTP_Detect_Raw_Devices(LIBMTP_raw_device_t **raw, int *
     for (int i = 0; i < *count; i++) {
         (*raw)[i].device_entry.vendor_id = 0x1949;
         (*raw)[i].device_entry.product_id = 0x9981;
+        (*raw)[i].device_entry.device_flags = scenario("fixed") ? 0x08008106 : 0x18008106;
         (*raw)[i].bus_location = 1;
         (*raw)[i].devnum = 2;
     }
     return LIBMTP_ERROR_NONE;
 }
-LIBMTP_mtpdevice_t *LIBMTP_Open_Raw_Device_Uncached(LIBMTP_raw_device_t *raw) { return &device; }
+LIBMTP_mtpdevice_t *LIBMTP_Open_Raw_Device_Uncached(LIBMTP_raw_device_t *raw) {
+    if (raw->device_entry.device_flags != 0x08008106)
+        abort();
+    return &device;
+}
 void LIBMTP_Release_Device(LIBMTP_mtpdevice_t *dev) {}
 int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *dev, int sort) {
     if (scenario("full"))

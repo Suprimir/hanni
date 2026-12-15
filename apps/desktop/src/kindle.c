@@ -194,6 +194,11 @@ int main(int argc, char **argv) {
         free(raw);
         return ABSENT;
     }
+    // libmtp 1.1.23 assigns generic Android quirks to 1949:9981. Its
+    // FORCE_RESET_ON_CLOSE bit (internal device-flags.h, upstream #473)
+    // can kick a Paperwhite out of USB mode. Keep normal MTP teardown.
+    const uint32_t reset_on_close = UINT32_C(0x10000000);
+    chosen->device_entry.device_flags &= ~reset_on_close;
     LIBMTP_mtpdevice_t *dev = LIBMTP_Open_Raw_Device_Uncached(chosen);
     if (!dev) {
         free(raw);

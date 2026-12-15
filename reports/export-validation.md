@@ -145,3 +145,32 @@ for the next ten seconds. No upload was requested.
 This reproduces the disconnect without a write or the front port. The
 timing implicates session teardown but does not distinguish libmtp's
 release behavior from the reader firmware or host USB stack.
+
+### Kindle connection strategy — Linux investigation
+
+Calibre's [Unix MTP driver](https://github.com/kovidgoyal/calibre/blob/36ba4b5c276d8ff5135a7081d3e06ec6bfea6732/src/calibre/devices/mtp/unix/driver.py#L215-L266)
+retains a device across operations and drops the reference on eject,
+removal or shutdown. Its [native binding](https://github.com/kovidgoyal/calibre/blob/36ba4b5c276d8ff5135a7081d3e06ec6bfea6732/src/calibre/devices/mtp/unix/libmtp.c#L185-L255)
+opens an uncached libmtp device and releases it during cleanup. Keeping
+the handle reduces how often teardown runs; it does not change teardown.
+
+In libmtp 1.1.23 the [device table](https://github.com/libmtp/libmtp/blob/v1.1.23/src/music-players.h#L3719-L3720)
+assigns generic [Android flags](https://github.com/libmtp/libmtp/blob/v1.1.23/src/device-flags.h#L320-L326)
+to 1949:9981. [USB cleanup](https://github.com/libmtp/libmtp/blob/v1.1.23/src/libusb1-glue.c#L2103-L2113)
+can therefore request a USB reset after a normal MTP close. A [Linux
+report](https://github.com/libmtp/libmtp/issues/436) and [upstream proposal
+with macOS tests](https://github.com/libmtp/libmtp/pull/473) describe the
+same symptom. Neither proves what the installed library did on this host.
+
+**Hanni experiment:** use one short-lived helper per user operation.
+Clear only the reset-on-close bit on the selected raw descriptor before
+opening. Preserve the remaining quirks, normal release and timeout. No
+system-wide changes, permanent USB claim or serial-number cache. A later
+batch could share one handle until the user finishes. Releasing MTP does
+not guarantee that the Kindle leaves USB mode; unplug after verification.
+
+The bit is internal to libmtp. Recheck it when upgrading. The library
+can also [add flags dynamically](https://github.com/libmtp/libmtp/blob/v1.1.23/src/libmtp.c#L2065-L2069).
+The mock checks the pre-open flags with and without an upstream fix.
+Physical acceptance requires consecutive read-only probes with the same
+USB address, no USB reset or removal, then a verified copy and reopen.
