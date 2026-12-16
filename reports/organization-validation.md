@@ -18,7 +18,7 @@ The workspace suite passed 193 tests with zero failures. Formatting, Clippy,
 Qt publisher rendering and the simulated Kindle regressions passed.
 
 Use local English and Spanish Tesseract models for OCR. See the
-[organizer guide](../README.md#organize-your-library-ctrlo) for queries.
+[organizer guide](../docs/user-guide.md#organize-your-library-ctrlo) for queries.
 
 ## Catalog, recovery and file integrity
 

@@ -36,7 +36,7 @@ Do not extrapolate VM graphics performance or USB behavior to physical PCs.
   Keep library policy in `hanni-core` and compose adapters in `hanni-desktop`.
 - [x] Verify the offline preview contract with a fixture reader and a real
   EPUB metadata reader. The first proof runs without a window.
-- [x] Preview the [managed layout](README.md#managed-library-layout) with
+- [x] Preview the [managed layout](docs/catalog.md#managed-library-layout) with
   readable filenames, a short folder ID, and full IDs in recovery metadata.
 
 - [x] Select Rust with Rune and Rune Kit for the desktop UI. Both Linux

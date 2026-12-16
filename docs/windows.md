@@ -30,7 +30,7 @@ executables, platform plugins, codecs and Qt WebEngine data.
    directory to avoid carrying stale DLLs from an earlier Qt installation.
 
 3. If using the offline dictionary, include `wordnet.zip` and its license
-   as described in the [README](../README.md). OCR separately needs a local
+   as described in the [user guide](user-guide.md#reading-tools-unified-layout). OCR separately needs a local
    Tesseract executable and the chosen trained data. Direct libmtp access to
    Kindle devices is Linux-specific.
 
