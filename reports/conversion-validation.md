@@ -107,8 +107,6 @@ both immediately and in a second session. The AZW3 hash remained unchanged
 and the zero-byte partial was left in place. After disconnecting USB,
 the owner confirmed that the correct cover appeared in the Paperwhite
 library. This validates the separate JPEG workaround for this book.
-Automatic thumbnail transfer and isolation between different books
-remain untested.
 
 ### Second physical AZW3 and automatic thumbnail
 
@@ -118,7 +116,11 @@ and valid targets. All 40 original image streams were present. The Linux
 desktop sent and verified a 6,396,534-byte AZW3 and a distinct 327 × 500
 JPEG (68,962 bytes) in one session. A separate readback verified the
 new book and confirmed that the previous AZW3 and JPEG hashes were
-unchanged. On-device display of both covers still needs visual confirmation.
+unchanged. The owner confirmed that the new cover appeared after the
+first disconnect, without reconnecting, and the earlier book retained
+its correct cover. The owner also confirmed navigation throughout the
+new book's contents and correct display of images and formatting.
+Reopening AZW3 after an offline restart remains to be tested.
 
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5

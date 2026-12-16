@@ -113,7 +113,7 @@ confirm the intended reading benefit.
 
 - [x] Verify AZW3 import, author, contents links, images and typography on the Paperwhite.
 - [x] Confirm library cover display on the Paperwhite after a separate JPEG upload.
-- [ ] Automate thumbnail transfer with distinct, stable identifiers and
+- [x] Automate thumbnail transfer with distinct, stable identifiers and
   check that two different AZW3 books retain their own covers.
 - [ ] Verify AZW3 reopening after an offline restart.
 
