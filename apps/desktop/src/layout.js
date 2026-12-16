@@ -42,14 +42,18 @@
   }
   // Preview and release use exactly the same word boundaries. While dragging,
   // return only the selected line boxes; the page itself does not change.
-  if(q.op==='preview'){
+  function lineBoxes(selected){
     const boxes=[];
-    const selected=selection && span(selection[0],selection[1]);
+
     if(selected)for(const rect of selected.getClientRects()){
       const x=Math.max(0,rect.left),y=Math.max(0,rect.top);
       const width=Math.min(w,rect.right)-x,height=Math.min(h,rect.bottom)-y;
       if(width>0 && height>0)boxes.push([x,y,width,height]);
     }
+    return boxes;
+  }
+  const boxes=lineBoxes(selection && span(selection[0],selection[1]));
+  if(q.op==='preview'){
     return {boxes,selection};
   }
   const [original, pages, size, sans, margin, theme, leading, spacing] = q.style;
@@ -166,15 +170,20 @@
     }
   }
   // CSS Highlights leave the publisher DOM, pagination and offsets intact.
+  const ranges=[];
   const marked=[[],[],[],[],[],[]];
   for(const [start,end,color] of q.marks||[]){
     const r=span(start,end);
-    if(r && marked[color])marked[color].push(r);
+    if(r && marked[color]){
+      marked[color].push(r);
+      const lines=color===5?[]:lineBoxes(r);
+      if(lines.length)ranges.push([start,end,lines]);
+    }
   }
   CSS.highlights.clear();
   for(let i=1;i<marked.length;i++)if(marked[i].length)
     CSS.highlights.set('hanni'+i,new Highlight(...marked[i]));
   const remaining=body.textContent.slice(Math.max(0,anchor)).trim().split(/\s+/u).filter(Boolean).length;
-  return {selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
+  return {visible:ranges,boxes,selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
           page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
 })

@@ -6,6 +6,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.6] - 2026-12-15
+
+### Added
+
+- A floating toolbar for selections and saved highlights. Click a color to
+  save, or open notes and definitions. Use Shift+F10 to cycle through
+  visible highlights, Delete to remove and Ctrl+Z to restore.
+
 ## [0.8.0-alpha.5] - 2026-12-15
 
 ### Fixed

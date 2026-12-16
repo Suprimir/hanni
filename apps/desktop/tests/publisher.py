@@ -94,6 +94,7 @@ def check_layout(binary):
         assert len(multiline["boxes"]) > 1
         selected, _ = viewport(proc, "select", pick=points)
         assert preview["selection"] == selected["selection"]
+        assert preview["boxes"] == selected["boxes"]
         print("Drag preview: expanding, reverse, multiline and release ranges passed")
         a, b, quote = selected["selection"]
         assert quote == "Go to second half", selected
@@ -102,6 +103,13 @@ def check_layout(binary):
                                      marks=[[a, b, color]])
             assert bytes.fromhex(rgb + "ff") in image, color
             assert quote in marked["text"]
+            left, top, right, bottom = marked["links"][0][:4]
+            box = [left, top, right-left, bottom-top]
+            assert marked["visible"] == [[a, b, [box]]]
+        transient, _ = viewport(proc, marks=[[a, b, 5]])
+        assert not transient["visible"]
+        away, _ = viewport(proc, "turn", delta=1, marks=[[a, b, 1]])
+        assert not away["visible"]
         _, clear = viewport(proc)
         assert bytes.fromhex("ffb7ceff") not in clear
         print("Selection, four persistent highlight colors and removal passed")

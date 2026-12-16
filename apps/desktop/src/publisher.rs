@@ -30,7 +30,7 @@ pub struct Layout {
     pub top: bool,
     pub bottom: bool,
     pub history: Vec<(i32, i32)>,
-    size: [u32; 2],
+    pub size: [u32; 2],
     busy: bool,
     pub(crate) pending: Option<(&'static str, i32)>,
     legacy: i32,
@@ -99,6 +99,7 @@ impl Layout {
             return;
         }
         if !matches!(op, "preview" | "select") {
+            self.dismiss();
             self.clear_selection();
         }
         if self.busy {
@@ -309,9 +310,12 @@ fn render(
                         l.count = info["count"].as_u64().unwrap_or(1) as usize;
                         l.links = info["links"].as_array().cloned().unwrap_or_default();
                         l.pixels = Some(pixels);
+                        l.tools.visible =
+                            serde_json::from_value(info["visible"].clone()).unwrap_or_default();
+                        l.tools.hover = None;
                         l.tools.minutes =
                             (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
-                        if msg["op"] == "select" && r.panel == Panel::Text {
+                        if msg["op"] == "select" && l.pending.is_none() && r.panel == Panel::Text {
                             if let Some(sel) = info["selection"].as_array() {
                                 let mark = hanni_desktop::catalog::notebook::Mark {
                                     section: l.section(),
@@ -321,11 +325,24 @@ fn render(
                                     color: 1,
                                     note: String::new(),
                                 };
-                                l.tools.edit(mark, None);
-                                l.tools.record();
-                                r.panel = Panel::Note;
-                                tx.focus("mark-note", true);
-                                tx.announce("Selection ready", LiveRegion::Polite);
+                                l.tools.preview = serde_json::from_value(info["boxes"].clone())
+                                    .unwrap_or_default();
+                                if let Some(i) = l
+                                    .tools
+                                    .visible
+                                    .iter()
+                                    .position(|(a, b, _)| (*a, *b) == (mark.start, mark.end))
+                                {
+                                    l.open_visible(i, tx);
+                                } else {
+                                    tx.announce(
+                                        format!("Selection: {}", mark.quote),
+                                        LiveRegion::Polite,
+                                    );
+                                    l.tools.edit(mark, None);
+                                    l.tools.popup = true;
+                                    tx.focus("Amber", true);
+                                }
                             } else {
                                 tx.announce("Select up to 4096 characters", LiveRegion::Polite);
                             }
@@ -354,7 +371,7 @@ fn render(
                                 let _ =
                                     jobs.send(Job::Read(Request::SaveLayout(l.key.clone(), l.pos)));
                             }
-                            if r.panel == Panel::Text && msg["op"] != "scroll" {
+                            if r.panel == Panel::Text && !l.tools.popup && msg["op"] != "scroll" {
                                 tx.focus("book-page", true);
                                 tx.announce(
                                     format!(

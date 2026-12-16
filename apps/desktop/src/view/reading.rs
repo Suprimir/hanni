@@ -588,9 +588,30 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             }
             true
         })
+        .on_pointer_move_local(|s: &mut State, e, tx| {
+            if let Some(l) = s.layout_mut()
+                && !l.tools.dragging
+                && !l.tools.popup
+            {
+                let hover = l.hit(e.x, e.y);
+                if hover != l.tools.hover {
+                    l.tools.hover = hover;
+                    tx.instant();
+                }
+            }
+        })
+        .on_hover_change(|s: &mut State, inside, tx| {
+            if !inside && let Some(l) = s.layout_mut() {
+                l.tools.hover = None;
+                tx.instant()
+            }
+        })
         .on_drag(|s: &mut State, d, tx| {
             let Some(l) = s.layout_mut() else { return };
             let points = [d.start_x, d.start_y, d.x, d.y];
+            if l.tools.popup && d.dx.hypot(d.dy) <= 5. {
+                return;
+            }
             if d.cancelled() || d.dx.hypot(d.dy) <= 5. {
                 l.clear_selection();
             } else if matches!(d.phase, rune::Phase::Move) {
@@ -609,7 +630,13 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             if let Some(at) = tx.press_point()
                 && let Some(l) = s.layout_mut()
             {
-                if l.full && (at.x - at.w / 2.).abs() < at.w * 0.10 {
+                if l.tools.popup {
+                    l.dismiss();
+                    tx.focus("book-page", true);
+                    tx.instant();
+                } else if let Some(i) = l.hit(at.x, at.y) {
+                    l.open_visible(i, tx)
+                } else if l.full && (at.x - at.w / 2.).abs() < at.w * 0.10 {
                     s.full_reading(tx)
                 } else {
                     l.click(at.x, at.y)
@@ -634,8 +661,30 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             el().key(format!("selection-{i}"))
                 .absolute(x, y)
                 .size(w, h)
-                .fill(Color::srgb(0x3789ef).alpha(0.40)),
+                .fill(if l.tools.popup && l.tools.editing.is_some() {
+                    p.accent.alpha(0.10)
+                } else {
+                    Color::srgb(0x3789ef).alpha(0.40)
+                }),
         );
+    }
+    if let Some(i) = l.tools.hover
+        && !l.tools.dragging
+        && let Some((_, _, boxes)) = l.tools.visible.get(i)
+    {
+        surface = surface.cursor(rune::Cursor::Pointer);
+        for &[x, y, w, h] in boxes {
+            surface = surface
+                .child(
+                    el().absolute(x, y)
+                        .size(w, h)
+                        .fill(Color::srgb(0x123d41).alpha(0.12)),
+                )
+                .child(el().absolute(x, y + h - 2.).size(w, 2.).fill(p.accent));
+        }
+    }
+    if l.tools.popup {
+        surface = surface.child(super::tools::popup(l, p));
     }
     if l.full {
         return surface;

@@ -198,6 +198,12 @@ fn dictionary(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
         .child(primary("lookup", "Look up", p, State::define))
         .child(prose(&l.tools.definition, p))
 }
+const COLORS: [(&str, u32); 4] = [
+    ("Amber", 0xffe184),
+    ("Green", 0x9fe1b6),
+    ("Blue", 0xa5d5ff),
+    ("Rose", 0xffb7ce),
+];
 fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
     let Some(mark) = &l.tools.draft else {
         return col();
@@ -218,15 +224,7 @@ fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
         .child(prose(&mark.quote, p));
     if mark.color != 0 {
         let mut colors = row().gap(4.);
-        for (i, (name, color)) in [
-            ("Amber", 0xffe184),
-            ("Green", 0x9fe1b6),
-            ("Blue", 0xa5d5ff),
-            ("Rose", 0xffb7ce),
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, (name, color)) in COLORS.into_iter().enumerate() {
             let selected = mark.color as usize == i + 1;
             colors = colors.child(
                 button(name, name, p, move |s, tx| {
@@ -302,4 +300,86 @@ pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
             stick_bottom: false,
         })
         .child(row().w_full().justify_center().child(body))
+}
+
+pub(super) fn popup(l: &Layout, p: Theme) -> El {
+    let t = &l.tools;
+    let saved = t.editing.is_some();
+    let [vw, vh] = l.size.map(|v| v as f32);
+    let [x, y, w, _] = t
+        .preview
+        .first()
+        .copied()
+        .unwrap_or([vw / 2., vh / 2., 0., 0.]);
+    let bottom = t.preview.last().map_or(y, |r| r[1] + r[3]);
+    let lookup = (!saved || vw >= 340.) && t.draft.as_ref().is_some_and(|m| m.quote.len() <= 128);
+    let width = 205. + if saved { 58. } else { 0. } + if lookup { 66. } else { 0. };
+    let left = (x + w / 2. - width / 2.).clamp(4., (vw - width - 4.).max(4.));
+    let top = if y >= 60. {
+        y - 58.
+    } else {
+        (bottom + 8.).min(vh - 54.).max(0.)
+    };
+    let mut bar = row()
+        .key("selection-menu")
+        .absolute(left, top)
+        .h(50.)
+        .center_y()
+        .px(6.)
+        .gap(2.)
+        .radius(10.)
+        .fill(p.pane)
+        .border(1., p.soft);
+    for (i, (name, color)) in COLORS.into_iter().enumerate() {
+        let selected = saved && t.draft.as_ref().is_some_and(|m| m.color == i as u8 + 1);
+        bar = bar.child(
+            button(name, name, p, move |s, tx| {
+                if let Some(m) = s.layout_mut().and_then(|l| l.tools.draft.as_mut()) {
+                    m.color = i as u8 + 1;
+                    s.save_mark(tx);
+                }
+            })
+            .w(34.)
+            .px(0.)
+            .child(
+                el().size(23., 23.)
+                    .radius(12.)
+                    .fill(Color::srgb(color))
+                    .border(
+                        if selected { 3. } else { 1. },
+                        if selected { p.accent } else { p.line },
+                    ),
+            )
+            .description(if selected {
+                "Current color"
+            } else {
+                "Save highlight"
+            }),
+        );
+    }
+    bar = bar.child(el().size(1., 22.).fill(p.line)).child(
+        action("quick-note", "Note", p, |s, tx| {
+            if let Some(l) = s.layout_mut() {
+                l.tools.popup = false;
+            }
+            s.reading_panel(Panel::Note, tx);
+        })
+        .px(6.),
+    );
+    if lookup {
+        bar = bar.child(
+            action("quick-define", "Look up", p, |s, tx| {
+                let Some(l) = s.layout_mut() else { return };
+                let Some(mark) = &l.tools.draft else { return };
+                l.tools.term = TextEdit::new(mark.quote.clone());
+                s.reading_panel(Panel::Dictionary, tx);
+                s.define(tx);
+            })
+            .px(6.),
+        );
+    }
+    if saved {
+        bar = bar.child(action("quick-delete", "Delete", p, State::delete_active).px(6.));
+    }
+    bar
 }

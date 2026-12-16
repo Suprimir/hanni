@@ -280,6 +280,7 @@ impl State {
     pub fn reading_panel(&mut self, panel: Panel, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
         if let Some(l) = &mut r.layout {
+            l.dismiss();
             l.clear_selection();
             if r.panel == Panel::Text {
                 l.tools.record()
@@ -377,6 +378,19 @@ impl State {
         let panel = r.panel;
         if let Some(l) = self.layout_mut() {
             match key {
+                Key::Escape if l.tools.popup => {
+                    l.dismiss();
+                    tx.focus("book-page", true);
+                    tx.instant();
+                }
+                Key::Delete if l.tools.popup => self.delete_active(tx),
+                Key::Function(10) if panel == Panel::Text && tx.mods().shift => l.cycle_visible(tx),
+                Key::ContextMenu if panel == Panel::Text => l.cycle_visible(tx),
+                Key::Command('z')
+                    if matches!(panel, Panel::Text | Panel::Notebook) && l.tools.undo.is_some() =>
+                {
+                    self.remove_mark(None, tx)
+                }
                 Key::Escape if l.tools.dragging => {
                     l.clear_selection();
                     tx.cancel_pointer();

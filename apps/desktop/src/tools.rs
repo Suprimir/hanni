@@ -8,7 +8,11 @@ use hanni_desktop::catalog::notebook::{Mark, Matches, Notebook};
 use rune::{LiveRegion, TextEdit, Tx};
 use std::time::Instant;
 
+type VisibleRange = (i32, i32, Vec<[f32; 4]>);
 pub struct Tools {
+    pub visible: Vec<VisibleRange>,
+    pub hover: Option<usize>,
+    pub popup: bool,
     pub book: Notebook,
     pub query: TextEdit,
     pub term: TextEdit,
@@ -29,6 +33,9 @@ pub struct Tools {
 impl Tools {
     pub fn new(book: Notebook) -> Self {
         Self {
+            visible: vec![],
+            hover: None,
+            popup: false,
             book,
             query: TextEdit::default(),
             term: TextEdit::default(),
@@ -59,6 +66,69 @@ impl Tools {
     }
 }
 impl Layout {
+    pub fn dismiss(&mut self) {
+        self.tools.hover = None;
+        if self.tools.popup {
+            self.tools.popup = false;
+            self.tools.draft = None;
+            self.tools.editing = None;
+            self.clear_selection();
+        }
+    }
+    pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
+        self.tools.visible.iter().rposition(|(_, _, boxes)| {
+            boxes
+                .iter()
+                .any(|&[a, b, w, h]| x >= a && y >= b && x < a + w && y < b + h)
+        })
+    }
+    pub fn open_visible(&mut self, index: usize, tx: &mut Tx) {
+        let Some((start, end, boxes)) = self.tools.visible.get(index) else {
+            return;
+        };
+        let Some(i) = self.tools.book.marks.iter().position(|m| {
+            m.start == *start
+                && m.end == *end
+                && self
+                    .sections
+                    .get(m.section)
+                    .is_some_and(|s| s.0 == self.sections[self.section()].0)
+        }) else {
+            return;
+        };
+        self.tools.preview = boxes.clone();
+        self.tools.edit(self.tools.book.marks[i].clone(), Some(i));
+        self.tools.popup = true;
+        self.tools.hover = None;
+        tx.announce(
+            format!("Highlight: {}", self.tools.book.marks[i].quote),
+            LiveRegion::Polite,
+        );
+        tx.focus("Amber", true);
+        tx.instant();
+    }
+    pub fn cycle_visible(&mut self, tx: &mut Tx) {
+        let n = self.tools.visible.len();
+        if n == 0 {
+            tx.announce("No highlights on this page", LiveRegion::Polite);
+            return;
+        }
+        let next = self
+            .tools
+            .draft
+            .as_ref()
+            .filter(|_| self.tools.popup)
+            .and_then(|m| {
+                self.tools
+                    .visible
+                    .iter()
+                    .position(|(a, b, _)| (*a, *b) == (m.start, m.end))
+            })
+            .map(|i| (i + 1) % n)
+            .or(self.tools.hover)
+            .unwrap_or(0);
+        self.open_visible(next, tx);
+    }
     pub fn bookmark(&self) -> Option<usize> {
         self.tools
             .book
@@ -77,6 +147,7 @@ impl Layout {
         }
     }
     pub fn preview_selection(&mut self, points: [f32; 4]) {
+        self.dismiss();
         self.tools.dragging = true;
         self.tools.pick = Some(points);
         self.request("preview", 0);
@@ -90,6 +161,7 @@ impl Layout {
         }
     }
     pub fn select(&mut self, points: [f32; 4]) {
+        self.dismiss();
         self.clear_selection();
         self.tools.pick = Some(points);
         self.request("select", 0);
@@ -109,6 +181,7 @@ impl State {
     }
     pub fn bookmark(&mut self, tx: &mut Tx) {
         let Some(l) = self.layout_mut() else { return };
+        l.dismiss();
         if l.pixels.is_none() || l.pos[1] < 0 {
             return;
         }
@@ -125,6 +198,7 @@ impl State {
     }
     pub fn edit_mark(&mut self, index: Option<usize>, tx: &mut Tx) {
         let Some(l) = self.layout_mut() else { return };
+        l.dismiss();
         let mark = if let Some(i) = index {
             l.tools.book.marks[i].clone()
         } else if let Some(i) = l.bookmark() {
@@ -165,16 +239,42 @@ impl State {
         self.reading_panel(Panel::Text, tx);
         tx.announce("Saved to notebook", LiveRegion::Polite);
     }
+    pub fn delete_active(&mut self, tx: &mut Tx) {
+        if let Some(l) = self.layout_mut()
+            && l.tools.popup
+            && let Some(i) = l.tools.editing
+        {
+            self.remove_mark(Some(i), tx);
+        }
+    }
     pub fn remove_mark(&mut self, index: Option<usize>, tx: &mut Tx) {
         let Some(l) = self.layout_mut() else { return };
+        l.dismiss();
         if let Some(i) = index {
             l.tools.undo = Some(l.tools.book.marks.remove(i));
         } else if let Some(mark) = l.tools.undo.take() {
-            l.tools.book.marks.push(mark)
+            if let Some(old) =
+                l.tools.book.marks.iter_mut().find(|m| {
+                    m.section == mark.section && m.start == mark.start && m.end == mark.end
+                })
+            {
+                *old = mark;
+            } else {
+                l.tools.book.marks.push(mark)
+            }
         }
         l.request("refresh", 0);
         self.sync_notes();
-        tx.focus("tools-find", true);
+        let reading = self.reader.as_ref().is_some_and(|r| r.panel == Panel::Text);
+        tx.focus(if reading { "book-page" } else { "tools-find" }, true);
+        tx.announce(
+            if index.is_some() {
+                "Removed. Ctrl Z to undo."
+            } else {
+                "Restored"
+            },
+            LiveRegion::Polite,
+        );
         tx.instant();
     }
     pub fn go_mark(&mut self, index: usize, hit: bool, tx: &mut Tx) {
