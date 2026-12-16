@@ -210,3 +210,26 @@ helper uploaded the 874,065-byte TXT and verified every byte. A second
 session returned SAME without re-uploading. Both reported zero USB
 resets and retained the same address. This tests MTP transfer size, not
 native EPUB support, formatting fidelity or on-device rendering.
+
+### Repeated interruption tests — simulated MTP
+
+Run `python3 apps/desktop/tests/kindle.py` on Linux with a C compiler,
+pkg-config and the libmtp and GLib development files. The 18 baseline
+cases and 15 persistent scenarios passed. The production helper is linked
+to a fake transport whose temporary files survive helper restarts. An
+openat/ioctl trace of the suite showed no USB device opens or USB ioctls.
+
+The 4,000,000-byte synthetic payload tests transport, not book rendering.
+For both MTP errors and SIGKILL of the transfer helper, the fake reader
+retained the exact prefix at 10%, 25%, 50%, 75% and 99%. Mid-write
+ENOSPC at 50% also retained a prefix. No interrupted operation emitted
+a verified receipt. After an address change, stale reviews failed. A
+fresh review blocked reusing the partial file's name. A new name allowed
+a full SHA-256-verified copy, but **the incomplete file remained**.
+Unrelated content was preserved. This is not automatic recovery.
+
+Low capacity before upload and early EOF from the caller left no object.
+Lost acknowledgement after writing all bytes and a readback interruption
+both allowed a fresh session to verify the complete object without a
+second upload. These cases do not establish how a physical reader handles
+interruption or simulate termination of the entire desktop.

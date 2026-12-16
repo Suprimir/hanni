@@ -1,8 +1,11 @@
 // Test transport for the real helper. No USB enumeration or hardware access.
+#include <errno.h>
 #include <libmtp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static LIBMTP_devicestorage_t storage = {
@@ -13,6 +16,85 @@ static size_t size;
 static const char *filename;
 static int scenario(const char *s) { return getenv("SCENARIO") && !strcmp(getenv("SCENARIO"), s); }
 
+// In persistent tests the process runs inside a disposable fake reader.
+// Object IDs are session-local. Only the two test names may be created.
+static const char *objects[] = {"Test.azw3", "Retry.azw3", "Other.azw3"};
+#define OBJECTS (sizeof objects / sizeof objects[0])
+
+static LIBMTP_file_t *documents(void) {
+    LIBMTP_file_t *head = NULL;
+    for (size_t i = 0; i < OBJECTS; i++) {
+        struct stat st;
+        if (stat(objects[i], &st) < 0) {
+            if (errno != ENOENT)
+                abort();
+            continue;
+        }
+        LIBMTP_file_t *f = LIBMTP_new_file_t();
+        f->filename = strdup(objects[i]);
+        f->item_id = 100 + i;
+        f->filesize = st.st_size;
+        f->filetype = LIBMTP_FILETYPE_UNKNOWN;
+        f->next = head;
+        head = f;
+    }
+    return head;
+}
+
+static int upload(int fd, LIBMTP_file_t *f) {
+    size_t i = 0;
+    while (i < OBJECTS && strcmp(objects[i], f->filename))
+        i++;
+    if (i >= 2 || f->parent_id != 10 || f->storage_id != 3)
+        abort();
+    FILE *out = fopen(objects[i], "wbx");
+    if (!out)
+        abort(); // An attempted overwrite is a test failure.
+    f->item_id = 100 + i;
+    int percent = getenv("CUT") ? atoi(getenv("CUT")) : 100;
+    if (percent < 1 || percent > 100)
+        abort();
+    size_t left = f->filesize * percent / 100;
+    while (left) {
+        unsigned char chunk[16384];
+        ssize_t n = read(fd, chunk, left < sizeof chunk ? left : sizeof chunk);
+        if (n <= 0 || fwrite(chunk, 1, n, out) != (size_t)n)
+            abort();
+        left -= n;
+    }
+    if (fflush(out) || fsync(fileno(out)))
+        abort();
+    if (scenario("kill"))
+        raise(SIGKILL);
+    if (fclose(out))
+        abort();
+    if (scenario("space")) {
+        errno = ENOSPC;
+        return -1;
+    }
+    return scenario("disconnect") ? -1 : 0;
+}
+
+static int download(uint32_t id, MTPDataPutFunc put, void *ctx) {
+    if (id < 100 || id >= 100 + OBJECTS)
+        abort();
+    FILE *in = fopen(objects[id - 100], "rb");
+    if (!in)
+        abort();
+    unsigned char chunk[16384];
+    size_t len;
+    while ((len = fread(chunk, 1, sizeof chunk, in))) {
+        uint32_t used = 0;
+        if (put(NULL, ctx, len, chunk, &used) || used != len || scenario("read-loss")) {
+            fclose(in);
+            return -1;
+        }
+    }
+    int error = ferror(in);
+    fclose(in);
+    return error ? -1 : 0;
+}
+
 LIBMTP_error_number_t LIBMTP_Detect_Raw_Devices(LIBMTP_raw_device_t **raw, int *count) {
     *count = scenario("multiple") ? 2 : 1;
     *raw = calloc(*count, sizeof **raw);
@@ -21,7 +103,7 @@ LIBMTP_error_number_t LIBMTP_Detect_Raw_Devices(LIBMTP_raw_device_t **raw, int *
         (*raw)[i].device_entry.product_id = 0x9981;
         (*raw)[i].device_entry.device_flags = scenario("fixed") ? 0x08008106 : 0x18008106;
         (*raw)[i].bus_location = 1;
-        (*raw)[i].devnum = 2;
+        (*raw)[i].devnum = getenv("RECONNECTED") ? 3 : 2;
     }
     return LIBMTP_ERROR_NONE;
 }
@@ -46,6 +128,8 @@ int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *dev, int sort) {
 LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *dev, uint32_t store,
                                             uint32_t parent) {
     int root = parent == LIBMTP_FILES_AND_FOLDERS_ROOT;
+    if (parent == 10 && getenv("FAKE_READER"))
+        return documents();
     if (!root && !filename)
         return NULL;
     LIBMTP_file_t *f = LIBMTP_new_file_t();
@@ -73,6 +157,8 @@ LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *dev, uint32_t st
 }
 int LIBMTP_Send_File_From_File_Descriptor(LIBMTP_mtpdevice_t *dev, int fd, LIBMTP_file_t *f,
                                           LIBMTP_progressfunc_t cb, const void *arg) {
+    if (getenv("FAKE_READER"))
+        return upload(fd, f);
     if (f->parent_id == 31) {
         if (!scenario("cover") || f->filetype != LIBMTP_FILETYPE_JPEG ||
             strcmp(f->filename, "thumbnail_123456ABCD_EBOK_portrait.jpg"))
@@ -88,6 +174,8 @@ int LIBMTP_Send_File_From_File_Descriptor(LIBMTP_mtpdevice_t *dev, int fd, LIBMT
 }
 int LIBMTP_Get_File_To_Handler(LIBMTP_mtpdevice_t *dev, uint32_t id, MTPDataPutFunc put, void *ctx,
                                LIBMTP_progressfunc_t cb, const void *arg) {
+    if (getenv("FAKE_READER"))
+        return download(id, put, ctx);
     if (id != 20 || !size)
         abort();
     uint32_t used;

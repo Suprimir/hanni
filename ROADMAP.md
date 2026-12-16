@@ -130,7 +130,9 @@ confirm the intended reading benefit.
 - [x] Integrate Linux Kindle TXT transfer with byte verification and
   conflict-aware retries. Direct MTP writes are not atomic.
 - [x] Verify desktop TXT upload and readback on the physical Paperwhite.
-- [ ] Investigate recovery of incomplete MTP objects without deleting unrelated files.
+- [x] Simulate interrupted MTP writes and retries with persistent storage
+  at 10%, 25%, 50%, 75% and 99%. See [results](reports/export-validation.md#repeated-interruption-tests--simulated-mtp).
+- [ ] Recover incomplete MTP objects without deleting unrelated files.
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require
