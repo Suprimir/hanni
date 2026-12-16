@@ -1,5 +1,7 @@
 #[cfg(target_os = "linux")]
 mod kindle;
+#[cfg(target_os = "linux")]
+mod publisher;
 mod reader;
 mod thumbnail;
 mod view;
@@ -259,6 +261,8 @@ struct State {
     root: PathBuf,
     startup_error: bool,
     checking: bool,
+    #[cfg(target_os = "linux")]
+    publisher_open: bool,
     reading_busy: bool,
     reader: Option<reader::Reader>,
     show_check: bool,
@@ -525,6 +529,11 @@ fn main() {
             #[cfg(target_os = "linux")]
             if e.is_command('k') {
                 s.open_batch(tx);
+                return true;
+            }
+            #[cfg(target_os = "linux")]
+            if e.is_command('j') {
+                s.start_publisher(tx);
                 return true;
             }
             if e.is_command('r') {

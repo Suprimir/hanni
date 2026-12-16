@@ -6,6 +6,13 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.2] - 2026-12-15
+
+### Added
+
+- Optional Linux publisher layout with original EPUB styles, embedded
+  resources, internal links, zoom and independent progress in Qt WebEngine.
+
 ## [0.8.0-alpha.1] - 2026-12-15
 
 ### Added

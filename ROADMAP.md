@@ -171,6 +171,7 @@ with a disposable copy and verify the original and other books remain intact.
 
 - [x] Read reflowable EPUB editions and generated copies. Support chapter
   navigation, text resizing, and local reading progress.
+- [x] Render publisher XHTML and CSS offline in an optional Linux window.
 - [x] Keep external readers available and store reading state separately
   from book files.
 

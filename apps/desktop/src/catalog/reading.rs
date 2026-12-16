@@ -79,7 +79,7 @@ impl Position {
 }
 
 impl Catalog {
-    pub fn open_reader(&self, id: &str, asset: Option<&str>) -> Result<Publication> {
+    pub(super) fn reader_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
         if self
             .file_for(id, asset)?
             .extension()
@@ -87,10 +87,13 @@ impl Catalog {
         {
             return Err(Error::Reader);
         }
-        let (book, hash) = self.epub_source(id, asset).map_err(|e| match e {
+        self.epub_source(id, asset).map_err(|e| match e {
             Error::KindleFormat | Error::KindleLimit | Error::Zip(_) => Error::Reader,
             other => other,
-        })?;
+        })
+    }
+    pub fn open_reader(&self, id: &str, asset: Option<&str>) -> Result<Publication> {
+        let (book, hash) = self.reader_source(id, asset)?;
         let key = format!("reader:v1:{id}:{hash}");
         let raw: Option<String> = self
             .db

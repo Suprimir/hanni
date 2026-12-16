@@ -11,12 +11,33 @@ use std::sync::{
 };
 
 pub enum Request {
+    #[cfg(target_os = "linux")]
+    Publisher(String, Option<String>, String, std::sync::mpsc::Sender<Job>),
+    #[cfg(target_os = "linux")]
+    SavePublisher(String, [i32; 4]),
     Open(String, Option<String>, String),
     Save(String, Position),
     Image(Images, String, String, usize),
 }
 pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
     match request {
+        #[cfg(target_os = "linux")]
+        Request::Publisher(id, asset, title, jobs) => crate::publisher::launch(
+            db.publisher(&id, asset.as_deref())
+                .map_err(|e| e.to_string()),
+            title,
+            jobs,
+            ui.clone(),
+        ),
+        #[cfg(target_os = "linux")]
+        Request::SavePublisher(key, pos) => {
+            if db.save_publisher(&key, pos).is_err() {
+                ui.update(|s, tx| {
+                    s.status = "Unable to save publisher position.".into();
+                    tx.announce(s.status.clone(), LiveRegion::Assertive);
+                });
+            }
+        }
         Request::Open(id, asset, title) => {
             let result = db.open_reader(&id, asset.as_deref());
             ui.update(move |s, tx| {
@@ -115,6 +136,27 @@ impl Reader {
     }
 }
 impl State {
+    #[cfg(target_os = "linux")]
+    pub fn start_publisher(&mut self, tx: &mut Tx) {
+        if self.publisher_open {
+            return;
+        }
+        let (Some(b), Some(jobs)) = (self.current(), self.jobs.clone()) else {
+            return;
+        };
+        let asset = match b.format.as_str() {
+            "epub" => None,
+            "txt" if b.generated.is_some() => b.generated.clone(),
+            _ => return,
+        };
+        let req = Request::Publisher(b.id.clone(), asset, b.title.clone(), jobs.clone());
+        if jobs.send(Job::Read(req)).is_ok() {
+            self.publisher_open = true;
+            self.status = "Publisher layout open".into();
+            tx.announce(self.status.clone(), LiveRegion::Polite);
+            tx.instant();
+        }
+    }
     pub fn start_reading(&mut self, tx: &mut Tx) {
         if self.reading_busy {
             return;

@@ -369,6 +369,22 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 primary("read", "Read in Hanni", p, State::start_reading)
                     .description("Open EPUB in Hanni · Ctrl R"),
             );
+            #[cfg(target_os = "linux")]
+            {
+                body = body.child(
+                    action(
+                        "publisher",
+                        if s.publisher_open {
+                            "Publisher layout open"
+                        } else {
+                            "Publisher layout"
+                        },
+                        p,
+                        State::start_publisher,
+                    )
+                    .description("Read using the book’s original CSS · Ctrl J"),
+                );
+            }
         }
         body = body.child(action(
             "open",

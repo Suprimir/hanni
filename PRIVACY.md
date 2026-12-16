@@ -71,3 +71,8 @@ public issue, so check your text and screenshots before posting.
 
 If a bug could expose data or compromise your device, use the
 [private security channel](SECURITY.md).
+
+The optional Linux publisher window receives verified book entries over
+a private pipe. It serves them from memory with an off-the-record Qt
+WebEngine profile. The local catalog stores the section, scroll coordinates
+and zoom separately for each edition and file hash.

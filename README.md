@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.8.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.8.0-alpha.2** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
@@ -109,11 +109,34 @@ for the original EPUB or **Open EPUB** for an external view of a converted TXT.
 - Hanni saves the passage, scroll offset and appearance in the local catalog
   for this edition and file hash. Passage numbers follow content boundaries,
   not printed pages. Resizing can change line breaks.
-- This alpha renders reflowable prose, headings and embedded JPEG, PNG and
+- The adjustable reader renders reflowable prose, headings and embedded JPEG, PNG and
   WebP illustrations. It uses the EPUB reading order and available navigation
   labels. It does not reproduce publisher CSS, fixed layouts, inline links,
-  scripts or interactive media. Use an external reader for those features.
+  scripts or interactive media. For original styles see Publisher layout below.
   The input limit is 64 MiB, 256 MiB unpacked and 10,000 ZIP entries.
+
+### Publisher layout (Linux)
+
+Select **Publisher layout** in book details or press **Ctrl+J** in the
+library. The separate Hanni window loads the original XHTML, linked and
+inline CSS, embedded fonts and images in Qt WebEngine. It also works on
+the EPUB generated from TXT. Use **Ctrl+T** for contents, **Ctrl+[ / ]**
+for sections, **Ctrl++ / -** to zoom, **Ctrl+0** to reset, **Back** for
+internal links and **Escape** to close. Section, scroll position and zoom
+are saved separately from the adjustable reader. A different window size
+can change the visible lines.
+
+Cargo builds the optional helper on native Linux with a C++20 compiler,
+pkg-config and Qt 6 WebEngine Widgets development files (tested with Qt
+6.12). For distribution keep `hanni-publisher` beside `hanni-desktop` and
+install the matching Qt WebEngine runtime, including QtWebEngineProcess.
+Without it **Read in Hanni** still works. To check computed styles, run
+`python3 apps/desktop/tests/publisher.py` with fontconfig and DejaVu Serif.
+
+This is a scrolling screen viewport. Print pagination, fixed-page spreads,
+proprietary EPUB extensions and unsupported font formats can differ from
+a publisher's reference device. Book scripts, frames, downloads, remote
+resources and external navigation are disabled.
 
 ### Convert a text book to EPUB 3
 
