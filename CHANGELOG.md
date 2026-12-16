@@ -6,6 +6,18 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.10.0-alpha.1] - 2026-12-16
+
+### Added
+
+- Conversion center (Ctrl+G), named device presets, multiple verified copies,
+  format-specific reading and export, conversion history and removal.
+- Offline text reconstruction, chapter editing, appearance, covers, metadata,
+  image processing, PDF extraction and local OCR, comic volumes and print output.
+- Text and page comparisons, quality warnings, persistent batch jobs,
+  opt-in import rules and the hanni-convert command-line interface.
+- Direct reading of plain text and support for legacy encodings.
+
 ## [0.9.0-alpha.5] - 2026-12-16
 
 ### Added

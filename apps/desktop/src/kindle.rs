@@ -61,6 +61,20 @@ impl State {
             tx.instant()
         }
     }
+    /// Review and send one specific AZW3 of the current book (from the formats page).
+    pub fn send_selected_azw(&mut self, asset: String, size: u64, tx: &mut Tx) {
+        let Some(mut book) = self.current().cloned() else {
+            return;
+        };
+        book.azw3 = Some(asset);
+        book.azw3_size = Some(size);
+        self.kindle = Some(Transfer {
+            name: TextEdit::new(suggested_name(&book.title)),
+            book,
+            phase: Phase::Checking,
+        });
+        self.check_kindle(tx)
+    }
     pub fn check_kindle(&mut self, tx: &mut Tx) {
         if let Some(k) = self.kindle.as_mut() {
             k.phase = Phase::Checking;
@@ -80,8 +94,8 @@ impl State {
             id: k.book.id.clone(),
             token: token.clone(),
             stem: k.name.text.clone(),
-            asset: if k.book.format == "epub" {
-                k.book.generated.clone()
+            asset: if k.book.kindle_format() == Some("azw3") {
+                k.book.azw3.clone()
             } else {
                 None
             },
@@ -202,6 +216,23 @@ pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Resul
     {
         return Err("Enter a short filename without the extension or reserved characters.".into());
     }
+    // Any non-text source uses its AZW3: the original itself, else the newest derivative.
+    let asset = match asset {
+        Some(asset) => Some(asset),
+        None => {
+            let formats = db.formats(&id).map_err(|e| e.to_string())?;
+            if formats.iter().any(|a| a.original && a.format == "txt") {
+                None
+            } else {
+                let found = db.kindle_asset(&id).map_err(|e| e.to_string())?;
+                Some(
+                    found
+                        .ok_or("This book has no Kindle-compatible AZW3. Convert it first.")?
+                        .id,
+                )
+            }
+        }
+    };
     let (data, hash, ext) = if let Some(asset) = &asset {
         let (bytes, hash) = db.verified_azw3(&id, asset).map_err(|e| e.to_string())?;
         (bytes, hash, "azw3")

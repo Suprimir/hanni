@@ -142,7 +142,31 @@ impl Catalog {
                 author: doc.author,
             }
         } else if matches!(format, BookFormat::Txt) {
-            super::conversion::read_text(&mut source)?;
+            match super::conversion::read_text(&mut source) {
+                Ok(_) => {}
+                Err(Error::Text) => {
+                    // Legacy input stays byte-identical. Only the reading copy is decoded.
+                    source.rewind()?;
+                    let mut raw = Vec::new();
+                    (&mut source).take((8 << 20) + 1).read_to_end(&mut raw)?;
+                    if raw.len() < 4 || raw.len() > 8 << 20 {
+                        return Err(Error::Text);
+                    }
+                    let (enc, skip) = encoding_rs::Encoding::for_bom(&raw)
+                        .unwrap_or((encoding_rs::WINDOWS_1252, 0));
+                    let decoded = enc
+                        .decode_without_bom_handling_and_without_replacement(&raw[skip..])
+                        .ok_or(Error::Text)?;
+                    if decoded.trim().is_empty()
+                        || decoded
+                            .chars()
+                            .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
+                    {
+                        return Err(Error::Text);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
             hanni_core::Preview {
                 title: path
                     .file_stem()

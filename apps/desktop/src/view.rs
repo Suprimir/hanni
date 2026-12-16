@@ -1,7 +1,9 @@
 #[cfg(target_os = "linux")]
 mod device;
 mod fixed;
+mod options;
 mod reading;
+mod studio;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
 use rune::{
@@ -252,6 +254,24 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             .child(action("device", "Kindle library", p, State::open_device))
             .child(action("device-batch", "Send books…", p, State::open_batch));
     }
+    body = body
+        .child(el().h(10.))
+        .child(el().h(1.).fill(p.line))
+        .child(label("Conversions", 13., p.soft).pl(10.));
+    if s.current().is_some() {
+        body = body
+            .child(action(
+                "conversions",
+                "Convert books…",
+                p,
+                State::start_studio,
+            ))
+            .child(action("queue", "Queue", p, |s, tx| {
+                s.start_studio(tx);
+                s.studio_page(crate::studio::Page::Queue, tx)
+            }));
+    }
+    body = body.child(action("folder-cbz", "Images to CBZ…", p, studio::folder));
     if !authors.is_empty() {
         body = body
             .child(el().h(12.))
@@ -396,8 +416,8 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 | "htm"
                 | "rtf"
                 | "docx"
-        ) || (b.format == "txt" && b.generated.is_some())
-        {
+                | "txt"
+        ) {
             body = body.child(
                 primary("read", "Read in Hanni", p, State::start_reading)
                     .description("Open book in Hanni · Ctrl R"),
@@ -435,39 +455,17 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 )
                 .description(format!("Available formats: {}", b.formats())),
             );
-        } else if matches!(
-            b.format.as_str(),
-            "txt"
-                | "epub"
-                | "mobi"
-                | "azw3"
-                | "fb2"
-                | "fb2.zip"
-                | "kepub"
-                | "html"
-                | "htm"
-                | "rtf"
-                | "docx"
-        ) {
-            body = body.child(
-                action(
-                    "convert",
-                    if b.format == "epub" {
-                        "Convert to AZW3…"
-                    } else {
-                        "Convert to EPUB…"
-                    },
-                    p,
-                    |s, _| {
-                        if let Some(id) = &s.selected {
-                            s.send(Job::Analyze(id.clone()))
-                        }
-                    },
-                )
-                .description("Create a separate copy and keep the original.")
-                .border(1., p.line),
-            );
         }
+        body = body.child(
+            action(
+                "convert",
+                "Convert & manage formats…",
+                p,
+                State::start_studio,
+            )
+            .description("Choose source, output, profiles and batch conversions · Ctrl G")
+            .border(1., p.line),
+        );
         body = body
             .child(
                 action("edit", "Edit details", p, |s, tx| {
@@ -484,7 +482,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 action("export", "Export to folder…", p, State::start_export).border(1., p.line),
             );
         #[cfg(target_os = "linux")]
-        if matches!(b.format.as_str(), "txt" | "epub") {
+        if matches!(b.format.as_str(), "txt" | "epub") || b.kindle_format().is_some() {
             body = body.child(
                 action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
             );
@@ -712,7 +710,7 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
             .description(msg.to_owned())
     };
     if k.book.kindle_format().is_none() {
-        let msg = "Choose Convert to AZW3 in book details before sending this EPUB to Kindle.";
+        let msg = "This book has no AZW3 copy. Create one in Formats before sending it to Kindle.";
         body = body.child(line(msg.into())).child(back(msg));
     } else {
         let ext = k.book.kindle_format().unwrap();
@@ -738,7 +736,7 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     *free as f64 / 1e9
                 );
                 let reason = if ext == "azw3" {
-                    "AZW3 is the converted Kindle copy. The original EPUB stays in your library."
+                    "AZW3 is the Kindle copy. Your original file stays in your library."
                 } else {
                     "TXT opens directly on Kindle. No conversion or Amazon account is needed for this copy."
                 };
@@ -748,7 +746,7 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     .child(TextInput::new(&k.name).label("Kindle filename without extension").width(Some(w))
                         .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
                         .build(&Kit::neutral(s.dark)).key("kindle-name").description(format!("{info}. {reason}")))
-                    .child(line(format!("{dest}  ·  {} bytes",if ext=="azw3"{k.book.generated_size.unwrap_or_default()}else{k.book.source_size})))
+                    .child(line(format!("{dest}  ·  {} bytes",k.book.kindle_size())))
                     .child(line("Keep USB connected until verification finishes. Retrying replaces a verified partial copy of this book.".into()))
                     .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
                     .child(action("kindle-close","Cancel",p,State::close_kindle));
@@ -912,12 +910,16 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 State::close_export,
             ));
     } else {
-        let ext = if e.use_generated {
+        let ext = if let Some((_, format, _)) = &e.chosen {
+            format.as_str()
+        } else if e.use_generated {
             e.book.output_format()
         } else {
             &e.book.format
         };
-        let reason = if matches!(
+        let reason = if e.chosen.is_some() {
+            "Export the selected converted copy."
+        } else if matches!(
             ext,
             "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub" | "html" | "htm" | "rtf" | "docx"
         ) && !e.use_generated
@@ -942,7 +944,13 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
             .child(line(e.book.title.clone()))
             .child(el().h(1.).fill(p.line))
             .child(line(reason.into()));
-        if e.book.generated.is_some() {
+        if e.chosen.is_some() {
+            body = body.child(label(
+                format!("Selected · {}", ext.to_uppercase()),
+                15.,
+                p.accent,
+            ));
+        } else if e.book.generated.is_some() {
             body = body.child(
                 action(
                     "format",
@@ -1091,7 +1099,8 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                     .key("export-name"),
             );
         if let Some(folder) = &e.folder {
-            let target = folder.path().join(format!("{}.{ext}", e.name.text));
+            let suffix = if ext == "kepub" { "kepub.epub" } else { ext };
+            let target = folder.path().join(format!("{}.{suffix}", e.name.text));
             let dest = target.display().to_string();
             body = body
                 .child(label("Destination", 14., p.soft))
@@ -1099,7 +1108,9 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
             if !e.error.is_empty() {
                 body = body.child(line(e.error.clone()))
             }
-            let size = if e.use_generated {
+            let size = if let Some((_, _, size)) = &e.chosen {
+                *size
+            } else if e.use_generated {
                 e.book.generated_size.unwrap_or(e.book.source_size)
             } else {
                 e.book.source_size
@@ -1561,6 +1572,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     #[cfg(target_os = "linux")]
     if let Some(k) = &s.kindle {
         return kindle(s, k, p, width);
+    }
+    if s.studio.open {
+        return studio::workspace(s, p, width, height);
     }
     if let Some(c) = &s.conversion {
         return conversion(c, p, width);

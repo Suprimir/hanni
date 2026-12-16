@@ -46,7 +46,7 @@ pub fn document(path: &Path) -> bool {
         Some(BookFormat::Html | BookFormat::Htm | BookFormat::Rtf | BookFormat::Docx)
     )
 }
-fn document_epub(data: &[u8], path: &Path, modified: &str) -> Result<Vec<u8>> {
+pub(super) fn document_epub(data: &[u8], path: &Path, modified: &str) -> Result<Vec<u8>> {
     let extension = format(path).ok_or(Error::Document)?.extension();
     let fallback = path.file_stem().unwrap_or_default().to_string_lossy();
     let mut header = serde_json::to_vec(&(fallback, modified)).map_err(|_| Error::Document)?;
@@ -73,7 +73,7 @@ fn bounded(input: impl Read) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn xml(data: Vec<u8>, path: &Path) -> Result<Vec<u8>> {
+pub(super) fn xml(data: Vec<u8>, path: &Path) -> Result<Vec<u8>> {
     if !matches!(format(path), Some(BookFormat::FictionZip)) {
         return Ok(data);
     }
@@ -109,7 +109,7 @@ pub fn cover(path: &Path) -> Result<Vec<u8>> {
 }
 
 impl Catalog {
-    fn modification_time(&self) -> Result<String> {
+    pub(super) fn modification_time(&self) -> Result<String> {
         Ok(self
             .db
             .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%SZ','now')", [], |row| {
@@ -190,7 +190,7 @@ fn clean_spans(html: &str) -> Result<String> {
     Ok(out)
 }
 
-fn kepub(data: &[u8], cancel: &AtomicBool) -> Result<Vec<u8>> {
+pub(super) fn kepub(data: &[u8], cancel: &AtomicBool) -> Result<Vec<u8>> {
     parse_epub(data).map_err(|_| Error::Literature)?;
     let mut archive = ZipArchive::new(Cursor::new(data))?;
     let mut writer = ZipWriter::new(Cursor::new(Vec::new()));

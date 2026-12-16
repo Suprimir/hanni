@@ -249,7 +249,7 @@ impl State {
         let asset = match book.format.as_str() {
             "epub" | "cbz" | "cbr" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
             | "html" | "htm" | "rtf" | "docx" => None,
-            "txt" if book.generated.is_some() => book.generated.clone(),
+            "txt" => book.generated.clone(),
             _ => return,
         };
         let req = Request::Open(book.id.clone(), asset, book.title.clone());

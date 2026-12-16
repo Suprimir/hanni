@@ -291,6 +291,35 @@ int main(int argc, char **argv) {
                   {"author", comic.author},
                   {"rtl", comic.rtl}});
   }
+  if (mode == "raw") {
+    // Stream the decoded-validated pages in reading order for conversion.
+    // GIF is re-encoded as PNG so the converter only handles three codecs.
+    alarm(0);
+    if (!send({{"pages", int(comic.pages.size())},
+               {"title", comic.title},
+               {"author", comic.author},
+               {"rtl", comic.rtl}}))
+      return 3;
+    for (const auto &p : comic.pages) {
+      QByteArray out = p.data, format = p.format;
+      if (format == "gif") {
+        out.clear();
+        QBuffer buffer(&out);
+        buffer.open(QIODevice::WriteOnly);
+        if (!p.decode().save(&buffer, "PNG"))
+          return 3;
+        format = "png";
+      }
+      if (!send({{"name", p.name},
+                 {"format", QString::fromLatin1(format)},
+                 {"w", p.size.width()},
+                 {"h", p.size.height()},
+                 {"len", int(out.size())}}) ||
+          fwrite(out.constData(), out.size(), 1, stdout) != 1 || fflush(stdout))
+        return 3;
+    }
+    return 0;
+  }
   if (mode == "cover" || mode == "thumb") {
     int start = args.value(2).toInt();
     bool cover = mode == "cover";

@@ -216,7 +216,11 @@ impl Catalog {
             Some("mobi") => "mobi",
             Some("fb2") => "fb2",
             Some("zip") if source.to_string_lossy().ends_with(".fb2.zip") => "fb2.zip",
-            Some("kepub") => "kepub.epub",
+            Some("kepub") => {
+                check_epub(&mut input)?;
+                input.rewind()?;
+                "kepub.epub"
+            }
             Some(ext @ ("html" | "htm" | "rtf" | "docx")) => ext,
             _ => return Err(Error::UnsupportedExport),
         };

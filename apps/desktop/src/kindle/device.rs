@@ -140,8 +140,8 @@ fn remove(token: &str, file: &Document) -> Result<(), String> {
     Ok(())
 }
 fn asset(b: &LibraryBook) -> Option<&str> {
-    if b.format == "epub" {
-        b.generated.as_deref()
+    if b.kindle_format() == Some("azw3") {
+        b.azw3.as_deref()
     } else {
         None
     }
@@ -150,15 +150,11 @@ pub fn filename(b: &LibraryBook) -> String {
     format!(
         "{}.{}",
         suggested_name(&b.title),
-        if b.format == "txt" { "txt" } else { "azw3" }
+        b.kindle_format().unwrap_or("azw3")
     )
 }
 pub fn bytes(b: &LibraryBook) -> u64 {
-    if b.format == "txt" {
-        b.source_size
-    } else {
-        b.generated_size.unwrap_or(0)
-    }
+    b.kindle_size()
 }
 
 #[derive(Default, PartialEq, Eq, Clone, Copy)]
@@ -411,7 +407,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 if stopped() {
                     break;
                 }
-                if b.format == "epub" && b.generated.is_none() {
+                if b.format == "epub" && b.kindle_format().is_none() {
                     progress(
                         ui,
                         format!("Converting {} of {} · {}", i + 1, books.len(), b.title),
@@ -561,6 +557,9 @@ mod tests {
             generated: None,
             source_size: 5,
             generated_size: None,
+            azw3: None,
+            azw3_size: None,
+            stored: vec!["txt".into()],
         }
     }
 

@@ -145,7 +145,7 @@ fn exth(data: &[u8], tag: usize) -> Option<std::ops::Range<usize>> {
     None
 }
 
-fn assign_key(file: &mut File, hash: &str) -> Result<()> {
+pub(super) fn assign_key(file: &mut File, hash: &str) -> Result<()> {
     use std::io::{SeekFrom, Write};
     file.rewind()?;
     let mut header = Vec::new();

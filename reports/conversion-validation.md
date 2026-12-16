@@ -1,3 +1,71 @@
+# Advanced conversion — Linux x86_64, 0.10.0-alpha.1
+
+2026-12-16. Tests used disposable libraries, unprotected books and local helpers.
+
+## Reproduction
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --locked --offline --all-targets -- -D warnings
+HANNI_REQUIRE_PRINT=1 cargo test --workspace --locked --offline
+node --check apps/desktop/src/layout.js
+python3 apps/desktop/tests/publisher.py
+python3 apps/desktop/tests/kindle.py
+cargo build --release --locked --offline -p hanni-desktop
+unshare -Urn python3 apps/desktop/tests/routes.py target/release/hanni-convert samples/*
+```
+
+Supply one distinct readable sample per input format in `samples/`, including
+a PDF with a text layer. Python 3.11+ is required for the matrix. For OCR,
+install Tesseract and set `TESSDATA_PREFIX` to a directory with trained data
+when running from source. The Linux package includes the two models below.
+
+## Observations
+
+- 187 Rust tests passed. The integrated tests reopen and export all ten prose
+  outputs, compare bytes, reject stale previews and cross-book assets, retain
+  original metadata by default, and check independent TXT and EPUB positions.
+  A paused job rolled back during publication. Closing and reopening with an
+  interrupted job recovered one copy; a committed job was not replayed.
+- Network namespace without external connectivity: 129 conversions across
+  14 inputs; 143 SHA-256 checks, SQLite integrity and foreign keys passed.
+  Each of EPUB, TXT, DOCX, HTML, HTM, RTF, FB2, FB2.ZIP, KEPUB, AZW3 and
+  MOBI had ten targets, PDF had eleven and CBZ and CBR had four each.
+  Samples included Alice, Diario del faro, Luz de mar and a short letter.
+  The matrix verifies publication and hashes, not visual fidelity.
+- Additional offline run: 29 files verified. Converted a bilingual image-only
+  scan with `spa+eng` and recovered “Una mañana de octubre entramos en la
+  bahía” and “The lighthouse stands beside the quiet sea”. Checked generated
+  PDF text with `pdftotext`, split a CBR into three CBZ volumes and completed
+  two queued jobs after pause and resume.
+- Wayland, keyboard and Orca: imported a 65,163-byte DOCX, opened Ctrl+G,
+  selected Paperwhite, compared rendered pages and saved a 30,153-byte
+  AZW3. Orca announced the profile, preview, save action and completion.
+  The illustration changed to grayscale. Both reports counted 125 words and
+  one image; navigation changed from three entries to one and was flagged.
+  A subsequent queued EPUB conversion completed in the same edition.
+- Qt publisher layout, selection, persistent colors and annotation removal
+  passed. Simulated MTP inventory, interruption, readback, removal and mixed
+  batch checks passed. No physical device or Windows/macOS pass for this build.
+
+## Interpretation and limits
+
+Reports are heuristic. Text excerpts are capped at 64 KiB. PDF structural
+counts can be approximate; RAR contents are decoded by the comic helper,
+not fully audited by the quality scanner. OCR cannot reliably capture text
+inside images on pages with substantial digital text. Raster PDF output
+drops the text layer. The AZW3 comic writer creates full-width illustrations,
+not fixed-layout KF8. Styles and navigation can change across formats.
+A multivolume preview shows the combined pages before archive splitting.
+The tests do not establish fidelity for every book or device.
+
+Offline data: Tesseract `tessdata_fast`, Apache-2.0, SHA-256:
+
+- `eng.traineddata`: `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2`
+- `spa.traineddata`: `6f2e04d02774a18f01bed44b1111f2cd7f3ba7ac9dc4373cd3f898a40ea6b464`
+
+---
+
 # TXT to EPUB 3 — Linux validation, 0.2.0
 
 A plain text reader shows the author's hard line breaks but provides no

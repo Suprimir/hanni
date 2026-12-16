@@ -5,6 +5,9 @@ use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
+    Studio(crate::studio::Work),
+    Formats(String),
+    Images(PathBuf, PathBuf),
     Read(crate::reader::Request),
     #[cfg(target_os = "linux")]
     Kindle(crate::kindle::Request),
@@ -71,7 +74,10 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         }
         #[cfg(target_os = "linux")]
         Job::Device(_) | Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
-        Job::Read(_)
+        Job::Studio(_)
+        | Job::Images(..)
+        | Job::Formats(_)
+        | Job::Read(_)
         | Job::InspectDestination(_)
         | Job::Export(..)
         | Job::Analyze(_)
@@ -106,7 +112,11 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
             }
         }
     };
-    let mut note = String::new();
+    let mut note = db
+        .recover_jobs()
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
     loop {
         let issues = db.recovery_issues.clone();
         let books = db.library_books();
@@ -119,6 +129,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 s.refresh();
                 if !s.ready {
                     s.ready = true;
+                    s.studio_send(crate::studio::Work::Pump);
                     s.begin(std::env::args_os().skip(2).map(PathBuf::from).collect(), tx);
                 }
                 tx.instant()
@@ -135,6 +146,54 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         let _ = child.wait();
                     }
                     return;
+                }
+                Ok(Job::Studio(work)) => crate::studio::execute(&mut db, work, &ui),
+                Ok(Job::Images(dir, path)) => {
+                    let result = (|| -> Result<(), hanni_desktop::catalog::Error> {
+                        use std::io::Write;
+                        if path.try_exists()? {
+                            return Err(hanni_desktop::catalog::Error::Occupied);
+                        }
+                        let opts = serde_json::json!({"title":dir.file_name().unwrap_or_default().to_string_lossy()});
+                        let bytes = hanni_desktop::catalog::plates::folder(
+                            &dir,
+                            &opts,
+                            &std::sync::atomic::AtomicBool::new(false),
+                        )?;
+                        hanni_desktop::catalog::quality::inspect(&bytes, "cbz")?;
+                        let mut tmp = tempfile::NamedTempFile::new_in(
+                            path.parent()
+                                .ok_or(hanni_desktop::catalog::Error::Invalid)?,
+                        )?;
+                        tmp.write_all(&bytes)?;
+                        tmp.as_file().sync_all()?;
+                        tmp.persist_noclobber(&path).map_err(|e| e.error)?;
+                        Ok(())
+                    })();
+                    ui.update(move |s, tx| match result {
+                        Ok(()) => s.begin(vec![path], tx),
+                        Err(e) => {
+                            s.status = e.to_string();
+                            tx.announce(s.status.clone(), rune::LiveRegion::Assertive);
+                        }
+                    });
+                }
+                Ok(Job::Formats(id)) => {
+                    let assets = db.formats(&id);
+                    let history = db.conversion_history(&id).unwrap_or_default();
+                    ui.update(move |s, tx| {
+                        if s.studio.open && s.selected.as_ref() == Some(&id) {
+                            match assets {
+                                Ok(items) => {
+                                    s.studio.assets = items;
+                                    s.studio.history = history;
+                                }
+                                Err(e) => s.studio.note = e.to_string(),
+                            }
+                            s.status.clear();
+                            tx.instant();
+                        }
+                    });
                 }
                 Ok(Job::Read(request)) => crate::reader::execute(&db, request, &ui),
                 Ok(job @ (Job::Check | Job::Repair(..))) => {
@@ -159,18 +218,20 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                                     format!("{} ({})", book.title, book.format.to_uppercase()),
                                 ));
                             }
-                            if let Some(asset) = &book.generated
-                                && db.verified_file(&book.id, Some(asset)).is_err()
-                            {
-                                damaged.push((
-                                    book.id.clone(),
-                                    Some(asset.clone()),
-                                    format!(
-                                        "{} ({})",
-                                        book.title,
-                                        book.output_format().to_uppercase()
-                                    ),
-                                ));
+                            if let Ok(assets) = db.formats(&book.id) {
+                                for asset in assets.into_iter().filter(|a| !a.original) {
+                                    if db.verified_file(&book.id, Some(&asset.id)).is_err() {
+                                        damaged.push((
+                                            book.id.clone(),
+                                            Some(asset.id),
+                                            format!(
+                                                "{} ({})",
+                                                book.title,
+                                                asset.format.to_uppercase()
+                                            ),
+                                        ));
+                                    }
+                                }
                             }
                         }
                     }
@@ -438,6 +499,10 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     let result = db
                         .commit_import(*plan)
                         .and_then(|outcome| Ok((outcome, db.library_books()?)));
+                    let auto = match &result {
+                        Ok((ImportOutcome::Imported(id), _)) => db.auto_enqueue(id),
+                        _ => Ok(0),
+                    };
                     ui.update(move |s, tx| match result {
                         Ok((outcome, books)) => {
                             s.books = books;
@@ -455,6 +520,11 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             s.refresh();
                             s.batch.files.pop_front();
                             s.next_file(tx);
+                            match auto {
+                                Ok(0) => {}
+                                Ok(_) => s.studio_send(crate::studio::Work::Pump),
+                                Err(e) => s.status = e.to_string(),
+                            }
                         }
                         Err(e) => {
                             s.batch.review = Some(Review::Failed(e.to_string()));

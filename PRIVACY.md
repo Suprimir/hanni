@@ -39,6 +39,15 @@ hash. A backup of this database includes them. Search queries and
 dictionary lookups are not saved. English definitions come from the
 local WordNet archive.
 
+The conversion queue, import rules and saved profiles live in library.db.
+They may include replacement text, chapter labels, metadata and local paths
+to fonts or covers. Clear finished jobs to remove their requests from the
+queue. Conversion history retains hashes and timestamps after a copy is
+removed. Recovery metadata includes output settings and quality summaries,
+but omits text samples, replacement rules, manual chapter edits and font
+and cover paths. Preview pages are rendered locally. Optional OCR passes
+page images to a local Tesseract process. Hanni never fetches language data.
+
 TXT conversion runs locally. The library database and recovery JSON store
 the source hash, converter version, language and text layout settings.
 The EPUB contains the book text, title and credited authors. Hanni does

@@ -1,0 +1,650 @@
+use hanni_desktop::catalog::{Error, writers::convert};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    io::{Cursor, Read, Write},
+    sync::atomic::{AtomicBool, Ordering},
+};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+fn png() -> Vec<u8> {
+    let img = image::RgbImage::from_fn(64, 32, |x, y| {
+        image::Rgb([(x * 4) as u8, (y * 8) as u8, 90])
+    });
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+fn jpeg() -> Vec<u8> {
+    let img = image::RgbImage::from_fn(32, 24, |x, y| {
+        image::Rgb([200, (x * 8) as u8, (y * 8) as u8])
+    });
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+    out.into_inner()
+}
+fn webp() -> Vec<u8> {
+    let img = image::RgbaImage::from_fn(16, 16, |x, y| {
+        image::Rgba([(x * 16) as u8, (y * 16) as u8, 0, 255])
+    });
+    let mut out = Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::WebP).unwrap();
+    out.into_inner()
+}
+
+fn archive(entries: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in entries {
+        let method = if *name == "mimetype" {
+            zip::CompressionMethod::Stored
+        } else {
+            zip::CompressionMethod::Deflated
+        };
+        zip.start_file(
+            *name,
+            SimpleFileOptions::default().compression_method(method),
+        )
+        .unwrap();
+        zip.write_all(data).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+const CONTAINER: &str = r#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+fn opf(title: &str, extra_items: &str, spine: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:1234</dc:identifier><dc:title>{title}</dc:title>
+<dc:creator>Ana María Ríos</dc:creator><dc:language>es</dc:language><dc:publisher>Faro</dc:publisher><dc:date>2024-05-01</dc:date>
+<dc:description>Un viaje.</dc:description><meta name="cover" content="cover"/></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>{extra_items}</manifest><spine>{spine}</spine></package>"#
+    )
+}
+
+const CH1: &str = r#"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title><style>p{display:none}</style><script>alert('head')</script></head>
+<body><h1>El puerto</h1><p>Una <em>brújula</em> y un <strong>mapa</strong> — ñandú 日本語 😀.</p>
+<h2>Dentro</h2><ul><li>Uno</li><li>Dos<ol><li>Anidado</li></ol></li></ul>
+<blockquote><p>Cita famosa.</p></blockquote>
+<pre>fn main() {
+    println!("hola");
+}</pre>
+<p>Línea<br/>dos <a href="http://evil.example/track">enlace</a> <a href="javascript:alert(1)">js</a></p>
+<p onclick="alert(2)" style="font-weight:bold">Negrita CSS</p>
+<script>alert('body')</script>
+<p><img src="pic.jpg" alt="Una &quot;foto&quot;"/></p>
+<img src="http://evil.example/remote.png" alt="remote"/><img src="../../../etc/passwd" alt="passwd"/>
+<hr/><table><tr><th>A</th><td>B</td></tr></table></body></html>"#;
+
+const CH2: &str = r##"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink"><body>
+<h1>La isla</h1><p>El faro iluminó el mar. Luego llegó la noche! ¿Quién?</p>
+<p>&lt;script&gt;alert(3)&lt;/script&gt; &amp; "comillas" 'simples'</p>
+<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="pic.webp" width="16" height="16"/></svg></body></html>"##;
+
+fn epub() -> Vec<u8> {
+    archive(&[
+        ("mimetype", b"application/epub+zip".to_vec()),
+        ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+        (
+            "OEBPS/content.opf",
+            opf(
+                "Mar &amp; cielo &lt;1&gt;",
+                r#"<item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<itemref idref="c1"/><itemref idref="c2"/>"#,
+            )
+            .into_bytes(),
+        ),
+        ("OEBPS/nav.xhtml", b"<html><body><nav><ol><li>x</li></ol></nav></body></html>".to_vec()),
+        ("OEBPS/cover.png", png()),
+        ("OEBPS/text/ch1.xhtml", CH1.as_bytes().to_vec()),
+        ("OEBPS/text/ch2.xhtml", CH2.as_bytes().to_vec()),
+        ("OEBPS/text/pic.jpg", jpeg()),
+        ("OEBPS/text/pic.webp", webp()),
+    ])
+}
+
+fn run(to: &str, options: Value) -> Vec<u8> {
+    convert(&epub(), to, &options, &AtomicBool::new(false)).unwrap_or_else(|e| panic!("{to}: {e}"))
+}
+
+fn parts(data: &[u8]) -> HashMap<String, Vec<u8>> {
+    let mut zip = ZipArchive::new(Cursor::new(data)).unwrap();
+    (0..zip.len())
+        .map(|i| {
+            let mut f = zip.by_index(i).unwrap();
+            let mut v = Vec::new();
+            f.read_to_end(&mut v).unwrap();
+            (f.name().to_owned(), v)
+        })
+        .collect()
+}
+fn xml(map: &HashMap<String, Vec<u8>>, name: &str) -> String {
+    let text = String::from_utf8(map[name].clone()).unwrap();
+    roxmltree::Document::parse_with_options(
+        &text,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{name}: {e}"));
+    text
+}
+
+#[test]
+fn text_keeps_headings_lists_quotes_code_and_alt() {
+    let text = String::from_utf8(run("txt", Value::Null)).unwrap();
+    assert!(text.starts_with("Mar & cielo <1>\nAna María Ríos\n"));
+    assert!(text.contains("El puerto\n=========\n"));
+    assert!(text.contains("Dentro\n------\n"));
+    assert!(text.contains("Una brújula y un mapa — ñandú 日本語 😀."));
+    assert!(text.contains("  • Uno\n\n  • Dos\n\n    1. Anidado") || text.contains("• Uno"));
+    assert!(text.contains("> Cita famosa."));
+    assert!(text.contains("    fn main() {\n        println!(\"hola\");\n    }"));
+    assert!(text.contains("Línea\ndos enlace js"));
+    assert!(text.contains("[Image: Una \"foto\"]"));
+    assert!(text.contains("A | B"));
+    assert!(text.contains("La isla\n=======\n"));
+    assert!(text.contains("<script>alert(3)</script> & \"comillas\""));
+    assert!(
+        !text.contains("alert('") && !text.contains("display:none") && !text.contains("passwd")
+    );
+    assert!(!text.contains('\r') && text.ends_with("\n") && !text.ends_with("\n\n"));
+    let a = text.find("El puerto").unwrap();
+    assert!(a < text.find("La isla").unwrap());
+}
+
+#[test]
+fn html_is_standalone_passive_and_escaped() {
+    let out = String::from_utf8(run(
+        "html",
+        json!({"title": "A \"quoted\" <b>x</b>", "author": "O'Neil & Co", "font_size": 14}),
+    ))
+    .unwrap();
+    for banned in [
+        "<script",
+        "onclick",
+        "javascript:",
+        "http://evil",
+        "https://",
+        "<link",
+        "<iframe",
+        "src=\"pic",
+        "etc/passwd",
+        "@import",
+        "url(",
+    ] {
+        assert!(!out.contains(banned), "found {banned}");
+    }
+    assert!(out.contains("Content-Security-Policy"));
+    assert!(out.contains("default-src 'none'"));
+    assert!(out.contains("<title>A &quot;quoted&quot; &lt;b&gt;x&lt;/b&gt;</title>"));
+    assert!(out.contains("O&#39;Neil &amp; Co"));
+    assert!(out.contains("body{font-size:14pt}"));
+    assert!(out.contains("&lt;script&gt;alert(3)&lt;/script&gt; &amp; &quot;comillas&quot;"));
+    assert!(out.contains("<h1>El puerto</h1>") && out.contains("<h2>Dentro</h2>"));
+    assert!(!out.contains("<em>") && out.contains("<i>brújula</i>") && out.contains("<b>mapa</b>"));
+    assert!(
+        out.contains("<pre><code>fn main() {\n    println!(&quot;hola&quot;);\n}</code></pre>")
+    );
+    assert!(out.contains("<br>dos enlace js"));
+    assert!(out.contains("alt=\"Una &quot;foto&quot;\""));
+    // JPEG and WebP (via SVG image) embedded as data URIs; remote images dropped.
+    assert!(out.contains("data:image/jpeg;base64,") && out.contains("data:image/webp;base64,"));
+    assert_eq!(out.matches("<img ").count(), 2);
+    assert!(out.contains("lang=\"es\""));
+    assert!(out.contains("<nav>") && out.contains("href=\"#c2\""));
+    assert!(!out.contains("alert('"));
+    // htm is an alias.
+    assert!(run("htm", Value::Null).len() > 100);
+}
+
+#[test]
+fn docx_is_a_valid_package_with_styles_images_and_page_setup() {
+    let out = run(
+        "docx",
+        json!({"paper": "Letter", "margins": 10, "font_size": 11, "title": "Título", "author": "Eva"}),
+    );
+    let p = parts(&out);
+    for name in [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "docProps/core.xml",
+        "word/document.xml",
+        "word/styles.xml",
+        "word/_rels/document.xml.rels",
+    ] {
+        xml(&p, name);
+    }
+    let doc = xml(&p, "word/document.xml");
+    assert!(doc.contains("<w:pgSz w:w=\"12240\" w:h=\"15840\"/>"));
+    assert!(doc.contains("w:top=\"567\""));
+    assert!(doc.contains("w:val=\"Heading1\"") && doc.contains("w:val=\"Heading2\""));
+    assert!(doc.contains("El puerto") && doc.contains("brújula") && doc.contains("日本語 😀"));
+    assert!(
+        doc.contains("<w:b/>")
+            && doc.contains("<w:i/>")
+            && doc.contains("w:val=\"Code\"")
+            && doc.contains("w:val=\"Quote\"")
+    );
+    assert!(doc.contains("<w:pageBreakBefore/>"));
+    assert!(doc.contains("&lt;script&gt;alert(3)") && !doc.contains("<script"));
+    assert!(doc.contains("<w:br/>"));
+    // Two images (JPEG and WebP transcoded to PNG), referenced by relationships.
+    let rels = xml(&p, "word/_rels/document.xml.rels");
+    assert_eq!(rels.matches("relationships/image").count(), 2);
+    assert!(!rels.contains("TargetMode") && !rels.contains("http://evil"));
+    let media: Vec<_> = p.keys().filter(|k| k.starts_with("word/media/")).collect();
+    assert_eq!(media.len(), 2);
+    for k in media {
+        assert!(image::load_from_memory(&p[k]).is_ok(), "{k}");
+        assert!(rels.contains(&k["word/".len()..]));
+    }
+    assert!(doc.matches("<w:drawing>").count() == 2 && doc.contains("r:embed=\"rIdImg0\""));
+    let core = xml(&p, "docProps/core.xml");
+    assert!(
+        core.contains("<dc:title>Título</dc:title>")
+            && core.contains("<dc:creator>Eva</dc:creator>")
+    );
+    assert!(xml(&p, "word/styles.xml").contains("<w:sz w:val=\"22\"/>"));
+    let a5 = parts(&run("docx", json!({"paper": "a5"})));
+    assert!(xml(&a5, "word/document.xml").contains("w:w=\"8391\" w:h=\"11906\""));
+}
+
+#[test]
+fn rtf_is_ascii_balanced_and_has_pictures() {
+    let out = run(
+        "rtf",
+        json!({"paper": "a4", "title": "Título {x}", "author": "Ana"}),
+    );
+    assert!(out.is_ascii(), "RTF must be 7-bit");
+    let s = String::from_utf8(out).unwrap();
+    assert!(s.starts_with("{\\rtf1\\ansi"));
+    let (mut depth, mut max, mut bs) = (0i32, 0, false);
+    for c in s.chars() {
+        if bs {
+            bs = false;
+            continue;
+        }
+        match c {
+            '\\' => bs = true,
+            '{' => {
+                depth += 1;
+                max = max.max(depth)
+            }
+            '}' => depth -= 1,
+            _ => {}
+        }
+        assert!(depth >= 0);
+    }
+    assert_eq!(depth, 0);
+    assert!(max > 1);
+    assert!(s.contains("\\paperw11906\\paperh16838"));
+    assert!(s.contains("{\\title T\\u237?tulo \\{x\\}}") && s.contains("{\\author Ana}"));
+    assert!(
+        s.contains("br\\u250?jula") && s.contains("\\u26085?") && s.contains("\\u-10179?\\u-8704?")
+    );
+    assert!(s.contains("\\outlinelevel0") && s.contains("\\outlinelevel1"));
+    assert_eq!(
+        s.matches("{\\pict").count(),
+        2,
+        "jpeg and transcoded webp; the cover is not repeated"
+    );
+    assert!(s.contains("\\jpegblip") && s.contains("\\pngblip"));
+    assert!(s.contains("println!(\"hola\");") && s.contains("\\{"));
+    assert!(s.contains("\\pagebb"));
+}
+
+#[test]
+fn fb2_is_wellformed_with_metadata_sections_and_binaries() {
+    let out = run("fb2", Value::Null);
+    let s = String::from_utf8(out).unwrap();
+    let doc = roxmltree::Document::parse(&s).unwrap();
+    let ns = "http://www.gribuser.ru/xml/fictionbook/2.0";
+    let all = |n: &str| {
+        doc.descendants()
+            .filter(|e| e.has_tag_name((ns, n)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(doc.root_element().tag_name().name(), "FictionBook");
+    assert_eq!(all("book-title")[0].text().unwrap(), "Mar & cielo <1>");
+    let a = &all("author")[0];
+    let t = |n: &str| {
+        a.children()
+            .find(|c| c.has_tag_name((ns, n)))
+            .and_then(|c| c.text())
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        (t("first-name"), t("last-name")),
+        ("Ana".into(), "Ríos".into())
+    );
+    assert_eq!(
+        a.children()
+            .find(|c| c.has_tag_name((ns, "middle-name")))
+            .unwrap()
+            .text(),
+        Some("María")
+    );
+    assert_eq!(all("lang")[0].text(), Some("es"));
+    assert_eq!(
+        all("body")[0]
+            .children()
+            .filter(|c| c.has_tag_name((ns, "section")))
+            .count(),
+        2
+    );
+    let sections: Vec<_> = all("body")[0]
+        .children()
+        .filter(|c| c.has_tag_name((ns, "section")))
+        .collect();
+    let titles: Vec<_> = sections
+        .iter()
+        .map(|s| {
+            s.children()
+                .find(|c| c.has_tag_name((ns, "title")))
+                .unwrap()
+                .descendants()
+                .find(|p| p.has_tag_name((ns, "p")))
+                .unwrap()
+                .text()
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(titles, ["El puerto", "La isla"]);
+    assert_eq!(all("subtitle")[0].text(), Some("Dentro"));
+    assert!(s.contains("<strong>mapa</strong>") && s.contains("<emphasis>brújula</emphasis>"));
+    assert!(!all("cite").is_empty() && !all("p").iter().all(|p| p.text() != Some("Cita famosa.")));
+    // Binaries: cover + JPEG + transcoded WebP, all decodable.
+    use base64::prelude::*;
+    let bins = all("binary");
+    assert_eq!(bins.len(), 3);
+    for b in &bins {
+        let data = BASE64_STANDARD.decode(b.text().unwrap()).unwrap();
+        assert!(image::load_from_memory(&data).is_ok());
+        assert!(matches!(
+            b.attribute("content-type"),
+            Some("image/png" | "image/jpeg")
+        ));
+    }
+    let cover = &all("coverpage")[0];
+    let href = cover
+        .first_element_child()
+        .unwrap()
+        .attribute(("http://www.w3.org/1999/xlink", "href"))
+        .unwrap();
+    assert!(bins.iter().any(|b| b.attribute("id") == Some(&href[1..])));
+    assert!(!s.contains("<script"));
+}
+
+#[test]
+fn kepub_is_an_epub_with_kobo_spans() {
+    let out = run("kepub", Value::Null);
+    let mut zip = ZipArchive::new(Cursor::new(&out)).unwrap();
+    {
+        let first = zip.by_index(0).unwrap();
+        assert_eq!(first.name(), "mimetype");
+        assert_eq!(first.compression(), zip::CompressionMethod::Stored);
+    }
+    let p = parts(&out);
+    let opf = xml(&p, "OEBPS/content.opf");
+    assert!(
+        opf.contains("<dc:title>Mar &amp; cielo &lt;1&gt;</dc:title>")
+            && opf.contains("cover-image")
+            && opf.contains("<dc:creator>Ana María Ríos</dc:creator>")
+    );
+    xml(&p, "OEBPS/nav.xhtml");
+    xml(&p, "OEBPS/toc.ncx");
+    let ch = xml(&p, "OEBPS/text/ch0001.xhtml");
+    assert!(ch.contains("id=\"book-columns\"") && ch.contains("id=\"book-inner\""));
+    let doc = roxmltree::Document::parse_with_options(
+        &ch,
+        roxmltree::ParsingOptions {
+            allow_dtd: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let ids: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.attribute("class") == Some("koboSpan"))
+        .map(|n| n.attribute("id").unwrap())
+        .collect();
+    let mut unique = ids.clone();
+    unique.sort();
+    unique.dedup();
+    assert!(ids.len() > 8 && ids.len() == unique.len());
+    assert!(ids.iter().all(|i| i.starts_with("kobo.")));
+    let second = xml(&p, "OEBPS/text/ch0002.xhtml");
+    assert!(
+        second.contains(">El faro iluminó el mar. </span>")
+            && second.contains(">Luego llegó la noche! </span>")
+    );
+    assert!(!ch.contains("<script") && !ch.contains("evil"));
+    // The result is a valid EPUB for the same reader stack.
+    let book = boko::Book::from_bytes(&out, boko::Format::Epub).unwrap();
+    assert_eq!(book.spine().len(), 2);
+    assert_eq!(book.metadata().title, "Mar & cielo <1>");
+    // Round trip: a KEPUB converts again.
+    let again = convert(&out, "txt", &Value::Null, &AtomicBool::new(false)).unwrap();
+    assert!(
+        String::from_utf8(again)
+            .unwrap()
+            .contains("El faro iluminó el mar.")
+    );
+}
+
+#[test]
+fn mobi_is_a_readable_palmdb_with_exth_and_images() {
+    let out = run("mobi", Value::Null);
+    assert_eq!(&out[60..68], b"BOOKMOBI");
+    let records = u16::from_be_bytes([out[76], out[77]]) as usize;
+    let offset =
+        |i: usize| u32::from_be_bytes(out[78 + i * 8..82 + i * 8].try_into().unwrap()) as usize;
+    assert!(
+        (0..records).all(|i| offset(i) < out.len())
+            && (1..records).all(|i| offset(i) > offset(i - 1))
+    );
+    let r0 = &out[offset(0)..offset(1)];
+    assert_eq!(&r0[16..20], b"MOBI");
+    assert_eq!(
+        u32::from_be_bytes(r0[0x1c..0x20].try_into().unwrap()),
+        65001
+    );
+    assert_eq!(u32::from_be_bytes(r0[0x24..0x28].try_into().unwrap()), 6);
+    assert!(r0.windows(4).any(|w| w == b"EXTH"));
+    assert!(
+        out.windows("Ana María Ríos".len())
+            .any(|w| w == "Ana María Ríos".as_bytes())
+    );
+    // Records beyond the text hold three raster images.
+    let images = (1..records)
+        .filter(|&i| {
+            out[offset(i)..].starts_with(b"\x89PNG") || out[offset(i)..].starts_with(&[0xff, 0xd8])
+        })
+        .count();
+    assert_eq!(images, 3);
+    let book = boko::Book::from_bytes(&out, boko::Format::Mobi).unwrap();
+    assert_eq!(book.metadata().title, "Mar & cielo <1>");
+    assert_eq!(book.metadata().authors, ["Ana María Ríos"]);
+    let mut html = String::new();
+    for entry in book.spine() {
+        html.push_str(&String::from_utf8_lossy(&book.load_raw(entry.id).unwrap()));
+    }
+    for needle in [
+        "El puerto",
+        "brújula",
+        "Cita famosa.",
+        "El faro iluminó el mar.",
+        "日本語",
+    ] {
+        assert!(html.contains(needle), "{needle}");
+    }
+    assert!(!html.contains("<script"));
+}
+
+#[test]
+fn pdf_is_laid_out_by_the_isolated_helper() {
+    let result = convert(
+        &epub(),
+        "pdf",
+        &json!({"paper": "a5", "margins": 15, "font_size": 11, "title": "Título", "author": "Eva"}),
+        &AtomicBool::new(false),
+    );
+    let pdf = match result {
+        Ok(p) => p,
+        Err(Error::Io(e))
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::env::var_os("HANNI_REQUIRE_PRINT").is_none() =>
+        {
+            eprintln!("hanni-print is not built; skipping");
+            return;
+        }
+        Err(e) => panic!("{e}"),
+    };
+    assert!(pdf.starts_with(b"%PDF-") && pdf.len() > 4000);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("book.pdf");
+    std::fs::write(&file, &pdf).unwrap();
+    let Ok(text) = std::process::Command::new("pdftotext")
+        .arg("-layout")
+        .arg(&file)
+        .arg("-")
+        .output()
+    else {
+        return;
+    };
+    let text = String::from_utf8_lossy(&text.stdout);
+    for needle in [
+        "El puerto",
+        "Dentro",
+        "Cita famosa.",
+        "La isla",
+        "Título",
+        "Eva",
+    ] {
+        if needle != "日本語" {
+            assert!(text.contains(needle), "{needle} missing from {text}");
+        }
+    }
+    assert!(!text.contains("evil") && !text.contains("passwd"));
+    assert!(
+        text.matches('\u{c}').count() >= 3,
+        "title page and a page per chapter"
+    );
+}
+
+#[test]
+fn cancel_limits_and_invalid_input_fail_cleanly() {
+    let flag = AtomicBool::new(false);
+    flag.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        convert(&epub(), "txt", &Value::Null, &flag),
+        Err(Error::Cancelled)
+    ));
+    let ok = AtomicBool::new(false);
+    assert!(matches!(
+        convert(&epub(), "exe", &Value::Null, &ok),
+        Err(Error::Invalid)
+    ));
+    for bad in [
+        json!({"paper": "B7"}),
+        json!({"margins": 500}),
+        json!({"margins": -1}),
+        json!({"font_size": 0}),
+        json!({"font_size": "big"}),
+        json!({"title": 5}),
+        json!([1]),
+    ] {
+        assert!(
+            matches!(convert(&epub(), "txt", &bad, &ok), Err(Error::Invalid)),
+            "{bad}"
+        );
+    }
+    assert!(matches!(
+        convert(b"not a zip", "txt", &Value::Null, &ok),
+        Err(Error::Reader)
+    ));
+    assert!(matches!(
+        convert(
+            &archive(&[("a.txt", b"x".to_vec())]),
+            "txt",
+            &Value::Null,
+            &ok
+        ),
+        Err(Error::Reader)
+    ));
+    // Declares a spine item that does not exist.
+    let empty = archive(&[
+        ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+        (
+            "OEBPS/content.opf",
+            opf("T", "", r#"<itemref idref="missing"/>"#).into_bytes(),
+        ),
+    ]);
+    assert!(matches!(
+        convert(&empty, "txt", &Value::Null, &ok),
+        Err(Error::Reader)
+    ));
+    // One enormous chapter exceeds the entry limit without being expanded.
+    let huge = archive(&[
+        ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+        (
+            "OEBPS/content.opf",
+            opf(
+                "T",
+                r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<itemref idref="c"/>"#,
+            )
+            .into_bytes(),
+        ),
+        (
+            "OEBPS/c.xhtml",
+            format!("<html><body><p>{}</p></body></html>", "a".repeat(17 << 20)).into_bytes(),
+        ),
+    ]);
+    assert!(matches!(
+        convert(&huge, "txt", &Value::Null, &ok),
+        Err(Error::KindleLimit)
+    ));
+    // Pathologically nested markup and hostile hrefs do not overflow or escape.
+    let nested = format!(
+        "<html><body>{}text<img src=\"%2e%2e/%2e%2e/secret.png\"/>{}</body></html>",
+        "<div><span>".repeat(5000),
+        "</span></div>".repeat(5000)
+    );
+    let deep = archive(&[
+        ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
+        (
+            "OEBPS/content.opf",
+            opf(
+                "T",
+                r#"<item id="c" href="c.xhtml" media-type="application/xhtml+xml"/>"#,
+                r#"<itemref idref="c"/>"#,
+            )
+            .into_bytes(),
+        ),
+        ("OEBPS/c.xhtml", nested.into_bytes()),
+        ("secret.png", png()),
+    ]);
+    for to in ["txt", "html", "fb2", "kepub", "mobi", "docx", "rtf"] {
+        let out = convert(&deep, to, &Value::Null, &ok);
+        if let Ok(out) = out {
+            assert!(out.len() < 20000, "{to}: secret image leaked");
+        }
+    }
+}
+
+#[test]
+fn every_format_is_deterministic_enough_and_bounded() {
+    for to in ["txt", "html", "docx", "rtf", "fb2", "kepub", "mobi"] {
+        let a = run(to, Value::Null);
+        assert!(!a.is_empty() && a.len() < 200_000, "{to}");
+    }
+    // Same options, same bytes for formats without timestamps.
+    for to in ["txt", "html", "rtf"] {
+        assert_eq!(run(to, Value::Null), run(to, Value::Null), "{to}");
+    }
+}

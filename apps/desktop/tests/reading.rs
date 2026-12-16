@@ -78,7 +78,10 @@ fn generated_epub_restores_passage_and_preferences_without_changing_files() {
     assert_ne!(chapter("Chapter 1")[1], chapter("Chapter 2")[1]);
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert_eq!(fs::read_to_string(&src).unwrap(), original);
-    assert!(matches!(db.open_reader(&id, None), Err(Error::Reader)));
+    let text = db.open_reader(&id, None).unwrap();
+    assert_ne!(text.key, resumed.key);
+    assert!(text.sections.iter().any(|s| s.title == "Chapter 2"));
+    assert!(db.layout(&text).unwrap().notebook.marks.is_empty());
     fs::write(path, b"changed").unwrap();
 
     assert!(matches!(

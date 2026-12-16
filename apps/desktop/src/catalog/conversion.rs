@@ -12,6 +12,7 @@ use tempfile::NamedTempFile;
 use uuid::Uuid;
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
+type Output = (String, std::path::PathBuf, NamedTempFile, serde_json::Value);
 const LIMIT: u64 = 8 * 1024 * 1024;
 pub const LANGUAGES: [(&str, &str); 6] = [
     ("en", "English"),
@@ -218,8 +219,8 @@ impl Catalog {
         let path = source.with_extension(ext);
         if path.try_exists()?
             || self.db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM asset WHERE book_id=?1 AND conversion IS NOT NULL)",
-                [id],
+                "SELECT EXISTS(SELECT 1 FROM asset WHERE book_id=?1 AND conversion IS NOT NULL AND format=?2)",
+                params![id, ext],
                 |r| r.get::<_, bool>(0),
             )?
         {
@@ -232,37 +233,65 @@ impl Catalog {
         id: &str,
         asset: String,
         path: std::path::PathBuf,
-        mut tmp: NamedTempFile,
+        tmp: NamedTempFile,
         info: serde_json::Value,
         cancel: &AtomicBool,
     ) -> Result<String> {
-        let name = path
-            .file_name()
-            .and_then(|v| v.to_str())
-            .ok_or(Error::Invalid)?;
-        let format = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .ok_or(Error::Invalid)?;
-        tmp.as_file().sync_all()?;
-        let (size, digest) = fingerprint(tmp.as_file_mut())?;
-        preflight(&self.books, &path, 0)?;
+        self.publish_group(id, vec![(asset, path, tmp, info)], None, cancel)
+    }
+
+    /// Volumes belong to one operation: publish all or roll back every file.
+    pub(super) fn publish_group(
+        &mut self,
+        id: &str,
+        files: Vec<Output>,
+        job: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Result<String> {
+        let first = files.first().ok_or(Error::Invalid)?.0.clone();
         let tx = self.db.transaction()?;
-        tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,conversion)
-            VALUES(?1,?2,?3,?4,?8,?5,?6,?7)",params![asset,id,name,key(name),size,digest,info.to_string(),format])?;
-        tx.execute(
-            "UPDATE book SET sidecar_stale=1,updated_at=unixepoch() WHERE id=?1",
-            [id],
-        )?;
-        check(cancel)?;
-        let published = tmp.persist_noclobber(&path).map_err(|e| e.error)?;
-        drop(published);
-        if let Err(e) = tx.commit() {
-            std::fs::remove_file(path)?;
-            return Err(e.into());
+        let mut written = Vec::new();
+        let result = (|| -> Result<()> {
+            for (asset, path, mut tmp, info) in files {
+                check(cancel)?;
+                let name = path
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .ok_or(Error::Invalid)?;
+                let format = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .ok_or(Error::Invalid)?;
+                tmp.as_file().sync_all()?;
+                let (size, digest) = fingerprint(tmp.as_file_mut())?;
+                preflight(&self.books, &path, 0)?;
+                tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,conversion)
+                    VALUES(?1,?2,?3,?4,?8,?5,?6,?7)",params![asset,id,name,key(name),size,digest,info.to_string(),format])?;
+                tx.execute("INSERT INTO catalog_meta(key,value) VALUES(?1,json_object('book',?2,'format',?3,'time',unixepoch(),'hash',?4,'source',?5))",
+                    params![format!("conversion:{asset}"),id,format,digest,info["source_sha256"].as_str()])?;
+                tmp.persist_noclobber(&path).map_err(|e| e.error)?;
+                written.push(path);
+            }
+            tx.execute(
+                "UPDATE book SET sidecar_stale=1,updated_at=unixepoch() WHERE id=?1",
+                [id],
+            )?;
+            // A restart must never create a second copy of a committed job.
+            if let Some(job)=job && tx.execute("UPDATE queue_job SET state='done',message=?1 WHERE id=?2 AND book=?3 AND state='running'",params![first,job,id])?!=1{
+                return Err(Error::Cancelled)
+            }
+            check(cancel)?;
+            tx.commit()?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            for path in written {
+                std::fs::remove_file(path)?;
+            }
+            return Err(error);
         }
         self.refresh(id)?;
-        Ok(asset)
+        Ok(first)
     }
 }
 

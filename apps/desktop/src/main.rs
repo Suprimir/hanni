@@ -3,6 +3,7 @@ mod dictionary;
 mod kindle;
 mod publisher;
 mod reader;
+mod studio;
 mod thumbnail;
 mod tools;
 mod view;
@@ -28,6 +29,7 @@ use std::sync::{
 use hanni_desktop::catalog::export::{Receipt, suggested_name};
 
 struct Export {
+    chosen: Option<(String, String, u64)>,
     book: LibraryBook,
     use_generated: bool,
     folder: Option<Destination>,
@@ -58,6 +60,7 @@ impl State {
         };
         let name = TextEdit::new(suggested_name(&book.title));
         self.export = Some(Export {
+            chosen: None,
             use_generated: book.generated.is_some() && book.output_format() == "epub",
             book,
             name,
@@ -89,7 +92,9 @@ impl State {
         e.cancel = Some(cancel.clone());
         e.percent = 0;
         e.error.clear();
-        let asset = if e.use_generated {
+        let asset = if let Some((id, _, _)) = &e.chosen {
+            Some(id.clone())
+        } else if e.use_generated {
             e.book.generated.clone()
         } else {
             None
@@ -257,6 +262,7 @@ enum Sort {
 
 #[derive(Default)]
 struct State {
+    studio: studio::Studio,
     jobs: Option<mpsc::Sender<Job>>,
     ready: bool,
     root: PathBuf,
@@ -494,6 +500,13 @@ fn main() {
                 }
                 return false;
             }
+            if s.studio.open {
+                if e.key == Key::Escape {
+                    s.studio_back(tx);
+                    return true;
+                }
+                return false;
+            }
             if s.conversion.is_some() {
                 if e.key == Key::Escape {
                     s.cancel_conversion(tx);
@@ -528,6 +541,10 @@ fn main() {
             #[cfg(target_os = "linux")]
             if e.is_command('k') {
                 s.open_batch(tx);
+                return true;
+            }
+            if e.is_command('g') && s.edit.is_none() {
+                s.start_studio(tx);
                 return true;
             }
             if e.is_command('r') {

@@ -242,12 +242,29 @@ Goal: read local HTML/HTM, RTF and DOCX in the integrated reader.
 - [x] Create an optional EPUB and keep notes and progress with the edition.
 - [x] Validate malformed input, active content, accessibility and migration.
 
-## Beyond M5.3 — Expand the ecosystem
+## M5.4 — Advanced offline conversion (0.10.0-alpha.1)
 
-Prioritize each addition against observed needs. Candidate areas include
-bulk organization, metadata enrichment, book editing, additional
-formats and devices, optional sync, and plugins. Evaluate PDF reflow and OCR
-separately from ordinary conversion. DRM removal is out of scope.
+- [x] 01 Plan routes through EPUB or page rasters; verify originals and derivatives.
+- [x] 02 Provide a conversion center with multiple copies, history, export and removal.
+- [x] 03 Offer device profiles and named user presets.
+- [x] 04 Preserve publisher styling or customize typography, spacing, colors and fonts.
+- [x] 05 Decode legacy text, clean page artifacts and apply literal or regex edits.
+- [x] 06 Detect headings, edit navigation and split or join plain-text sections.
+- [x] 07 Resize, compress, deduplicate and adapt images for e-ink.
+- [x] 08 Extract PDF text, recognize scans locally and offer fixed-page conversion.
+- [x] 09 Build comics from folders, split spreads and volumes, support RTL and webtoons.
+- [x] 10 Edit output metadata and preserve, replace or generate covers.
+- [x] 11 Compare text and rendered pages before publishing.
+- [x] 12 Persist batch jobs, retry interrupted work and automate imports by opt-in rule.
+- [x] 13 Inspect format structure, references, text and image changes; report warnings.
+
+See [Linux validation and limits](reports/conversion-validation.md).
+
+## M6 — Advanced library organization
+
+Prioritize bulk organization, metadata editing and duplicate detection.
+Evaluate further devices, optional sync and plugins separately. DRM removal
+is out of scope.
 
 ## Checks for every milestone
 

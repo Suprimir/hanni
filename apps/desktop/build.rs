@@ -14,6 +14,10 @@ fn main() {
         "hanni-layout",
         "HANNI_PUBLISHER_BUILD",
     );
+    println!("cargo:rerun-if-changed=src/print.cpp");
+    if std::path::Path::new("src/print.cpp").is_file() {
+        renderer("print", "Qt6Gui", "hanni-print", "HANNI_PRINT_BUILD");
+    }
     renderer("comic", "libarchive", "hanni-comic", "HANNI_COMIC_BUILD");
     renderer("pdf", "poppler-qt6", "hanni-pdf", "HANNI_PDF_BUILD");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-mtp");

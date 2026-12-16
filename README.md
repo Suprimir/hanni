@@ -1,8 +1,7 @@
 # Hanni
 
-**Hanni 0.9.0-alpha.5** is an offline desktop library for unprotected EPUB 2,
-EPUB 3, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
-original text, or convert EPUB to a separate Kindle AZW3 copy.
+**Hanni 0.10.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
+EPUB 3, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX and TXT books. Convert books locally while keeping the originals.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
 library layout, light and dark themes, and compact view.
@@ -169,7 +168,7 @@ layout may change; KF8 keeps publisher styles where available.
 
 **Convert to EPUB…** previews the contents. **Create EPUB** adds a separate
 file to the same entry. **Export to folder…** lets you choose either format.
-Direct USB transfer is for TXT and AZW3 generated from EPUB.
+Direct USB transfer is for UTF-8 TXT and unprotected AZW3.
 
 Keep the matching `hanni-kindle-book` executable next to `hanni-desktop`.
 The build above produces both. Decoding runs locally without Calibre or
@@ -191,7 +190,7 @@ to use the same window, notebook and reading tools as EPUB.
 - Ctrl+F searches extracted words. Drag to select words within one page.
   Pick a color, attach a note or open the dictionary. Ctrl+B bookmarks
   a page. Search, selection and spoken text depend on a usable text layer.
-  Image-only scans can be viewed and bookmarked; there is no OCR.
+  Image-only scans can be viewed and bookmarked; use the conversion center for offline OCR.
 - Positions and annotations live in the local database. Folder export
   copies the original PDF, without flattening notes into it.
 
@@ -203,7 +202,7 @@ beside the desktop binary with the corresponding system libraries installed
 ### Read an EPUB inside Hanni
 
 Select **Read in Hanni** or press **Ctrl+R**. TXT editions use their
-generated EPUB after conversion. The Linux reader displays the book in
+generated EPUB when available and otherwise open directly. The Linux reader displays the book in
 the library window. Switch between **Publisher** and **Personal** with
 the toolbar or **Ctrl+D**. Both designs share the same text position.
 The original EPUB is never rewritten.
@@ -275,6 +274,44 @@ estimates. All are local to this edition and available offline.
   actions up to two minutes each, excluding tool panels. Page turns are
   navigation actions, not a count of distinct printed pages.
 
+### Conversion center (Ctrl+G)
+
+Select a book and press **Ctrl+G**. Choose **Formats** to read, export or
+reconvert a specific copy, review its history, send an AZW3 to Kindle on
+Linux or remove a derivative. New conversions add copies to the edition.
+
+1. Choose the output or a device profile. Profiles suggest dimensions,
+   color and a destination. Adjust the settings and save a named preset.
+2. Customize appearance, cleanup, contents, images, metadata or PDF and
+   comic handling. For older TXT files, set the encoding under **Text cleanup**.
+   To rename an index entry, enter its exact heading and the replacement
+   under **Contents**, then choose **Rename**.
+3. **Preview** compares text, counts and warnings. **Compare rendered pages**
+   shows the local reader's interpretation; device pagination may differ.
+   Save the reviewed copy or press **Esc** to discard it. **Convert** sends
+   the job straight to the queue instead.
+4. **Convert multiple books** uses the original of each selected edition.
+   Existing outputs are skipped by default in this mode. Pausing stops the
+   current attempt; resuming starts it again. **Automatic conversions**
+   applies an opt-in rule to future imports of a given type.
+
+Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF.
+EPUB is the working format. Export to a different format can simplify
+tables, fonts, links and CSS. Use **Images to CBZ** to assemble a comic
+from a folder. CBZ/CBR can produce CBZ volumes, PDF, fixed EPUB and
+illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
+text. Rasterizing a PDF removes the selectable text layer.
+
+For scans choose a reflowable target and turn on OCR under **PDF & comics**.
+Install Tesseract locally. The Linux archive includes English and Spanish
+[tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) models
+(Apache-2.0); set `TESSDATA_PREFIX` to a different data directory to use
+other installed models. OCR runs on pages with fewer than 30 digital text
+characters. Check names, columns and line breaks before saving.
+
+Keep the matching helpers beside Hanni, including `hanni-print` (Qt6Gui).
+See the [CLI guide](docs/conversion-cli.md) and [validation report](reports/conversion-validation.md).
+
 ### Convert a text book to EPUB 3
 
 1. Add a non-empty UTF-8 `.txt` file up to 8 MiB. Hanni uses its filename
@@ -294,7 +331,7 @@ estimates. All are local to this edition and available offline.
    to discard the conversion. **Open TXT** and **Open EPUB** use their
    respective system applications. Both files belong to one library entry.
 
-This version creates one EPUB per TXT edition. It never overwrites a
+This shortcut creates one EPUB per TXT edition. It never overwrites a
 destination. Catalog edits after conversion do not rewrite the EPUB.
 Back up both files: restoring a generated EPUB requires its exact bytes.
 See [conversion validation](reports/conversion-validation.md).
@@ -312,8 +349,8 @@ See [conversion validation](reports/conversion-validation.md).
 Hanni reads the embedded EPUB metadata. Styling, fonts and page layout can
 change. An EPUB without navigation may not have chapter links on Kindle.
 The converter accepts up to 64 MiB per EPUB, entry and output, 256 MiB
-total declared unpacked size and 10,000 entries. It creates one derivative
-per imported edition. Back up both files. See [conversion checks](reports/conversion-validation.md).
+total declared unpacked size and 10,000 entries. The shortcut creates one derivative;
+Ctrl+G supports multiple copies. Back up both files. See [conversion checks](reports/conversion-validation.md).
 
 ### Export to a folder
 
@@ -365,7 +402,7 @@ also drops edited filenames. The details pane's current book is independent.
 
 1. Choose **Convert … and review** or **Review … selected**. Hanni creates
    missing AZW3 assets locally. Completed conversions remain in the library
-   even if you cancel the send. TXT editions send the original text.
+   even if you cancel the send. AZW3 is preferred when available.
 2. Check the Kindle, free space and filenames. Edit stems without extensions.
    Repeated or invalid destinations block sending. The new-file total does
    not include thumbnails. The helper checks actual space before each write.
@@ -391,7 +428,7 @@ also drops edited filenames. The details pane's current book is independent.
 1. Connect one unlocked Kindle with a USB data cable. Enable file transfer
    if prompted and close any file manager using the reader.
 2. Choose **Send to Kindle…**. For an imported EPUB, first create the AZW3
-   copy. For a TXT original Hanni sends the TXT even if an EPUB exists.
+   copy. Hanni prefers AZW3, then the original UTF-8 TXT.
 3. Review free space and the filename under `documents/`. Choose **Send
    and verify** and keep USB connected until Hanni reports the result.
 4. Disconnect after verification and check the Kindle library. A verified

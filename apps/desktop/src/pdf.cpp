@@ -379,6 +379,58 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  if (mode == "batch") {
+    // Request/response service for conversion: "words N" returns positioned
+    // text and "render N W H SPLIT" returns an RGBA raster fitted in the box.
+    // Landscape pages get a doubled box when SPLIT is 1 so halves stay sharp.
+    std::string command;
+    if (!send({{"pages", doc->numPages()},
+               {"title", doc->title().simplified().left(512)},
+               {"author", doc->author().simplified().left(256)}}))
+      return 3;
+    while (true) {
+      alarm(0);
+      if (!std::getline(std::cin, command) || command.size() > 128)
+        return 0;
+      alarm(40);
+      auto f = QString::fromStdString(command).split(' ');
+      int i = f.value(1).toInt();
+      if (i < 0 || i >= doc->numPages())
+        return 3;
+      auto page = doc->page(i);
+      if (!page)
+        return 3;
+      auto size = dimensions(*page);
+      if (f.value(0) == "words") {
+        Array words;
+        for (const auto &box : page->textList()) {
+          auto word = box->text().simplified();
+          auto r = box->boundingBox();
+          if (word.isEmpty() || words.size() >= 40000)
+            continue;
+          words.append(Array{r.x(), r.y(), r.width(), r.height(), word});
+        }
+        if (!send({{"w", size.width()}, {"h", size.height()}, {"words", words}}))
+          return 3;
+      } else if (f.value(0) == "render") {
+        double bw = f.value(2).toInt(), bh = f.value(3).toInt();
+        if (bw < 16 || bh < 16 || bw > 4096 || bh > 4096)
+          return 3;
+        if (f.value(4) == "1" && size.width() > size.height() * 1.2)
+          bw *= 2;
+        double dpi = 72 * std::min(bw / size.width(), bh / size.height());
+        if (size.width() * dpi / 72 * size.height() * dpi / 72 > 40e6)
+          return 3;
+        auto img = page->renderToImage(dpi, dpi);
+        if (img.isNull() || img.width() > 8192 || img.height() > 8192)
+          return 3;
+        img = img.convertToFormat(QImage::Format_RGBA8888);
+        if (!send({{"w", img.width()}, {"h", img.height()}}, img))
+          return 3;
+      } else
+        return 3;
+    }
+  }
   View view(*doc);
   while (true) {
     alarm(0);

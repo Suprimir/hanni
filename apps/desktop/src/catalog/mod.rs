@@ -1,14 +1,24 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
+pub mod advanced;
 mod azw3;
 mod decoder;
 mod fiction;
 pub mod literature;
 pub mod mobipocket;
+pub mod plates;
+pub mod proof;
+pub mod quality;
+pub mod queue;
+pub mod rebuild;
+pub mod restyle;
+pub mod volumes;
+pub mod writers;
 pub use azw3::kindle_cover;
 pub mod conversion;
 mod destination;
 pub use destination::Destination;
 pub mod export;
+pub mod formats;
 mod import;
 pub use import::ImportPlan;
 pub mod fixed;
@@ -20,7 +30,7 @@ mod sidecar;
 mod storage;
 
 use crate::layout::key;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::{
     fs::{self, File},
     io,
@@ -30,6 +40,14 @@ use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("This source and output combination is not supported. Choose a compatible format.")]
+    Route,
+    #[error("OCR unavailable: {0}")]
+    Ocr(String),
+    #[error("PDF output requires hanni-print and Qt 6.")]
+    PrintEngine,
+    #[error("This PDF has no readable text. Enable OCR or keep fixed pages.")]
+    Scan,
     #[error("The destination changed or disconnected. Reconnect it and select the folder again.")]
     DestinationChanged,
     #[error(
@@ -47,7 +65,7 @@ pub enum Error {
     #[error("Export cancelled. No final copy was created.")]
     ExportCancelled,
     #[error(
-        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or UTF-8 TXT."
+        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or TXT."
     )]
     UnsupportedExport,
     #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
@@ -60,7 +78,9 @@ pub enum Error {
     Comic,
     #[error("Comics require hanni-comic, Qt 6 image codecs and libarchive.")]
     ComicEngine,
-    #[error("Choose non-empty UTF-8 prose up to 8 MiB without binary or invalid XML characters.")]
+    #[error(
+        "Choose non-empty text up to 8 MiB. For older encodings, use Convert books and select the encoding."
+    )]
     Text,
     #[error("Could not preserve this EPUB as a Kindle book. Check its contents and cover.")]
     KindleFormat,
@@ -110,7 +130,7 @@ pub enum Error {
     Busy,
     #[error("The book is missing or the supplied metadata is invalid.")]
     Invalid,
-    #[error("Cannot read this file ({0:?}). Choose a UTF-8 TXT or unprotected EPUB or skip it.")]
+    #[error("Cannot read this file ({0:?}). Choose a TXT or unprotected EPUB or skip it.")]
     Preview(hanni_core::PreviewError),
     #[error("The destination is occupied or the file changed. Check the library copy and retry.")]
     Conflict,
@@ -142,6 +162,11 @@ pub struct LibraryBook {
     pub generated: Option<String>,
     pub source_size: u64,
     pub generated_size: Option<u64>,
+    /// Asset to send to a Kindle: an AZW3 original, else the newest AZW3 derivative.
+    pub azw3: Option<String>,
+    pub azw3_size: Option<u64>,
+    /// Distinct stored formats, original first, in lowercase.
+    pub stored: Vec<String>,
 }
 
 impl LibraryBook {
@@ -153,17 +178,30 @@ impl LibraryBook {
         }
     }
     pub fn formats(&self) -> String {
+        if !self.stored.is_empty() {
+            return self.stored.join(" + ").to_uppercase();
+        }
         if self.generated.is_some() {
             format!("{} + {}", self.format, self.output_format()).to_uppercase()
         } else {
             self.format.to_uppercase()
         }
     }
+    /// AZW3 whenever any is stored (original or generated); otherwise TXT originals.
     pub fn kindle_format(&self) -> Option<&'static str> {
-        match self.format.as_str() {
-            "txt" => Some("txt"),
-            "epub" if self.generated.is_some() => Some("azw3"),
-            _ => None,
+        if self.azw3.is_some() {
+            Some("azw3")
+        } else if self.format == "txt" {
+            Some("txt")
+        } else {
+            None
+        }
+    }
+    /// Size of the file that would be sent to the Kindle.
+    pub fn kindle_size(&self) -> u64 {
+        match self.kindle_format() {
+            Some("azw3") => self.azw3_size.unwrap_or_default(),
+            _ => self.source_size,
         }
     }
 }
@@ -174,10 +212,20 @@ pub enum ImportOutcome {
     Duplicate(String),
 }
 
+// Drop after the connection. A helper forked concurrently may still hold
+// a duplicate file descriptor until exec; closing our descriptor alone
+// would then briefly leave this library locked after a clean shutdown.
+struct LibraryLock(File);
+impl Drop for LibraryLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct Catalog {
     db: Connection,
     books: PathBuf,
-    _lock: File,
+    _lock: LibraryLock,
     pub recovery_issues: Vec<String>,
 }
 
@@ -227,7 +275,7 @@ impl Catalog {
         let mut catalog = Self {
             db,
             books,
-            _lock: lock,
+            _lock: LibraryLock(lock),
             recovery_issues: Vec::new(),
         };
         catalog.resume()?;
@@ -259,10 +307,20 @@ impl Catalog {
                               ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), b.created_at),
                     coalesce((SELECT a.format FROM asset a WHERE a.book_id=b.id
                               ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), ''),
-                    (SELECT id FROM asset WHERE book_id=b.id AND conversion IS NOT NULL ORDER BY id LIMIT 1),
-                    coalesce((SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NULL ORDER BY added_at,id LIMIT 1),0),
-                    (SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NOT NULL ORDER BY id LIMIT 1)
+                    coalesce((SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NULL ORDER BY added_at,id LIMIT 1),0)
              FROM book b ORDER BY b.sort_title,b.id",
+        )?;
+        // The legacy counterpart of the original (EPUB <-> AZW3), newest first, never the original.
+        let mut kindle = self.db.prepare(
+            "SELECT id,size_bytes FROM asset WHERE book_id=?1 AND format='azw3'
+             ORDER BY conversion IS NOT NULL,added_at DESC,rowid DESC LIMIT 1",
+        )?;
+        let mut stored = self.db.prepare(
+            "SELECT format FROM asset WHERE book_id=?1 ORDER BY conversion IS NOT NULL,added_at,rowid",
+        )?;
+        let mut generated = self.db.prepare(
+            "SELECT id,size_bytes FROM asset WHERE book_id=?1 AND conversion IS NOT NULL AND format=?2
+             ORDER BY added_at DESC,rowid DESC LIMIT 1",
         )?;
         let mut authors = self.db.prepare(
             "SELECT p.display_name FROM contribution c JOIN contributor p ON p.id=c.contributor_id
@@ -277,14 +335,44 @@ impl Catalog {
                 favorite: r.get(2)?,
                 added_at: r.get(3)?,
                 format: r.get(4)?,
-                generated: r.get(5)?,
-                source_size: r.get(6)?,
-                generated_size: r.get(7)?,
+                generated: None,
+                source_size: r.get(5)?,
+                generated_size: None,
+                azw3: None,
+                azw3_size: None,
+                stored: Vec::new(),
             })
         })?;
         let mut out = Vec::new();
         for row in rows {
             let mut book = row?;
+            if let Some((asset, size)) = kindle
+                .query_row([&book.id], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?))
+                })
+                .optional()?
+            {
+                book.azw3 = Some(asset);
+                book.azw3_size = Some(size);
+            }
+            for format in stored
+                .query_map([&book.id], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+            {
+                if !book.stored.contains(&format) {
+                    book.stored.push(format);
+                }
+            }
+            let wanted = book.output_format();
+            if let Some((asset, size)) = generated
+                .query_row(params![book.id, wanted], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?))
+                })
+                .optional()?
+            {
+                book.generated = Some(asset);
+                book.generated_size = Some(size);
+            }
             let names = authors
                 .query_map([&book.id], |r| r.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -375,7 +463,6 @@ impl Catalog {
     /// Editing an edition must not rename a person on other editions.
     /// A changed primary credit gets a new identity, keeping other roles and positions.
     pub fn edit_details(&mut self, id: &str, title: &str, author: &str) -> Result<()> {
-        use rusqlite::OptionalExtension;
         let title = title.trim();
         let author = author.trim();
         let tx = self.db.transaction()?;

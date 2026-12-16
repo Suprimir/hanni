@@ -113,6 +113,15 @@ impl Catalog {
 
     pub(super) fn reader_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
         let path = self.file_for(id, asset)?;
+        if path.extension().is_some_and(|ext| ext == "txt") {
+            let (bytes, hash) = self.verified_binary(id, asset, 8 << 20, Error::Text)?;
+            let epub = super::rebuild::text(
+                &bytes,
+                &serde_json::json!({"keep_lines":true}),
+                &std::sync::atomic::AtomicBool::new(false),
+            )?;
+            return Ok((super::azw3::parse_epub(&epub)?, hash));
+        }
         if super::literature::format(&path).is_some() {
             return self.literature_reader(id, asset);
         }
