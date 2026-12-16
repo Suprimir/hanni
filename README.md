@@ -1,7 +1,7 @@
 # Hanni
 
-**Hanni 0.9.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
-EPUB 3, PDF and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
+**Hanni 0.9.0-alpha.2** is an offline desktop library for unprotected EPUB 2,
+EPUB 3, PDF, MOBI, AZW3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
@@ -58,7 +58,7 @@ cargo build --release --locked -p hanni-desktop
 
 The first build needs the dependencies in `Cargo.lock`. Once built, Hanni
 does not need a network connection. Run the executable directly or pass an
-explicit library folder and optional EPUB, PDF or TXT files to review:
+explicit library folder and optional EPUB, PDF, MOBI, AZW3 or TXT files to review:
 
 ```sh
 ./target/release/hanni-desktop ./local/demo-library "path/to/book.epub"
@@ -70,13 +70,13 @@ can use it at a time. If opening fails, **Choose library folder** selects
 another root for the current session. Pass that path again on the next run.
 
 **Upgrading:** back up the entire folder before opening a development
-catalog. Versions 1–4 migrate to schema 5 automatically in a transaction.
+catalog. Versions 1–5 migrate to schema 6 automatically in a transaction.
 Older builds cannot open the upgraded catalog. To roll back, use the old
 build with the untouched backup. Imports from schemas 1 and 2 have no recorded source path.
 
 ### Add, find and open books
 
-1. Choose **Add books** and select one or more EPUB, PDF or TXT files. Review the title,
+1. Choose **Add books** and select one or more EPUB, PDF, MOBI, AZW3 or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
@@ -93,6 +93,21 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    reader. **Show library copy** locates it in the file manager. **Show
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
+
+### Read MOBI and AZW3
+
+Add a DRM-free MOBI or AZW3 up to 64 MiB. Choose **Read in Hanni** (Ctrl+R).
+Hanni verifies the original and prepares an EPUB in memory. Search, notes,
+bookmarks and reading position belong to the original edition. Legacy MOBI
+layout may change; KF8 keeps publisher styles where available.
+
+**Convert to EPUB…** previews the contents. **Create EPUB** adds a separate
+file to the same entry. **Export to folder…** lets you choose either format.
+Direct USB transfer is for TXT and AZW3 generated from EPUB.
+
+Keep the matching `hanni-kindle-book` executable next to `hanni-desktop`.
+The build above produces both. Decoding runs locally without Calibre or
+an Amazon account. Protected books are rejected.
 
 ### Read a PDF inside Hanni (Linux)
 

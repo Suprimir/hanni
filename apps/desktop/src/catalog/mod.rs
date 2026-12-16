@@ -1,5 +1,6 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
 mod azw3;
+pub mod mobipocket;
 pub use azw3::kindle_cover;
 pub mod conversion;
 mod destination;
@@ -43,7 +44,7 @@ pub enum Error {
     #[error("Export cancelled. No final copy was created.")]
     ExportCancelled,
     #[error(
-        "This format or protection is unsupported. Choose an unprotected EPUB, PDF or UTF-8 TXT."
+        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, MOBI, AZW3 or UTF-8 TXT."
     )]
     UnsupportedExport,
     #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
@@ -54,6 +55,10 @@ pub enum Error {
     Text,
     #[error("Could not preserve this EPUB as a Kindle book. Check its contents and cover.")]
     KindleFormat,
+    #[error("Cannot read this Kindle book. Choose a valid DRM-free MOBI or AZW3 up to 64 MiB.")]
+    Mobipocket,
+    #[error("Kindle book support requires hanni-kindle-book beside hanni-desktop.")]
+    Decoder,
     #[error(
         "Could not read this EPUB. Choose a reflowable, unprotected EPUB up to 64 MiB or use an external reader."
     )]
@@ -115,7 +120,7 @@ pub struct LibraryBook {
     pub favorite: bool,
     /// Unix seconds when the first asset was added (book creation time if it has none).
     pub added_at: i64,
-    /// Format of the first asset ("txt", "epub" or "pdf"); empty when none.
+    /// Format of the first asset (original file); empty when none.
     pub format: String,
     pub generated: Option<String>,
     pub source_size: u64,
@@ -318,7 +323,7 @@ impl Catalog {
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_ascii_lowercase);
-        if !matches!(format.as_str(), "epub" | "pdf" | "txt" | "azw3")
+        if !matches!(format.as_str(), "epub" | "pdf" | "txt" | "azw3" | "mobi")
             || extension.as_deref() != Some(&format)
         {
             return Err(Error::Conflict);

@@ -58,7 +58,7 @@ impl State {
         };
         let name = TextEdit::new(suggested_name(&book.title));
         self.export = Some(Export {
-            use_generated: book.generated.is_some() && book.format == "txt",
+            use_generated: book.generated.is_some() && book.output_format() == "epub",
             book,
             name,
             folder: None,
@@ -458,7 +458,7 @@ fn main() {
         .is_some_and(|arg| arg == "--help" || arg == "-h")
     {
         println!(
-            "Usage: hanni-desktop [LIBRARY [BOOK.epub|BOOK.pdf|BOOK.txt ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
+            "Usage: hanni-desktop [LIBRARY [BOOK.epub|BOOK.pdf|BOOK.mobi|BOOK.azw3|BOOK.txt ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
         );
         return;
     }

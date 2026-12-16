@@ -87,6 +87,10 @@ impl Catalog {
             path,
             if ext.eq_ignore_ascii_case("txt") {
                 BookFormat::Txt
+            } else if ext.eq_ignore_ascii_case("mobi") {
+                BookFormat::Mobi
+            } else if ext.eq_ignore_ascii_case("azw3") {
+                BookFormat::Azw3
             } else if ext.eq_ignore_ascii_case("pdf") {
                 BookFormat::Pdf
             } else {
@@ -104,7 +108,9 @@ impl Catalog {
             return Err(Error::Invalid);
         }
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
-        let book = if matches!(format, BookFormat::Pdf) {
+        let book = if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
+            super::mobipocket::preview(&mut source, &path)?
+        } else if matches!(format, BookFormat::Pdf) {
             let pdf = super::pdf::Pdf::open(super::pdf::bytes(&mut source)?)?;
             hanni_core::Preview {
                 title: if pdf.title.is_empty() {
@@ -263,7 +269,12 @@ impl Catalog {
             params![job, key(&title)],
         )?;
         tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,source_path)
-                    SELECT asset_id,book_id,filename,?2,CASE WHEN lower(substr(filename,-4))='.txt' THEN 'txt' WHEN lower(substr(filename,-4))='.pdf' THEN 'pdf' ELSE 'epub' END,size_bytes,sha256,source_path FROM import_job WHERE id=?1",
+                    SELECT asset_id,book_id,filename,?2,CASE
+                    WHEN lower(substr(filename,-4))='.txt' THEN 'txt'
+                    WHEN lower(substr(filename,-4))='.pdf' THEN 'pdf'
+                    WHEN lower(substr(filename,-5))='.mobi' THEN 'mobi'
+                    WHEN lower(substr(filename,-5))='.azw3' THEN 'azw3'
+                    ELSE 'epub' END,size_bytes,sha256,source_path FROM import_job WHERE id=?1",
                    params![job,key(&filename)])?;
         if let Some(author) = author {
             append_credit(
@@ -304,7 +315,7 @@ impl Catalog {
                 component(&filename)?;
                 let dir = self.books.join(&folder);
                 if dir.is_symlink()
-                    || ![".epub", ".txt", ".pdf"]
+                    || ![".epub", ".txt", ".pdf", ".mobi", ".azw3"]
                         .iter()
                         .any(|ext| filename.to_ascii_lowercase().ends_with(ext))
                 {

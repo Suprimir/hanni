@@ -20,6 +20,9 @@ const MAX_DECODE_ALLOC: u64 = 256 * 1024 * 1024;
 
 /// Returns the cover resized to fit within 380x570 as RGBA pixels.
 pub fn read(path: &Path) -> Option<image::RgbaImage> {
+    if hanni_desktop::catalog::mobipocket::supported(path) {
+        return thumbnail(&hanni_desktop::catalog::mobipocket::cover(path).ok()?);
+    }
     if path.extension().is_some_and(|x| x == "pdf") {
         return hanni_desktop::catalog::pdf::cover(File::open(path).ok()?).ok();
     }

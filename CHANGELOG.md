@@ -6,6 +6,15 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.9.0-alpha.2] - 2026-12-15
+
+### Added
+
+- Import and read DRM-free MOBI and AZW3 with covers, navigation, search,
+  notes and resume. Convert locally to EPUB and export either copy.
+- Migrate existing libraries to schema 6, preserving asset identities,
+  conversion history and reading data.
+
 ## [0.9.0-alpha.1] - 2026-12-15
 
 ### Added

@@ -9,6 +9,8 @@ pub enum BookFormat {
     Txt,
     Epub,
     Pdf,
+    Mobi,
+    Azw3,
 }
 
 impl BookFormat {
@@ -17,6 +19,8 @@ impl BookFormat {
             Self::Txt => "txt",
             Self::Epub => "epub",
             Self::Pdf => "pdf",
+            Self::Mobi => "mobi",
+            Self::Azw3 => "azw3",
         }
     }
 }

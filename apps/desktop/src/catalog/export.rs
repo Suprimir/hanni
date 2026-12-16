@@ -25,6 +25,7 @@ pub fn suggested_name(title: &str) -> String {
                 || ext.eq_ignore_ascii_case("pdf")
                 || ext.eq_ignore_ascii_case("txt")
                 || ext.eq_ignore_ascii_case("azw3")
+                || ext.eq_ignore_ascii_case("mobi")
         })
         .map_or(title, |(base, _)| base);
     portable(base, 160)
@@ -197,6 +198,7 @@ impl Catalog {
             Some("txt") => "txt",
             Some("pdf") => "pdf",
             Some("azw3") => "azw3",
+            Some("mobi") => "mobi",
             _ => return Err(Error::UnsupportedExport),
         };
         let path = pinned.join(format!("{stem}.{ext}"));

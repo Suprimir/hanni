@@ -94,8 +94,14 @@ fn add(_: &mut State, tx: &mut Tx) {
         FileDialogOptions {
             title: "Add books".into(),
             filters: vec![(
-                "EPUB, PDF and TXT books".into(),
-                vec!["epub".into(), "pdf".into(), "txt".into()],
+                "EPUB, PDF, MOBI, AZW3 and TXT books".into(),
+                vec![
+                    "epub".into(),
+                    "pdf".into(),
+                    "mobi".into(),
+                    "azw3".into(),
+                    "txt".into(),
+                ],
             )],
             add_to_recent: false,
             ..Default::default()
@@ -366,7 +372,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .wrap_anywhere()
                     .w_full(),
             );
-        if matches!(b.format.as_str(), "epub" | "pdf")
+        if matches!(b.format.as_str(), "epub" | "pdf" | "mobi" | "azw3")
             || (b.format == "txt" && b.generated.is_some())
         {
             body = body.child(
@@ -406,7 +412,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 )
                 .description(format!("Available formats: {}", b.formats())),
             );
-        } else if matches!(b.format.as_str(), "txt" | "epub") {
+        } else if matches!(b.format.as_str(), "txt" | "epub" | "mobi" | "azw3") {
             body = body.child(
                 action(
                     "convert",
@@ -442,7 +448,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 action("export", "Export to folder…", p, State::start_export).border(1., p.line),
             );
         #[cfg(target_os = "linux")]
-        if b.format != "pdf" {
+        if matches!(b.format.as_str(), "txt" | "epub") {
             body = body.child(
                 action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
             );
@@ -635,7 +641,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
         let msg = if !s.ready {
             &s.status
         } else if s.books.is_empty() {
-            "Add EPUB, PDF or TXT books to start your library."
+            "Add EPUB, PDF, MOBI, AZW3 or TXT books to start your library."
         } else {
             "No matching books."
         };
@@ -875,7 +881,9 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
         } else {
             &e.book.format
         };
-        let reason = if ext == "azw3" {
+        let reason = if matches!(ext, "mobi" | "azw3") && !e.use_generated {
+            "Copy the original Kindle book without changing it."
+        } else if ext == "azw3" {
             "AZW3 is the converted copy for Kindle."
         } else if ext == "pdf" {
             "PDF keeps its original page layout."
@@ -926,7 +934,7 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 )
                 .border(1., p.line),
             )
-        } else if matches!(ext, "txt" | "epub") {
+        } else if matches!(ext, "txt" | "epub" | "mobi" | "azw3") {
             body = body.child(
                 action(
                     "convert",
@@ -1101,6 +1109,8 @@ fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
         .child(heading(
             if azw3 {
                 "EPUB to Kindle (AZW3)"
+            } else if c.preview.kindle_source {
+                "Kindle book to EPUB"
             } else {
                 "TXT to EPUB 3"
             },
@@ -1116,6 +1126,17 @@ fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
             }
             .into(),
         ));
+    } else if c.preview.kindle_source {
+        let sections = c.preview.chapters;
+        body = body.child(line(format!(
+            "{sections} sections. Keep the original Kindle file and add an EPUB to this edition."
+        )));
+        if !c.preview.sample.is_empty() {
+            body = body
+                .child(label("Contents preview", 14., p.soft))
+                .child(line(c.preview.sample.clone()));
+        }
+        body = body.child(primary("create", "Create EPUB", p, State::convert));
     } else if azw3 {
         let summary = if c.preview.chapters == 0 {
             "No table of contents found. The Kindle copy may lack chapter navigation.".to_string()

@@ -11,6 +11,30 @@ use uuid::Uuid;
 
 const MAX: u64 = 64 * 1024 * 1024;
 
+pub(super) fn parse_epub(bytes: &[u8]) -> Result<Book> {
+    let mut file = std::io::Cursor::new(bytes);
+    check_epub(&mut file)?;
+    file.rewind()?;
+    let mut archive = zip::ZipArchive::new(&mut file)?;
+    if archive.len() > 10000 {
+        return Err(Error::KindleLimit);
+    }
+    let mut total = 0u64;
+    for i in 0..archive.len() {
+        let entry = archive.by_index_raw(i)?;
+        total = total.saturating_add(entry.size());
+        if total > 4 * MAX || entry.size() > MAX {
+            return Err(Error::KindleLimit);
+        }
+    }
+    drop(archive);
+    let book = Book::from_bytes(bytes, Format::Epub).map_err(|_| Error::KindleFormat)?;
+    if book.spine().is_empty() {
+        return Err(Error::KindleFormat);
+    }
+    Ok(book)
+}
+
 fn labels(entries: &[TocEntry]) -> Vec<&str> {
     let mut stack: Vec<_> = entries.iter().rev().collect();
     let mut names = Vec::new();
@@ -36,27 +60,7 @@ impl Catalog {
 
     pub(super) fn epub_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
         let (bytes, hash) = self.verified_binary(id, asset, MAX, Error::KindleLimit)?;
-        let mut file = std::io::Cursor::new(&bytes);
-        check_epub(&mut file)?;
-        file.rewind()?;
-        let mut archive = zip::ZipArchive::new(&mut file)?;
-        if archive.len() > 10000 {
-            return Err(Error::KindleLimit);
-        }
-        let mut total = 0u64;
-        for i in 0..archive.len() {
-            let entry = archive.by_index_raw(i)?;
-            total = total.saturating_add(entry.size());
-            if total > 4 * MAX || entry.size() > MAX {
-                return Err(Error::KindleLimit);
-            }
-        }
-        drop(archive);
-        let book = Book::from_bytes(&bytes, Format::Epub).map_err(|_| Error::KindleFormat)?;
-        if book.spine().is_empty() {
-            return Err(Error::KindleFormat);
-        }
-        Ok((book, hash))
+        Ok((parse_epub(&bytes)?, hash))
     }
 
     pub(super) fn preview_azw3(&self, id: &str) -> Result<Preview> {
@@ -64,6 +68,7 @@ impl Catalog {
         let entries = labels(book.toc());
         Ok(Preview {
             azw3: true,
+            kindle_source: false,
             chapters: entries.len(),
             first_heading: entries.first().map(|s| s.to_string()),
             sample: entries

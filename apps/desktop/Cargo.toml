@@ -23,3 +23,6 @@ unicode-normalization = "0.1.26"
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 fs2 = "0.4.3"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

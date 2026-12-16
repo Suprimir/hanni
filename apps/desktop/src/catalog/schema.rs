@@ -1,10 +1,10 @@
-//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v5).
+//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v6).
 
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 
 /// "HANI": identifies a database as a Hanni catalog.
 const APPLICATION_ID: i32 = 0x4841_4E49;
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 /// Algorithm that produced the stored `*_key` columns (see catalog_meta).
 const KEY_ALGORITHM: &str = "1";
 const MIGRATION_001: &str = include_str!("001.sql");
@@ -18,6 +18,7 @@ enum State {
     V2,
     V3,
     V4,
+    V5,
     Current,
 }
 
@@ -48,6 +49,7 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
                     2 => State::V2,
                     3 => State::V3,
                     4 => State::V4,
+                    5 => State::V5,
                     _ => State::Current,
                 })
             }
@@ -106,6 +108,10 @@ fn upgrade_v3(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 }
 fn upgrade_v4(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("005.sql"))?;
+    upgrade_v5(tx)
+}
+fn upgrade_v5(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("006.sql"))?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)
 }
 
@@ -118,6 +124,7 @@ fn migrate(conn: &mut Connection, base: &str) -> rusqlite::Result<()> {
         State::V2 => upgrade_v2(&tx)?,
         State::V3 => upgrade_v3(&tx)?,
         State::V4 => upgrade_v4(&tx)?,
+        State::V5 => upgrade_v5(&tx)?,
         State::Current => {}
     }
     tx.commit() // dropping `tx` on any error above rolls everything back
@@ -233,10 +240,47 @@ mod tests {
     }
 
     #[test]
+    fn schema_five_keeps_kindle_copies_and_reading_data() {
+        let mut c = Connection::open_in_memory().unwrap();
+        for migration in [
+            MIGRATION_001,
+            MIGRATION_002,
+            include_str!("003.sql"),
+            include_str!("004.sql"),
+            include_str!("005.sql"),
+        ] {
+            c.execute_batch(migration).unwrap();
+        }
+        c.execute_batch("INSERT INTO catalog_meta(key,value) VALUES ('key_algorithm','1'),('notes:v1:layout:v1:test','saved'); PRAGMA user_version=5;").unwrap();
+        c.pragma_update(None, "application_id", APPLICATION_ID)
+            .unwrap();
+        let b = book(&c, 1);
+        asset(&c, 2, &b, "book.epub", SHA).unwrap();
+        asset(&c, 3, &b, "book.azw3", SHA).unwrap();
+        c.execute(
+            "UPDATE asset SET format='azw3',conversion=json_object('converter','boko') WHERE id=?1",
+            [id(3)],
+        )
+        .unwrap();
+        initialize(&mut c).unwrap();
+        let unchanged: bool = c
+            .query_row(
+                "SELECT (SELECT count(*) FROM asset)=2 AND
+             EXISTS(SELECT 1 FROM asset WHERE id=?1 AND book_id=?2 AND sha256=?3
+             AND format='azw3' AND json_extract(conversion,'$.converter')='boko')
+             AND (SELECT value FROM catalog_meta WHERE key='notes:v1:layout:v1:test')='saved'",
+                rusqlite::params![id(3), b, SHA],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(unchanged);
+        assert_eq!(pragma(&c, "user_version"), 6);
+    }
+    #[test]
     fn fresh_database_is_stamped_and_idempotent() {
         let mut c = open();
         assert_eq!(pragma(&c, "application_id"), APPLICATION_ID as i64);
-        assert_eq!(pragma(&c, "user_version"), 5);
+        assert_eq!(pragma(&c, "user_version"), SCHEMA_VERSION as i64);
         assert_eq!(pragma(&c, "foreign_keys"), 1);
         let alg: String = c
             .query_row(
@@ -294,9 +338,10 @@ mod tests {
     #[test]
     fn rejects_future_version_without_changes() {
         let mut c = open();
-        c.pragma_update(None, "user_version", 6).unwrap();
+        c.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
         assert_eq!(code(initialize(&mut c)), ErrorCode::SchemaChanged);
-        assert_eq!(pragma(&c, "user_version"), 6);
+        assert_eq!(pragma(&c, "user_version"), SCHEMA_VERSION as i64 + 1);
     }
 
     #[test]
@@ -311,7 +356,7 @@ mod tests {
         assert_eq!(pragma(&c, "application_id"), 0);
         assert_eq!(pragma(&c, "user_version"), 0);
         initialize(&mut c).unwrap(); // retry succeeds
-        assert_eq!(pragma(&c, "user_version"), 5);
+        assert_eq!(pragma(&c, "user_version"), SCHEMA_VERSION as i64);
     }
 
     #[test]

@@ -363,7 +363,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         }
                         match result {
                             Ok(preview) => {
-                                let azw3 = preview.azw3;
+                                let direct = preview.azw3 || preview.kindle_source;
                                 s.conversion = Some(crate::Conversion {
                                     id,
                                     preview,
@@ -371,7 +371,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                                     cancel: None,
                                 });
                                 s.status.clear();
-                                tx.focus(if azw3 { "create" } else { "language" }, true)
+                                tx.focus(if direct { "create" } else { "language" }, true)
                             }
                             Err(e) => {
                                 s.status = e.to_string();

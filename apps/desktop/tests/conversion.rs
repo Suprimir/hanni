@@ -222,6 +222,140 @@ fn epub_to_kf8_preserves_navigation_source_and_verified_export() {
     assert_eq!(receipt.path, out.join("Test.azw3"));
     assert_eq!(fs::read(&copy).unwrap(), fs::read(receipt.path).unwrap());
     assert_eq!(db.verified_azw3(&id, &kf).unwrap().1, receipt.sha256);
+    let mut imported = Catalog::open(&dir.path().join("kf8")).unwrap();
+    let edition = import(&mut imported, &copy);
+    let source_book = imported.open_reader(&edition, None).unwrap();
+    let layout = imported.layout(&source_book).unwrap();
+    assert!(layout.sections.iter().any(|s| s.2.contains("El río")));
+    let new_asset = imported
+        .convert(&edition, Settings::default(), &flag)
+        .unwrap();
+    let restored = imported.open_reader(&edition, Some(&new_asset)).unwrap();
+    assert_eq!(
+        imported.layout(&restored).unwrap().sections,
+        layout.sections
+    );
+    assert_eq!(
+        imported.library_books().unwrap()[0].formats(),
+        "AZW3 + EPUB"
+    );
+    assert_eq!(
+        fs::read(imported.verified_path(&edition).unwrap()).unwrap(),
+        fs::read(&copy).unwrap()
+    );
     fs::write(copy, b"modified").unwrap();
     assert!(matches!(db.verified_azw3(&id, &kf), Err(Error::Damaged)));
+}
+
+// Minimal PDB with one uncompressed PalmDOC text record. No external fixtures.
+fn mobi6() -> Vec<u8> {
+    let text=b"<html><head><title>Coast</title></head><body><p>Coastal winds drive ocean currents.</p></body></html>";
+    let mut pdb = vec![0u8; 96];
+    pdb[..5].copy_from_slice(b"Coast");
+    pdb[60..68].copy_from_slice(b"BOOKMOBI");
+    pdb[76..78].copy_from_slice(&2u16.to_be_bytes());
+    pdb[78..82].copy_from_slice(&96u32.to_be_bytes());
+    let mut header = vec![0u8; 248];
+    header[0..2].copy_from_slice(&1u16.to_be_bytes());
+    header[8..10].copy_from_slice(&1u16.to_be_bytes());
+    header[10..12].copy_from_slice(&4096u16.to_be_bytes());
+    header[16..20].copy_from_slice(b"MOBI");
+    for (offset, value) in [
+        (4, text.len() as u32),
+        (20, 232),
+        (24, 2),
+        (28, 65001),
+        (36, 6),
+        (84, 248),
+        (88, 5),
+        (104, 6),
+        (108, u32::MAX),
+        (244, u32::MAX),
+    ] {
+        header[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    header.extend_from_slice(b"Coast");
+    pdb.extend(header);
+    let start = pdb.len() as u32;
+    pdb[86..90].copy_from_slice(&start.to_be_bytes());
+    pdb.extend(text);
+    pdb
+}
+
+#[test]
+fn mobi_reads_without_publishing_then_exports_both_formats() {
+    use hanni_desktop::catalog::notebook::find;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("Source.MOBI");
+    let bytes = mobi6();
+    fs::write(&path, &bytes).unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let id = import(&mut db, &path);
+    assert_eq!(
+        db.plan_import(&path).unwrap().duplicate_id(),
+        Some(id.as_str())
+    );
+    let publication = db.open_reader(&id, None).unwrap();
+    let layout = db.layout(&publication).unwrap();
+    assert_eq!(
+        find(&publication.images, &layout.sections, "OCEAN").total,
+        1
+    );
+    let original = db.verified_path(&id).unwrap();
+    assert!(!original.with_extension("epub").exists());
+    let preview = db.preview_conversion(&id).unwrap();
+    assert!(preview.kindle_source && !preview.azw3);
+    assert!(matches!(
+        db.convert(&id, Settings::default(), &AtomicBool::new(true)),
+        Err(Error::Cancelled)
+    ));
+    let flag = AtomicBool::new(false);
+    let asset = db.convert(&id, Settings::default(), &flag).unwrap();
+    assert!(matches!(
+        db.convert(&id, Settings::default(), &flag),
+        Err(Error::Conflict)
+    ));
+    assert_eq!(db.library_books().unwrap()[0].formats(), "MOBI + EPUB");
+    let book = db.open_reader(&id, Some(&asset)).unwrap();
+    assert_eq!(
+        find(&book.images, &db.layout(&book).unwrap().sections, "winds").total,
+        1
+    );
+    assert_eq!(db.open_reader(&id, None).unwrap().key, publication.key);
+    let copy = db
+        .export_file(&id, None, dir.path(), "Export", |_| true)
+        .unwrap();
+    assert_eq!(copy.path.extension().unwrap(), "mobi");
+    assert_eq!(fs::read(copy.path).unwrap(), bytes);
+    let epub = db
+        .export_file(&id, Some(&asset), dir.path(), "Export", |_| true)
+        .unwrap();
+    assert_eq!(
+        fs::read(epub.path).unwrap(),
+        fs::read(db.verified_file(&id, Some(&asset)).unwrap()).unwrap()
+    );
+    assert_eq!(fs::read(&original).unwrap(), bytes);
+    fs::write(&original, b"modified").unwrap();
+    assert!(matches!(db.open_reader(&id, None), Err(Error::Damaged)));
+    assert_eq!(fs::read(path).unwrap(), bytes);
+}
+
+#[test]
+fn reject_protected_or_broken_palm_books_before_import() {
+    let dir = tempdir().unwrap();
+    let db = Catalog::open(&dir.path().join("library")).unwrap();
+    let mut protected = mobi6();
+    protected[96 + 13] = 2;
+    let mut broken = mobi6();
+    broken[86..90].copy_from_slice(&u32::MAX.to_be_bytes());
+    for (ext, data) in [
+        ("azw3", protected),
+        ("mobi", broken),
+        ("mobi", b"not a book".to_vec()),
+    ] {
+        let path = dir.path().join(format!("input.{ext}"));
+        fs::write(&path, data).unwrap();
+        assert!(matches!(db.plan_import(&path), Err(Error::Mobipocket)));
+    }
+    assert!(db.library_books().unwrap().is_empty());
 }

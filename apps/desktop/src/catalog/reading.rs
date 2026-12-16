@@ -112,11 +112,11 @@ impl Catalog {
     }
 
     pub(super) fn reader_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
-        if self
-            .file_for(id, asset)?
-            .extension()
-            .is_none_or(|x| x != "epub")
-        {
+        let path = self.file_for(id, asset)?;
+        if super::mobipocket::supported(&path) {
+            return self.kindle_reader(id, asset);
+        }
+        if path.extension().is_none_or(|x| x != "epub") {
             return Err(Error::Reader);
         }
         self.epub_source(id, asset).map_err(|e| match e {

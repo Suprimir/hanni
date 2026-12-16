@@ -126,3 +126,31 @@ text and first/middle/last pages of the generated sample, the 55-page GLM
 manual and the 42-page Ghostscript color management manual. A PDF requiring
 a password was rejected. The workspace passed 64 tests plus the Qt EPUB
 transport suite, formatting and Clippy.
+
+Luis confirmed the PDF reading experience on Linux before M5.2.
+
+## M5.2 — DRM-free Kindle books (Linux, 2026-12-15)
+
+The release decoder ran in a separate network namespace (`unshare -Urn`).
+Independent ZIP/XML checks verified covers, both navigation documents and
+their fragment targets, image sources and body-text matches.
+
+| Original | Sections | Contents links | Inline images | Matches |
+| --- | ---: | ---: | ---: | --- |
+| Alice's Adventures in Wonderland (Gutenberg 11, MOBI6) | 19 | 16 | 0 | rabbit: 56 |
+| Project Hail Mary (KF8) | 42 | 37 | 36 | computer: 109 |
+| Sunrise on the Reaping (KF8) | 44 | 6 | 41 | computer: 6 |
+
+All three managed original hashes matched the input SHA-256 values.
+A synthetic joint container with an EXTH 121 boundary selected the 42-section
+KF8 rendition. Setting encryption on the second header rejected it.
+
+Wayland and Orca checks covered import, search, bookmarks, conversion and
+MOBI resume after restart. A contents link opened Chapter I, and switching
+designs repaginated the chapter. On Sunrise, a note attached to the first
+search result persisted at section index 17, UTF-16 range 14414–14422.
+Screenshots are local only under `local/native/m52/`.
+
+The workspace passed 67 tests including schema 5 migration, malformed
+records, encryption, tampering, cancellation, conflicts and verified exports.
+Formatting, Clippy and the Qt publisher integration suite passed.

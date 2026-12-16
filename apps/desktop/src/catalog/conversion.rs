@@ -77,6 +77,7 @@ pub(super) fn check(cancel: &AtomicBool) -> Result<()> {
 
 pub struct Preview {
     pub azw3: bool,
+    pub kindle_source: bool,
     pub chapters: usize,
     pub sample: String,
     pub first_heading: Option<String>,
@@ -136,6 +137,9 @@ impl Catalog {
     }
 
     pub fn preview_conversion(&self, id: &str) -> Result<Preview> {
+        if super::mobipocket::supported(&self.asset_path(id)?) {
+            return self.preview_kindle_epub(id);
+        }
         if self
             .asset_path(id)?
             .extension()
@@ -148,6 +152,7 @@ impl Catalog {
         let first_heading = heads.next().map(|s| s.trim().to_owned());
         Ok(Preview {
             azw3: false,
+            kindle_source: false,
             chapters: usize::from(first_heading.is_some()) + heads.count(),
             first_heading,
             sample: text.trim().chars().take(300).collect(),
@@ -156,6 +161,9 @@ impl Catalog {
 
     pub fn convert(&mut self, id: &str, settings: Settings, cancel: &AtomicBool) -> Result<String> {
         check(cancel)?;
+        if super::mobipocket::supported(&self.asset_path(id)?) {
+            return self.convert_kindle_epub(id, cancel);
+        }
         if self
             .asset_path(id)?
             .extension()

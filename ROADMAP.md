@@ -205,7 +205,15 @@ and screen reader navigation and an unchanged book hash.
 - [x] Validate offline rendering, keyboard access, Orca and verified export.
   See [reader validation](reports/reader-validation.md).
 
-## Beyond M5.1 — Expand the ecosystem
+## M5.2 — DRM-free MOBI and AZW3
+
+- [x] Import metadata and covers, preserve originals and reject encrypted input.
+- [x] Read in the shared reader with search, annotations and resume.
+- [x] Preview and create a separate EPUB. Verify folder exports.
+- [x] Check Linux offline decoding and keyboard access with Orca.
+  See [reader validation](reports/reader-validation.md).
+
+## Beyond M5.2 — Expand the ecosystem
 
 Prioritize each addition against observed needs. Candidate areas include
 bulk organization, metadata enrichment, book editing, additional
