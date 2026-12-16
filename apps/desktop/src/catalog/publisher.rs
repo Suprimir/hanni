@@ -1,14 +1,15 @@
 //! The layout service shares the verified EPUB with the native fallback.
+use super::reading::Images;
 use super::{Catalog, Error, Result, reading::Publication};
 use rusqlite::OptionalExtension;
-use std::{collections::HashMap, io::Write, sync::Arc};
+use std::{collections::HashMap, io::Write};
 
 pub type Location = [i32; 10]; // section, text offset, then eight style options
 pub type Destination = (String, String, String); // path, fragment, title
 pub struct Publisher {
     pub notebook: super::notebook::Notebook,
     pub key: String,
-    book: Arc<boko::Book>,
+    pub book: Images,
     pub sections: Vec<Destination>,
     pub location: Location,
     pub legacy: i32,
@@ -17,8 +18,15 @@ pub struct Publisher {
 impl Catalog {
     pub fn layout(&self, publication: &Publication) -> Result<Publisher> {
         use super::reading::Block;
-        let book = publication.images.0.clone();
-        let sections = destinations(&book)?;
+        let book = publication.images.clone();
+        let sections = match &book {
+            Images::Epub(b) => destinations(b)?,
+            Images::Pdf(_) => publication
+                .sections
+                .iter()
+                .map(|s| (s.start.to_string(), String::new(), s.title.clone()))
+                .collect(),
+        };
         let key = publication.key.replacen("reader:v1:", "layout:v1:", 1);
         let read = |key: &str| {
             self.db
@@ -27,6 +35,25 @@ impl Catalog {
                 })
                 .optional()
         };
+        if matches!(book, Images::Pdf(_)) {
+            let mut location = read(&key)?
+                .and_then(|v| serde_json::from_str::<Location>(&v).ok())
+                .unwrap_or([0, 0, 1, 1, 100, 0, 0, 0, 0, 0]);
+            location[0] = location[0].clamp(0, sections.len() as i32 - 1);
+            location[1] = location[1].clamp(0, 1_001_000_000);
+            location[3] = location[3].clamp(0, 1);
+            location[4] = location[4].clamp(10, 300);
+            location[5] = location[5].clamp(0, 12288);
+            return Ok(Publisher {
+                notebook: self.notebook(&key)?,
+                key,
+                book,
+                sections,
+                location,
+                legacy: 0,
+                quote: String::new(),
+            });
+        }
         let p = publication.position;
         let mut legacy = 0;
         let mut quote = String::new();
@@ -151,12 +178,16 @@ fn destinations(book: &boko::Book) -> Result<Vec<Destination>> {
 }
 impl Publisher {
     pub fn stream(&self, out: &mut impl Write) -> Result<()> {
-        let files = self.book.list_assets();
+        let book = match &self.book {
+            Images::Epub(book) => book,
+            Images::Pdf(pdf) => return frame(out, &pdf.bytes, 256 << 20),
+        };
+        let files = book.list_assets();
         let header = serde_json::json!({"sections":self.sections,"count":files.len()});
         frame(out, header.to_string().as_bytes(), 16 << 20)?;
         let mut remaining = 256 << 20;
         for path in files {
-            let bytes = self.book.load_asset(path).map_err(|_| Error::Reader)?;
+            let bytes = book.load_asset(path).map_err(|_| Error::Reader)?;
             frame(out, path.as_bytes(), 65535)?;
             frame(out, &bytes, remaining.min(64 << 20))?;
             remaining -= bytes.len();

@@ -79,6 +79,24 @@ fn scan(xml: &str, targets: &[(usize, &str)], needle: &str, found: &mut Matches)
     let body = parsed
         .descendants()
         .find(|n| n.tag_name().name() == "body")?;
+    let nodes = body.descendants().map(|node| {
+        (
+            node.attribute("id"),
+            node.is_text().then(|| node.text()).flatten(),
+            node.is_text()
+                && node
+                    .ancestors()
+                    .any(|a| matches!(a.tag_name().name(), "script" | "style")),
+        )
+    });
+    scan_text(nodes, targets, needle, found)
+}
+fn scan_text<'a>(
+    nodes: impl Iterator<Item = (Option<&'a str>, Option<&'a str>, bool)>,
+    targets: &[(usize, &str)],
+    needle: &str,
+    found: &mut Matches,
+) -> Option<()> {
     let mut section = targets[0].0;
     let mut offset = 0i32;
     let mut original = String::new();
@@ -90,20 +108,14 @@ fn scan(xml: &str, targets: &[(usize, &str)], needle: &str, found: &mut Matches)
             anchors.insert(id, index);
         }
     }
-    for node in body.descendants() {
-        if let Some(id) = node.attribute("id")
+    for (id, data, hidden) in nodes {
+        if let Some(id) = id
             && let Some(&i) = anchors.get(id)
         {
             section = i;
         }
-        if !node.is_text() {
-            continue;
-        }
-        let data = node.text()?;
-        if node
-            .ancestors()
-            .any(|a| matches!(a.tag_name().name(), "script" | "style"))
-        {
+        let Some(data) = data else { continue };
+        if hidden {
             offset += data.encode_utf16().count() as i32;
             continue;
         }
@@ -169,6 +181,23 @@ pub fn find(images: &Images, sections: &[Destination], query: &str) -> Matches {
         .collect::<String>();
     let mut found = Matches::default();
     if needle.is_empty() {
+        return found;
+    }
+    if let Images::Pdf(pdf) = images {
+        let mut processed = 0;
+        let _ = pdf.text(|i, text| {
+            if scan_text(
+                std::iter::once((None, Some(text), false)),
+                &[(i, "")],
+                &needle,
+                &mut found,
+            )
+            .is_some()
+            {
+                processed += 1
+            }
+        });
+        found.skipped = pdf.pages - processed;
         return found;
     }
     let mut index = 0;

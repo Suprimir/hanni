@@ -62,12 +62,20 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
             p,
         ))
         .child(prose(
-            &format!(
-                "About {} min left in this section · {} min read · {} page turns",
-                t.minutes,
-                t.book.seconds / 60,
-                t.book.turns
-            ),
+            &if l.pdf {
+                format!(
+                    "{} min read · {} page turns",
+                    t.book.seconds / 60,
+                    t.book.turns
+                )
+            } else {
+                format!(
+                    "About {} min left in this section · {} min read · {} page turns",
+                    t.minutes,
+                    t.book.seconds / 60,
+                    t.book.turns
+                )
+            },
             p,
         ))
         .child(el().h(1.).fill(p.line))

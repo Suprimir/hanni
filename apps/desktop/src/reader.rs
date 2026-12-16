@@ -11,6 +11,7 @@ use std::sync::{
 };
 
 pub enum Request {
+    Thumbs(uuid::Uuid, hanni_desktop::catalog::pdf::Pdf, usize),
     Notebook(String, hanni_desktop::catalog::notebook::Notebook),
     Find(
         uuid::Uuid,
@@ -26,6 +27,23 @@ pub enum Request {
 }
 pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
     match request {
+        Request::Thumbs(id, pdf, start) => {
+            let thumbs = pdf
+                .thumbs(start)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|im| Pixels::from_rgba(im.width(), im.height(), im.into_raw()))
+                .collect();
+            ui.update(move |s, tx| {
+                if let Some(l) = s.layout_mut()
+                    && l.id == id
+                    && l.thumb_start == start
+                {
+                    l.thumbs = thumbs;
+                    tx.instant()
+                }
+            });
+        }
         Request::Notebook(key, book) => {
             if db.save_notebook(&key, &book).is_err() {
                 ui.update(move |s, tx| {
@@ -49,7 +67,11 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                         && l.id == id
                         && l.tools.query.text.trim() == query
                     {
-                        let mut message = format!("{} matches", found.total);
+                        let mut message = if found.total == 1 {
+                            "1 match".to_string()
+                        } else {
+                            format!("{} matches", found.total)
+                        };
                         if found.total > 200 {
                             message.push_str(" · Showing the first 200")
                         }
@@ -93,12 +115,19 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
             }
         }
         Request::Open(id, asset, title) => {
-            let result = db.open_reader(&id, asset.as_deref());
+            let mut result = db.open_reader(&id, asset.as_deref());
             let layout = result
                 .as_ref()
                 .ok()
                 .and_then(|b| db.layout(b).ok())
                 .and_then(|book| crate::publisher::Layout::start(book, ui.clone()));
+            if layout.is_none()
+                && result
+                    .as_ref()
+                    .is_ok_and(|b| matches!(b.images, Images::Pdf(_)))
+            {
+                result = Err(hanni_desktop::catalog::Error::PdfEngine);
+            }
             ui.update(move |s, tx| {
                 s.reading_busy = false;
                 match result {
@@ -209,14 +238,14 @@ impl State {
         }
         let Some(book) = self.current() else { return };
         let asset = match book.format.as_str() {
-            "epub" => None,
+            "epub" | "pdf" => None,
             "txt" if book.generated.is_some() => book.generated.clone(),
             _ => return,
         };
         let req = Request::Open(book.id.clone(), asset, book.title.clone());
         self.reading_busy = true;
         self.send(Job::Read(req));
-        tx.announce("Opening EPUB", LiveRegion::Polite);
+        tx.announce("Opening book", LiveRegion::Polite);
         tx.instant();
     }
     fn save_reading(&self) {
@@ -277,6 +306,40 @@ impl State {
             self.jump(i, tx)
         }
     }
+    pub fn pdf_jump(&mut self, tx: &mut Tx) {
+        let Some(l) = self.layout_mut() else { return };
+        if let Ok(page) = l.page_number.text.trim().parse::<usize>()
+            && (1..=l.sections.len()).contains(&page)
+        {
+            l.page_number = Default::default();
+            self.jump(page - 1, tx);
+        } else {
+            tx.announce(
+                format!("Enter a page from 1 to {}", l.sections.len()),
+                LiveRegion::Assertive,
+            );
+            tx.focus("page-number", true);
+        }
+    }
+    pub fn pdf_pages(&mut self, start: usize, tx: &mut Tx) {
+        let Some(r) = self.reader.as_mut() else {
+            return;
+        };
+        let Some(l) = r.layout.as_mut() else { return };
+        let Images::Pdf(pdf) = &r.book.images else {
+            return;
+        };
+        if start >= pdf.pages {
+            return;
+        }
+        l.thumb_start = start;
+        l.thumbs.clear();
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Job::Read(Request::Thumbs(l.id, pdf.clone(), start)));
+        }
+        tx.focus(format!("toc-{start}"), true);
+        tx.instant();
+    }
     pub fn reading_panel(&mut self, panel: Panel, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
         if let Some(l) = &mut r.layout {
@@ -305,6 +368,13 @@ impl State {
                 tx.scroll_to_instant(r.viewport(), 0., r.position().offset as f32);
             }
             Panel::Contents => {
+                if let Some(l) = &r.layout
+                    && l.pdf
+                {
+                    let first = l.section() / 6 * 6;
+                    self.pdf_pages(first, tx);
+                    return;
+                }
                 let target = format!(
                     "toc-{}",
                     r.layout
@@ -315,7 +385,9 @@ impl State {
                 tx.scroll_center_in_instant("reading-contents", target);
             }
             Panel::Appearance => tx.focus(
-                if r.layout.is_some() {
+                if r.layout.as_ref().is_some_and(|l| l.pdf) {
+                    "fit-page"
+                } else if r.layout.is_some() {
                     "original"
                 } else {
                     "font-larger"
@@ -406,12 +478,17 @@ impl State {
                 Key::Command('k') => self.reading_panel(Panel::Dictionary, tx),
                 Key::Command('j') => self.reading_panel(Panel::Appearance, tx),
                 Key::Command('t') => self.reading_panel(Panel::Contents, tx),
+                Key::Command('+' | '=') if l.pdf => l.set(4, l.pdf_zoom + 25),
+                Key::Command('-') if l.pdf => l.set(4, l.pdf_zoom - 25),
+                Key::Command('0') if l.pdf => l.set(3, 1),
                 Key::Command('+' | '=') => l.set(4, (l.pos[4] + 2).min(36)),
                 Key::Command('-') => l.set(4, (l.pos[4] - 2).max(14)),
                 Key::Command('d') => l.set(2, 1 - l.pos[2]),
                 Key::Command('p') => l.set(3, 1 - l.pos[3]),
                 _ if panel != Panel::Text => return false,
                 Key::Function(11) => self.full_reading(tx),
+                Key::Left if l.pdf && l.pos[4] > 100 => l.request("pan", -140),
+                Key::Right if l.pdf && l.pos[4] > 100 => l.request("pan", 140),
                 Key::Right | Key::PageDown => l.advance(1, false),
                 Key::Left | Key::PageUp => l.advance(-1, false),
                 Key::Down => l.advance(68, true),

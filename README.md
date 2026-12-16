@@ -1,7 +1,7 @@
 # Hanni
 
-**Hanni 0.8.0-alpha.6** is an offline desktop library for unprotected EPUB 2,
-EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
+**Hanni 0.9.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
+EPUB 3, PDF and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
@@ -58,7 +58,7 @@ cargo build --release --locked -p hanni-desktop
 
 The first build needs the dependencies in `Cargo.lock`. Once built, Hanni
 does not need a network connection. Run the executable directly or pass an
-explicit library folder and optional EPUB or TXT files to review:
+explicit library folder and optional EPUB, PDF or TXT files to review:
 
 ```sh
 ./target/release/hanni-desktop ./local/demo-library "path/to/book.epub"
@@ -76,7 +76,7 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 
 ### Add, find and open books
 
-1. Choose **Add books** and select one or more EPUB or TXT files. Review the title,
+1. Choose **Add books** and select one or more EPUB, PDF or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
@@ -93,6 +93,31 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    reader. **Show library copy** locates it in the file manager. **Show
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
+
+### Read a PDF inside Hanni (Linux)
+
+Add an unprotected PDF up to 256 MiB and 10,000 pages. Hanni uses the
+embedded title and author when available, otherwise the filename supplies
+the title. The first page is the cover. Select **Read in Hanni** (Ctrl+R)
+to use the same window, notebook and reading tools as EPUB.
+
+- **Pages** (Ctrl+T) shows six thumbnails at a time and a page number field.
+  Use Page Up / Down to move between pages, or F11 for full screen.
+- **View** (Ctrl+J) offers Fit page (Ctrl+0) and Fit width with continuous
+  scrolling. Ctrl+P switches modes. Zoom with Ctrl++ / Ctrl+− or the toolbar.
+  100% means page width. Use the wheel or Up / Down to scroll and Left /
+  Right to pan when zoomed past the viewport width.
+- Ctrl+F searches extracted words. Drag to select words within one page.
+  Pick a color, attach a note or open the dictionary. Ctrl+B bookmarks
+  a page. Search, selection and spoken text depend on a usable text layer.
+  Image-only scans can be viewed and bookmarked; there is no OCR.
+- Positions and annotations live in the local database. Folder export
+  copies the original PDF, without flattening notes into it.
+
+Building `hanni-pdf` requires a native Linux C++20 compiler, pkg-config,
+Qt6Gui and poppler-qt6 development files. For distribution keep `hanni-pdf`
+beside the desktop binary with the corresponding system libraries installed
+(`poppler-qt6` on Arch Linux). The PDF helper is independent of WebEngine.
 
 ### Read an EPUB inside Hanni
 
@@ -156,7 +181,7 @@ estimates. All are local to this edition and available offline.
   through results. Activate a result to jump to it or choose Highlight
   or annotate. Backspace returns to the previous location. Search ignores
   case and accents, shows up to 200 matches and reports skipped documents.
-  It targets UTF-8 XHTML, not text inside illustrations.
+  It targets UTF-8 XHTML and PDF text layers, not text inside illustrations.
 - Ctrl+K opens the offline English dictionary. You can also look up a
   selection directly. The Linux preview includes WordNet 3.0 (see
   `WORDNET-LICENSE.txt`). For source builds, put the unmodified

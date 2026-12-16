@@ -16,6 +16,11 @@ use std::{
 use uuid::Uuid;
 
 pub struct Layout {
+    pub pdf: bool,
+    pub pdf_zoom: i32,
+    pub page_number: rune::TextEdit,
+    pub thumb_start: usize,
+    pub thumbs: Vec<Pixels>,
     pub id: Uuid,
     pub key: String,
     pub tools: crate::tools::Tools,
@@ -39,10 +44,20 @@ pub struct Layout {
 }
 impl Layout {
     pub fn start(mut book: Publisher, ui: AppHandle<State>) -> Option<Self> {
-        let path = helper()?;
+        let pdf = matches!(book.book, hanni_desktop::catalog::reading::Images::Pdf(_));
+        let path = if pdf {
+            hanni_desktop::catalog::pdf::helper()?
+        } else {
+            helper()?
+        };
         let id = Uuid::new_v4();
         let (send, receive) = mpsc::channel();
         let layout = Self {
+            pdf,
+            pdf_zoom: 100,
+            page_number: Default::default(),
+            thumb_start: 0,
+            thumbs: vec![],
             id,
             key: book.key.clone(),
             tools: crate::tools::Tools::new(std::mem::take(&mut book.notebook)),
@@ -73,6 +88,15 @@ impl Layout {
                         if r.layout.take().unwrap().full {
                             tx.set_full_screen(false)
                         }
+                        if pdf {
+                            s.reader = None;
+                            s.status =
+                                "PDF page unavailable. Check the file and Poppler installation."
+                                    .into();
+                            tx.announce(s.status.clone(), LiveRegion::Assertive);
+                            tx.focus("read", true);
+                            return;
+                        }
                         r.error = Some("CSS engine unavailable. Using simplified text.");
                         s.display_passage(tx);
                     }
@@ -80,6 +104,14 @@ impl Layout {
             }
         });
         Some(layout)
+    }
+    pub fn page_label(&self) -> String {
+        let page = format!("Page {} of {}", self.page, self.count);
+        if self.pdf {
+            page
+        } else {
+            format!("{} · {page}", self.sections[self.section()].2)
+        }
     }
     pub fn section(&self) -> usize {
         self.pos[0] as usize
@@ -133,11 +165,14 @@ impl Layout {
             .book
             .marks
             .iter()
-            .filter(|m| m.color != 0 && self.sections.get(m.section).is_some_and(|s| s.0 == *path))
-            .map(|m| (m.start, m.end, m.color))
+            .filter(|m| {
+                m.color != 0
+                    && (self.pdf || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
+            })
+            .map(|m| (m.start, m.end, m.color, m.section))
             .collect();
         if let Some((a, b)) = self.tools.flash {
-            marks.push((a, b, 5))
+            marks.push((a, b, 5, self.section()))
         }
         let pick = if op == "select" {
             self.tools.pick.take()
@@ -163,6 +198,14 @@ impl Layout {
             return;
         }
         let direction = delta.signum();
+        if self.pdf {
+            if scroll && self.pos[3] == 0 {
+                self.request("scroll", delta)
+            } else if let Some(page) = self.section().checked_add_signed(direction as isize) {
+                self.visit(page, false)
+            }
+            return;
+        }
         if !self.busy && ((delta < 0 && self.top) || (delta > 0 && self.bottom)) {
             // Several TOC anchors can share one spine document. Never loop
             // back into it after reaching its final viewport.
@@ -184,6 +227,21 @@ impl Layout {
         }
     }
     pub fn set(&mut self, index: usize, value: i32) {
+        if self.pdf {
+            match index {
+                4 => {
+                    self.pos[3] = 0;
+                    self.pos[4] = value.clamp(10, 300);
+                }
+                3 => {
+                    self.pos[3] = value;
+                    self.pos[4] = 100;
+                }
+                _ => return,
+            }
+            self.request("layout", 0);
+            return;
+        }
         if index >= 4 && index != 6 {
             self.pos[2] = 0;
         }
@@ -250,11 +308,14 @@ fn render(
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
+        let pdf = matches!(book.book, hanni_desktop::catalog::reading::Images::Pdf(_));
         book.stream(&mut input)?;
         drop(book);
-        let js = include_bytes!("layout.js");
-        input.write_all(&(js.len() as u32).to_be_bytes())?;
-        input.write_all(js)?;
+        if !pdf {
+            let js = include_bytes!("layout.js");
+            input.write_all(&(js.len() as u32).to_be_bytes())?;
+            input.write_all(js)?;
+        }
         for msg in receive {
             writeln!(input, "{msg}")?;
             let mut size = [0; 4];
@@ -299,26 +360,49 @@ fn render(
                     {
                         if let Some(section) = info["section"].as_u64().map(|v| v as usize)
                             && section < l.sections.len()
-                            && l.sections[section].0 == l.sections[l.section()].0
+                            && (l.pdf || l.sections[section].0 == l.sections[l.section()].0)
                         {
                             l.pos[0] = section as i32;
                         }
                         l.pos[1] = info["anchor"].as_i64().unwrap_or(0) as i32;
+                        if l.pdf {
+                            l.pdf_zoom = info["widthPercent"].as_i64().unwrap_or(100) as i32;
+                            l.pos[5] = info["pan"].as_i64().unwrap_or(0) as i32;
+                        }
                         l.top = info["top"] == true;
                         l.bottom = info["bottom"] == true;
                         l.page = info["page"].as_u64().unwrap_or(1) as usize;
                         l.count = info["count"].as_u64().unwrap_or(1) as usize;
                         l.links = info["links"].as_array().cloned().unwrap_or_default();
                         l.pixels = Some(pixels);
-                        l.tools.visible =
-                            serde_json::from_value(info["visible"].clone()).unwrap_or_default();
+                        l.tools.visible = info["visible"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| {
+                                let page = v[3].as_u64().map_or(l.section(), |n| n as usize);
+                                if page >= l.sections.len() {
+                                    return None;
+                                }
+                                Some((
+                                    v[0].as_i64()? as i32,
+                                    v[1].as_i64()? as i32,
+                                    serde_json::from_value(v[2].clone()).ok()?,
+                                    page,
+                                ))
+                            })
+                            .collect();
                         l.tools.hover = None;
                         l.tools.minutes =
                             (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
                         if msg["op"] == "select" && l.pending.is_none() && r.panel == Panel::Text {
                             if let Some(sel) = info["selection"].as_array() {
                                 let mark = hanni_desktop::catalog::notebook::Mark {
-                                    section: l.section(),
+                                    section: info["pickPage"]
+                                        .as_u64()
+                                        .map(|n| n as usize)
+                                        .filter(|&i| i < l.sections.len())
+                                        .unwrap_or(l.section()),
                                     start: sel[0].as_i64().unwrap_or(0) as i32,
                                     end: sel[1].as_i64().unwrap_or(0) as i32,
                                     quote: sel[2].as_str().unwrap_or_default().into(),
@@ -327,11 +411,11 @@ fn render(
                                 };
                                 l.tools.preview = serde_json::from_value(info["boxes"].clone())
                                     .unwrap_or_default();
-                                if let Some(i) = l
-                                    .tools
-                                    .visible
-                                    .iter()
-                                    .position(|(a, b, _)| (*a, *b) == (mark.start, mark.end))
+                                if let Some(i) =
+                                    l.tools.visible.iter().position(|(a, b, _, page)| {
+                                        (*a, *b) == (mark.start, mark.end)
+                                            && (!l.pdf || *page == mark.section)
+                                    })
                                 {
                                     l.open_visible(i, tx);
                                 } else {
@@ -371,17 +455,13 @@ fn render(
                                 let _ =
                                     jobs.send(Job::Read(Request::SaveLayout(l.key.clone(), l.pos)));
                             }
-                            if r.panel == Panel::Text && !l.tools.popup && msg["op"] != "scroll" {
+                            if r.panel == Panel::Text
+                                && !l.tools.popup
+                                && msg["op"] != "scroll"
+                                && msg["op"] != "pan"
+                            {
                                 tx.focus("book-page", true);
-                                tx.announce(
-                                    format!(
-                                        "{}, page {} of {}",
-                                        l.sections[l.section()].2,
-                                        l.page,
-                                        l.count
-                                    ),
-                                    LiveRegion::Polite,
-                                );
+                                tx.announce(l.page_label(), LiveRegion::Polite);
                             }
                         }
                     }

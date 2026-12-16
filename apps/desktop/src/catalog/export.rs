@@ -22,6 +22,7 @@ pub fn suggested_name(title: &str) -> String {
         .rsplit_once('.')
         .filter(|(_, ext)| {
             ext.eq_ignore_ascii_case("epub")
+                || ext.eq_ignore_ascii_case("pdf")
                 || ext.eq_ignore_ascii_case("txt")
                 || ext.eq_ignore_ascii_case("azw3")
         })
@@ -152,6 +153,7 @@ impl Catalog {
             || suggested_name(stem) != stem
             || stem.to_lowercase().ends_with(".epub")
             || stem.to_lowercase().ends_with(".txt")
+            || stem.to_lowercase().ends_with(".pdf")
         {
             return Err(Error::ExportName);
         }
@@ -193,6 +195,7 @@ impl Catalog {
                 "epub"
             }
             Some("txt") => "txt",
+            Some("pdf") => "pdf",
             Some("azw3") => "azw3",
             _ => return Err(Error::UnsupportedExport),
         };

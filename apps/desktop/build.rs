@@ -8,7 +8,13 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "linux" {
         return;
     }
-    publisher();
+    renderer(
+        "publisher",
+        "Qt6WebEngineWidgets",
+        "hanni-layout",
+        "HANNI_PUBLISHER_BUILD",
+    );
+    renderer("pdf", "poppler-qt6", "hanni-pdf", "HANNI_PDF_BUILD");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-mtp");
     let flags = Command::new("pkg-config")
         .args(["--cflags", "--libs", "libmtp", "glib-2.0"])
@@ -34,19 +40,17 @@ fn main() {
     println!("cargo:rustc-env=HANNI_MTP_BUILD={}", out.display());
 }
 
-fn publisher() {
-    println!("cargo:rerun-if-changed=src/publisher.cpp");
+fn renderer(source: &str, package: &str, binary: &str, key: &str) {
+    println!("cargo:rerun-if-changed=src/{source}.cpp");
     println!("cargo:rerun-if-env-changed=CXX");
     let flags = Command::new("pkg-config")
-        .args(["--cflags", "--libs", "Qt6WebEngineWidgets"])
+        .args(["--cflags", "--libs", package, "Qt6Gui"])
         .output();
     if env::var("TARGET") != env::var("HOST") || !matches!(&flags,Ok(f) if f.status.success()) {
-        println!(
-            "cargo:warning=Publisher layout unavailable: Qt 6 WebEngine Widgets development files required"
-        );
+        println!("cargo:warning={binary} unavailable: {package} development files required");
         return;
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-layout");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(binary);
     let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
         .args([
             "-std=c++20",
@@ -54,7 +58,7 @@ fn publisher() {
             "-fPIC",
             "-Wall",
             "-Wextra",
-            "src/publisher.cpp",
+            &format!("src/{source}.cpp"),
             "-o",
         ])
         .arg(&out)
@@ -66,5 +70,5 @@ fn publisher() {
         .status()
         .expect("compile publisher helper");
     assert!(status.success(), "failed to build publisher helper");
-    println!("cargo:rustc-env=HANNI_PUBLISHER_BUILD={}", out.display());
+    println!("cargo:rustc-env={key}={}", out.display());
 }

@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod device;
+mod pdf;
 mod reading;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
@@ -93,8 +94,8 @@ fn add(_: &mut State, tx: &mut Tx) {
         FileDialogOptions {
             title: "Add books".into(),
             filters: vec![(
-                "EPUB and TXT books".into(),
-                vec!["epub".into(), "txt".into()],
+                "EPUB, PDF and TXT books".into(),
+                vec!["epub".into(), "pdf".into(), "txt".into()],
             )],
             add_to_recent: false,
             ..Default::default()
@@ -365,10 +366,12 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .wrap_anywhere()
                     .w_full(),
             );
-        if b.format == "epub" || (b.format == "txt" && b.generated.is_some()) {
+        if matches!(b.format.as_str(), "epub" | "pdf")
+            || (b.format == "txt" && b.generated.is_some())
+        {
             body = body.child(
                 primary("read", "Read in Hanni", p, State::start_reading)
-                    .description("Open EPUB in Hanni · Ctrl R"),
+                    .description("Open book in Hanni · Ctrl R"),
             );
         }
         body = body.child(action(
@@ -439,7 +442,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 action("export", "Export to folder…", p, State::start_export).border(1., p.line),
             );
         #[cfg(target_os = "linux")]
-        {
+        if b.format != "pdf" {
             body = body.child(
                 action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
             );
@@ -632,7 +635,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
         let msg = if !s.ready {
             &s.status
         } else if s.books.is_empty() {
-            "Add EPUB or TXT books to start your library."
+            "Add EPUB, PDF or TXT books to start your library."
         } else {
             "No matching books."
         };
@@ -874,6 +877,8 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
         };
         let reason = if ext == "azw3" {
             "AZW3 is the converted copy for Kindle."
+        } else if ext == "pdf" {
+            "PDF keeps its original page layout."
         } else if ext == "epub" {
             "EPUB is available for ebook readers. No conversion needed."
         } else if e.book.generated.is_some() {
@@ -1424,7 +1429,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
             .h_full()
             .fill(p.paper)
             .center()
-            .child(heading("Opening EPUB…", 24., p));
+            .child(heading("Opening book…", 24., p));
     }
     if let Some(r) = &s.reader {
         return reading::view(s, r, width, height);

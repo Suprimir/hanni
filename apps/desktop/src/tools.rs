@@ -8,7 +8,7 @@ use hanni_desktop::catalog::notebook::{Mark, Matches, Notebook};
 use rune::{LiveRegion, TextEdit, Tx};
 use std::time::Instant;
 
-type VisibleRange = (i32, i32, Vec<[f32; 4]>);
+type VisibleRange = (i32, i32, Vec<[f32; 4]>, usize);
 pub struct Tools {
     pub visible: Vec<VisibleRange>,
     pub hover: Option<usize>,
@@ -76,14 +76,14 @@ impl Layout {
         }
     }
     pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        self.tools.visible.iter().rposition(|(_, _, boxes)| {
+        self.tools.visible.iter().rposition(|(_, _, boxes, _)| {
             boxes
                 .iter()
                 .any(|&[a, b, w, h]| x >= a && y >= b && x < a + w && y < b + h)
         })
     }
     pub fn open_visible(&mut self, index: usize, tx: &mut Tx) {
-        let Some((start, end, boxes)) = self.tools.visible.get(index) else {
+        let Some((start, end, boxes, page)) = self.tools.visible.get(index) else {
             return;
         };
         let Some(i) = self.tools.book.marks.iter().position(|m| {
@@ -92,7 +92,7 @@ impl Layout {
                 && self
                     .sections
                     .get(m.section)
-                    .is_some_and(|s| s.0 == self.sections[self.section()].0)
+                    .is_some_and(|s| s.0 == self.sections[*page].0)
         }) else {
             return;
         };
@@ -119,10 +119,9 @@ impl Layout {
             .as_ref()
             .filter(|_| self.tools.popup)
             .and_then(|m| {
-                self.tools
-                    .visible
-                    .iter()
-                    .position(|(a, b, _)| (*a, *b) == (m.start, m.end))
+                self.tools.visible.iter().position(|(a, b, _, page)| {
+                    (*a, *b) == (m.start, m.end) && (!self.pdf || *page == m.section)
+                })
             })
             .map(|i| (i + 1) % n)
             .or(self.tools.hover)
@@ -130,11 +129,9 @@ impl Layout {
         self.open_visible(next, tx);
     }
     pub fn bookmark(&self) -> Option<usize> {
-        self.tools
-            .book
-            .marks
-            .iter()
-            .position(|m| m.color == 0 && m.section == self.section() && m.start == self.pos[1])
+        self.tools.book.marks.iter().position(|m| {
+            m.color == 0 && m.section == self.section() && (self.pdf || m.start == self.pos[1])
+        })
     }
     pub fn here(&self) -> Mark {
         Mark {

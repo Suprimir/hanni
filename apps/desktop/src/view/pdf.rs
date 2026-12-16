@@ -1,0 +1,150 @@
+use super::*;
+use crate::publisher::Layout;
+
+fn zoom(l: &mut Layout, by: i32) {
+    l.set(4, l.pdf_zoom + by)
+}
+pub(super) fn controls(l: &Layout, p: Theme) -> El {
+    let mode = if l.pos[3] == 1 {
+        "Fit page".to_string()
+    } else {
+        format!("{}%", l.pos[4])
+    };
+    row()
+        .gap(6.)
+        .center_y()
+        .child(
+            button("pdf-minus", "Zoom out", p, |s, _| {
+                if let Some(l) = s.layout_mut() {
+                    zoom(l, -25)
+                }
+            })
+            .child(label("−", 20., p.ink)),
+        )
+        .child(label(mode, 14., p.ink))
+        .child(
+            button("pdf-plus", "Zoom in", p, |s, _| {
+                if let Some(l) = s.layout_mut() {
+                    zoom(l, 25)
+                }
+            })
+            .child(label("+", 20., p.ink)),
+        )
+}
+pub(super) fn settings(l: &Layout, p: Theme, width: f32) -> El {
+    let mut list = col()
+        .w((width - 32.).min(480.))
+        .gap(14.)
+        .py(24.)
+        .child(heading("PDF view", 24., p))
+        .child(controls(l, p));
+    for (key, name, mode) in [
+        ("fit-page", "Fit page", 1),
+        ("fit-width", "Fit width · Continuous scroll", 0),
+    ] {
+        list = list.child(
+            action(key, name, p, move |s, tx| {
+                if let Some(l) = s.layout_mut() {
+                    l.set(3, mode)
+                }
+                s.reading_panel(crate::reader::Panel::Text, tx);
+            })
+            .fill(if l.pos[3] == mode { p.selected } else { p.pane }),
+        );
+    }
+    list=list.child(text("Ctrl + / − adjusts zoom relative to page width. Use the arrow keys to pan and Page Up / Down to change pages. Ctrl+0 fits the whole page.").wrap_anywhere().w_full().color(p.soft))
+        .child(primary("resume-reading","Return to book",p,State::reading_back));
+    col()
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(list))
+}
+pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
+    let first = l.thumb_start;
+    let end = (first + 6).min(l.sections.len());
+    let mut bar = row().gap(6.).center_y();
+    if first > 0 {
+        bar = bar.child(action("earlier-pages", "‹ Earlier", p, move |s, tx| {
+            s.pdf_pages(first.saturating_sub(6), tx)
+        }))
+    }
+    bar = bar.child(label(
+        format!("{}–{} of {}", first + 1, end, l.sections.len()),
+        15.,
+        p.ink,
+    ));
+    if end < l.sections.len() {
+        bar = bar.child(action("later-pages", "Later ›", p, move |s, tx| {
+            s.pdf_pages(end, tx)
+        }))
+    }
+    let input = TextInput::new(&l.page_number)
+        .label("Go to page")
+        .placeholder("Page number")
+        .width(Some(150.))
+        .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().page_number)
+        .on_submit(State::pdf_jump)
+        .build(&Kit::neutral(false))
+        .key("page-number");
+    let mut body = col()
+        .gap(14.)
+        .py(18.)
+        .child(heading("Pages", 24., p))
+        .child(row().center_y().gap(8.).child(input).child(primary(
+            "go-page",
+            "Go",
+            p,
+            State::pdf_jump,
+        )))
+        .child(bar);
+    let cols = if width >= 580. {
+        3
+    } else if width >= 380. {
+        2
+    } else {
+        1
+    };
+    for start in (first..end).step_by(cols) {
+        let mut band = row().gap(10.);
+        for n in start..(start + cols).min(end) {
+            let name = format!("Page {}", n + 1);
+            let mut card = col()
+                .key(format!("toc-{n}"))
+                .role("button")
+                .focusable(true)
+                .press_on_return()
+                .label(name.clone())
+                .focus_ring(2., -2., p.focus)
+                .w(166.)
+                .h(226.)
+                .gap(6.)
+                .center()
+                .radius(8.)
+                .fill(p.pane)
+                .hover(p.selected)
+                .border(
+                    if l.section() == n { 2. } else { 1. },
+                    if l.section() == n { p.accent } else { p.line },
+                )
+                .on_press(move |s: &mut State, tx: &mut Tx| s.jump(n, tx));
+            if let Some(img) = l.thumbs.get(n - first) {
+                card = card.child(el().size(144., 182.).pixels_fit(img, SurfaceFit::Fit));
+            }
+            band = band.child(card.child(label(name, 15., p.ink)));
+        }
+        body = body.child(band);
+    }
+    col()
+        .key("reading-contents")
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}

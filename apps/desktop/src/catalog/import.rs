@@ -79,16 +79,22 @@ impl Catalog {
     }
 
     pub fn plan_epub(&self, path: &Path) -> Result<ImportPlan> {
-        self.plan(path, false)
+        self.plan(path, BookFormat::Epub)
     }
     pub fn plan_import(&self, path: &Path) -> Result<ImportPlan> {
+        let ext = path.extension().unwrap_or_default();
         self.plan(
             path,
-            path.extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("txt")),
+            if ext.eq_ignore_ascii_case("txt") {
+                BookFormat::Txt
+            } else if ext.eq_ignore_ascii_case("pdf") {
+                BookFormat::Pdf
+            } else {
+                BookFormat::Epub
+            },
         )
     }
-    fn plan(&self, path: &Path, txt: bool) -> Result<ImportPlan> {
+    fn plan(&self, path: &Path, format: BookFormat) -> Result<ImportPlan> {
         let path = std::path::absolute(path)?;
         if !path.metadata()?.is_file() {
             return Err(Error::Invalid);
@@ -98,7 +104,21 @@ impl Catalog {
             return Err(Error::Invalid);
         }
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
-        let book = if txt {
+        let book = if matches!(format, BookFormat::Pdf) {
+            let pdf = super::pdf::Pdf::open(super::pdf::bytes(&mut source)?)?;
+            hanni_core::Preview {
+                title: if pdf.title.is_empty() {
+                    path.file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .trim()
+                        .to_string()
+                } else {
+                    pdf.title
+                },
+                author: pdf.author,
+            }
+        } else if matches!(format, BookFormat::Txt) {
             super::conversion::read_text(&mut source)?;
             hanni_core::Preview {
                 title: path
@@ -139,16 +159,7 @@ impl Catalog {
                 return Err(Error::Conflict);
             }
         }
-        let filename = plan
-            .add_file(
-                if txt {
-                    BookFormat::Txt
-                } else {
-                    BookFormat::Epub
-                },
-                None,
-            )
-            .to_owned();
+        let filename = plan.add_file(format, None).to_owned();
         let available_bytes = if duplicate.is_none() {
             super::storage::preflight(
                 &self.books,
@@ -252,7 +263,7 @@ impl Catalog {
             params![job, key(&title)],
         )?;
         tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,source_path)
-                    SELECT asset_id,book_id,filename,?2,CASE WHEN lower(substr(filename,-4))='.txt' THEN 'txt' ELSE 'epub' END,size_bytes,sha256,source_path FROM import_job WHERE id=?1",
+                    SELECT asset_id,book_id,filename,?2,CASE WHEN lower(substr(filename,-4))='.txt' THEN 'txt' WHEN lower(substr(filename,-4))='.pdf' THEN 'pdf' ELSE 'epub' END,size_bytes,sha256,source_path FROM import_job WHERE id=?1",
                    params![job,key(&filename)])?;
         if let Some(author) = author {
             append_credit(
@@ -293,7 +304,7 @@ impl Catalog {
                 component(&filename)?;
                 let dir = self.books.join(&folder);
                 if dir.is_symlink()
-                    || ![".epub", ".txt"]
+                    || ![".epub", ".txt", ".pdf"]
                         .iter()
                         .any(|ext| filename.to_ascii_lowercase().ends_with(ext))
                 {

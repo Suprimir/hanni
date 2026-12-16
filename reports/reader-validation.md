@@ -99,3 +99,30 @@ emoji and inline markup, accent-insensitive matches, generated EPUB
 search, and notebook persistence and isolation. The Qt fixture checked
 all four highlight colors in rendered RGBA data, selection across a word
 boundary, removal, navigation and reflow. Formatting and Clippy passed.
+
+## PDF — Linux, 0.9.0-alpha.1
+
+The native Wayland / Orca scenario imported a generated nine-page document
+with embedded title and author and displayed its first page as the cover.
+Search for `Archipelago` found the sole occurrence on page 3. A drag
+selected `Water transports heat across the ocean.` The note `Heat transport`,
+amber highlight, bookmark and reading position survived restart. Clicking
+the saved highlight opened the floating toolbar. Choosing a thumbnail
+opened page 4, continuous scroll displayed two adjacent pages, F11 toggled
+fullscreen and entering 9 in Pages reached the last page. Orca read the
+page number and visible text. The original and managed copy had identical
+SHA-256 digests after this scenario.
+
+`cargo test --locked --offline --test pdf` with Poppler Qt6 installed
+checks a generated two-page file including a blank page, duplicate
+detection, malformed input, verified export, tamper detection, search,
+annotation persistence and the real framed renderer. An offset viewport
+selects text on the second visible page; zoom and removal are checked
+against the returned geometry and RGBA pixels.
+
+With a separate network namespace and seccomp blocking IPv4/IPv6 socket
+creation, the release helper (Poppler Qt6 26.12.0) read metadata, covers,
+text and first/middle/last pages of the generated sample, the 55-page GLM
+manual and the 42-page Ghostscript color management manual. A PDF requiring
+a password was rejected. The workspace passed 64 tests plus the Qt EPUB
+transport suite, formatting and Clippy.

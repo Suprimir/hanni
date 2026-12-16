@@ -6,6 +6,16 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.9.0-alpha.1] - 2026-12-15
+
+### Added
+
+- Linux PDF import, title and author extraction, first-page covers and
+  verified folder export. Read fixed-layout pages in the integrated reader
+  with zoom, continuous scrolling, thumbnails, page jumps and local resume.
+- Search, word selection, highlights and annotations for PDF text layers.
+  Bookmarks also work on image-only pages.
+
 ## [0.8.0-alpha.6] - 2026-12-15
 
 ### Added

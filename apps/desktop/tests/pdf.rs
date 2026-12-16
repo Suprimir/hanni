@@ -1,0 +1,153 @@
+//! Exercise the production PDF helper with a self-contained two-page file.
+#![cfg(target_os = "linux")]
+use hanni_desktop::catalog::{Catalog, Error, ImportOutcome, notebook, pdf, reading::Images};
+use serde_json::{Value, json};
+use std::{
+    fmt::Write as _,
+    fs,
+    io::{Read, Write},
+    process::{Command, Stdio},
+};
+
+fn fixture() -> String {
+    let stream = "BT /F 20 Tf 40 320 Td (Water transport) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 5 0 R >> >> /Contents 6 0 R >>"
+            .into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ),
+        "<< /Title (Currents) /Author (A. Reader) >>".into(),
+    ];
+    let mut doc = "%PDF-1.4\n".to_owned();
+    let mut offsets = String::new();
+    for (i, obj) in objects.iter().enumerate() {
+        writeln!(offsets, "{:010} 00000 n ", doc.len()).unwrap();
+        writeln!(doc, "{} 0 obj\n{obj}\nendobj", i + 1).unwrap();
+    }
+    let start = doc.len();
+    writeln!(doc,"xref\n0 8\n0000000000 65535 f \n{offsets}trailer\n<< /Size 8 /Root 1 0 R /Info 7 0 R >>\nstartxref\n{start}\n%%EOF").unwrap();
+    doc
+}
+
+#[test]
+fn pdf_round_trip_and_verified_source() {
+    if option_env!("HANNI_PDF_BUILD").is_none() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("File.PDF");
+    let original = fixture();
+    fs::write(&src, &original).unwrap();
+    let root = temp.path().join("Library");
+    let mut db = Catalog::open(&root).unwrap();
+    let plan = db.plan_import(&src).unwrap();
+    assert_eq!(plan.metadata().title, "Currents");
+    assert_eq!(plan.metadata().author.as_deref(), Some("A. Reader"));
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    assert_eq!(
+        db.plan_import(&src).unwrap().duplicate_id(),
+        Some(id.as_str())
+    );
+    assert_eq!(db.library_books().unwrap()[0].format, "pdf");
+    let book = db.open_reader(&id, None).unwrap();
+    let Images::Pdf(doc) = &book.images else {
+        panic!()
+    };
+    assert_eq!(doc.thumbs(0).unwrap().len(), 2);
+    let cover = pdf::cover(original.as_bytes()).unwrap();
+    assert_eq!(cover.width(), 380);
+    let mut layout = db.layout(&book).unwrap();
+    let mut found = notebook::find(&book.images, &layout.sections, "WATER transport");
+    assert_eq!((found.total, found.skipped), (1, 0));
+    let mut mark = found.hits.pop().unwrap();
+    assert_eq!((mark.section, mark.start, mark.end), (1, 0, 15));
+    mark.note = "Follow up".into();
+    layout.notebook.marks.push(mark);
+    db.save_notebook(&layout.key, &layout.notebook).unwrap();
+    layout.location = [1, 1000050000, 1, 0, 125, 0, 0, 0, 0, 0];
+    db.save_layout(&layout.key, layout.location).unwrap();
+    drop(db);
+    let db = Catalog::open(&root).unwrap();
+    let restored = db.layout(&db.open_reader(&id, None).unwrap()).unwrap();
+    assert_eq!(restored.notebook, layout.notebook);
+    assert_eq!(restored.location, layout.location);
+    let out = db
+        .export_file(&id, None, temp.path(), "Copy", |_| true)
+        .unwrap();
+    assert_eq!(fs::read_to_string(out.path).unwrap(), original);
+    let managed = db.verified_file(&id, None).unwrap();
+    assert_eq!(fs::read_to_string(&managed).unwrap(), original);
+    fs::write(managed, "corrupt").unwrap();
+    assert!(matches!(db.open_reader(&id, None), Err(Error::Damaged)));
+    assert_eq!(fs::read_to_string(&src).unwrap(), original);
+    fs::write(&src, "%PDF-1.4\nbroken").unwrap();
+    assert!(matches!(db.plan_import(&src), Err(Error::Pdf)));
+}
+
+#[test]
+fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
+    if option_env!("HANNI_PDF_BUILD").is_none() {
+        return;
+    }
+    let mut child = Command::new(pdf::helper().unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = child.stdout.take().unwrap();
+    let data = fixture();
+    input.write_all(&(data.len() as u32).to_be_bytes()).unwrap();
+    input.write_all(data.as_bytes()).unwrap();
+    let mut command = |q: Value| {
+        writeln!(input, "{q}").unwrap();
+        let mut size = [0; 4];
+        output.read_exact(&mut size).unwrap();
+        let mut bytes = vec![0; u32::from_be_bytes(size) as usize];
+        output.read_exact(&mut bytes).unwrap();
+        let mut pixels = vec![];
+        if q["op"] != "preview" {
+            pixels.resize(320 * 360 * 4, 0);
+            output.read_exact(&mut pixels).unwrap();
+        }
+        (serde_json::from_slice::<Value>(&bytes).unwrap(), pixels)
+    };
+    let mut q = json!({"op":"layout","w":320,"h":360,"section":0,"style":[1,0,100,0],"anchor":0,"marks":[[0,15,2,1]]});
+    let (first, _) = command(q.clone());
+    assert!(first["visible"].as_array().unwrap().is_empty());
+    q["op"] = json!("scroll");
+    q["delta"] = json!(240);
+    let (second, _) = command(q.clone());
+    assert_eq!(second["section"], 0);
+    let boxes = &second["visible"][0][2];
+    assert_eq!(second["visible"][0][3], 1);
+    let y = boxes[0][1].as_f64().unwrap() + 4.;
+    let pts = json!([
+        boxes[0][0],
+        y,
+        boxes[0][0].as_f64().unwrap() + boxes[0][2].as_f64().unwrap() - 1.,
+        y
+    ]);
+    let (preview, _) = command(json!({"op":"preview","pick":pts}));
+    let (selected, _) = command(json!({"op":"select","pick":pts}));
+    assert_eq!(preview["selection"], json!([0, 15, "Water transport"]));
+    assert_eq!(selected["pickPage"], 1);
+    assert_eq!(selected["selection"], preview["selection"]);
+    q["op"] = json!("layout");
+    q["section"] = json!(1);
+    q["style"] = json!([1, 0, 150, 0]);
+    let (zoom, pixels) = command(q.clone());
+    assert!(zoom["visible"][0][2][0][2].as_f64().unwrap() > boxes[0][2].as_f64().unwrap());
+    q["marks"] = json!([]);
+    assert_ne!(command(q).1, pixels);
+    drop(input);
+    assert!(child.wait().unwrap().success());
+}

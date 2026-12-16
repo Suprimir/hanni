@@ -29,14 +29,17 @@ pub struct Publication {
 }
 
 #[derive(Clone)]
-pub struct Images(pub(super) Arc<Book>);
+pub enum Images {
+    Epub(Arc<Book>),
+    Pdf(super::pdf::Pdf),
+}
 impl Images {
     pub fn load(&self, path: &str) -> Option<Vec<u8>> {
         if path.contains(':') || path.starts_with('/') || path.split('/').any(|x| x == "..") {
             return None;
         }
-        self.0
-            .load_asset(path)
+        let Self::Epub(book) = self else { return None };
+        book.load_asset(path)
             .ok()
             .filter(|b| b.len() <= 16 * 1024 * 1024)
     }
@@ -79,6 +82,35 @@ impl Position {
 }
 
 impl Catalog {
+    pub(super) fn verified_binary(
+        &self,
+        id: &str,
+        asset: Option<&str>,
+        limit: u64,
+        too_large: Error,
+    ) -> Result<(Vec<u8>, String)> {
+        use sha2::{Digest, Sha256};
+        use std::{fs::File, io::Read};
+        let (size, hash) = self.expected(id, asset)?;
+        if size > limit {
+            return Err(too_large);
+        }
+        let mut bytes = Vec::new();
+        File::open(self.file_for(id, asset)?)?
+            .take(size + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size
+            || Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+                != hash
+        {
+            return Err(Error::Damaged);
+        }
+        Ok((bytes, hash))
+    }
+
     pub(super) fn reader_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
         if self
             .file_for(id, asset)?
@@ -93,6 +125,28 @@ impl Catalog {
         })
     }
     pub fn open_reader(&self, id: &str, asset: Option<&str>) -> Result<Publication> {
+        if self
+            .file_for(id, asset)?
+            .extension()
+            .is_some_and(|x| x == "pdf")
+        {
+            let (bytes, hash) = self.verified_binary(id, asset, super::pdf::MAX, Error::Pdf)?;
+            let pdf = super::pdf::Pdf::open(bytes)?;
+            let sections = (0..pdf.pages)
+                .map(|start| Section {
+                    start,
+                    title: format!("Page {}", start + 1),
+                })
+                .collect();
+            let passages = (0..pdf.pages).map(|_| Passage::default()).collect();
+            return Ok(Publication {
+                key: format!("reader:v1:{id}:{hash}"),
+                sections,
+                passages,
+                position: Position::default(),
+                images: Images::Pdf(pdf),
+            });
+        }
         let (book, hash) = self.reader_source(id, asset)?;
         let key = format!("reader:v1:{id}:{hash}");
         let raw: Option<String> = self
@@ -112,7 +166,7 @@ impl Catalog {
             sections,
             passages,
             position,
-            images: Images(Arc::new(book)),
+            images: Images::Epub(Arc::new(book)),
         })
     }
     pub fn save_position(&self, key: &str, p: Position) -> Result<()> {

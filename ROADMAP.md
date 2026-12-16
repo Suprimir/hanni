@@ -196,7 +196,16 @@ and screen reader navigation and an unchanged book hash.
 - [x] Offer English definitions without network access.
 - [x] Estimate remaining section time and record local reading totals.
 
-## Beyond M4 — Expand the ecosystem
+## M5.1 — Fixed-layout PDF on Linux
+
+- [x] Import unprotected PDFs, preserve their bytes and show first-page covers.
+- [x] Reuse the reader with fit page, fit width, zoom and continuous scroll.
+- [x] Navigate by thumbnail or page number. Resume after restarting offline.
+- [x] Search, select, highlight and annotate PDF text; bookmark scanned pages.
+- [x] Validate offline rendering, keyboard access, Orca and verified export.
+  See [reader validation](reports/reader-validation.md).
+
+## Beyond M5.1 — Expand the ecosystem
 
 Prioritize each addition against observed needs. Candidate areas include
 bulk organization, metadata enrichment, book editing, additional

@@ -22,28 +22,6 @@ fn labels(entries: &[TocEntry]) -> Vec<&str> {
 }
 
 impl Catalog {
-    fn verified_binary(&self, id: &str, asset: Option<&str>) -> Result<(Vec<u8>, String)> {
-        use sha2::{Digest, Sha256};
-        let (size, hash) = self.expected(id, asset)?;
-        if size > MAX {
-            return Err(Error::KindleLimit);
-        }
-        let mut bytes = Vec::new();
-        File::open(self.file_for(id, asset)?)?
-            .take(size + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != size
-            || Sha256::digest(&bytes)
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect::<String>()
-                != hash
-        {
-            return Err(Error::Damaged);
-        }
-        Ok((bytes, hash))
-    }
-
     /// Return the exact managed KF8 bytes to transfer, checked against the catalog.
     pub fn verified_azw3(&self, id: &str, asset: &str) -> Result<(Vec<u8>, String)> {
         if self
@@ -53,11 +31,11 @@ impl Catalog {
         {
             return Err(Error::Invalid);
         }
-        self.verified_binary(id, Some(asset))
+        self.verified_binary(id, Some(asset), MAX, Error::KindleLimit)
     }
 
     pub(super) fn epub_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
-        let (bytes, hash) = self.verified_binary(id, asset)?;
+        let (bytes, hash) = self.verified_binary(id, asset, MAX, Error::KindleLimit)?;
         let mut file = std::io::Cursor::new(&bytes);
         check_epub(&mut file)?;
         file.rewind()?;

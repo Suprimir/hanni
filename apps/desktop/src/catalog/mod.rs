@@ -8,6 +8,7 @@ pub mod export;
 mod import;
 pub use import::ImportPlan;
 pub mod notebook;
+pub mod pdf;
 pub mod publisher;
 pub mod reading;
 mod schema;
@@ -41,8 +42,14 @@ pub enum Error {
     Occupied,
     #[error("Export cancelled. No final copy was created.")]
     ExportCancelled,
-    #[error("This format or protection is unsupported. Choose an unprotected EPUB or UTF-8 TXT.")]
+    #[error(
+        "This format or protection is unsupported. Choose an unprotected EPUB, PDF or UTF-8 TXT."
+    )]
     UnsupportedExport,
+    #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
+    Pdf,
+    #[error("PDF support requires hanni-pdf and Poppler Qt 6.")]
+    PdfEngine,
     #[error("Choose non-empty UTF-8 prose up to 8 MiB without binary or invalid XML characters.")]
     Text,
     #[error("Could not preserve this EPUB as a Kindle book. Check its contents and cover.")]
