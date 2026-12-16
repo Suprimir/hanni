@@ -133,7 +133,7 @@ confirm the intended reading benefit.
 - [x] Simulate interrupted MTP writes and retries with persistent storage
   at 10%, 25%, 50%, 75% and 99%. See [results](reports/export-validation.md#repeated-interruption-tests--simulated-mtp).
 - [x] Recover matching partial books on same-name retry in simulated MTP.
-- [ ] Validate interrupted transfers and same-name retry on the Paperwhite.
+- [x] Validate a physical cable pull and same-name retry on the Paperwhite (no partial exposed).
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require

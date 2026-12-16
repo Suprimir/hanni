@@ -198,8 +198,8 @@ uploading twice. For a retry within 24 hours on the same computer, Hanni
 checks the reader, destination, object handle, source hash and every
 byte of a nonempty partial against the source. If they match its pending
 upload, it deletes that partial and sends the entire book again. Otherwise
-it preserves the conflict; choose another name. This recovery path has
-been tested with simulated MTP. Cancel before sending; an active upload
+it preserves the conflict; choose another name. A physical Paperwhite retry succeeded after a cable pull left no visible
+partial. Replacement of retained partial files was tested in simulation. Cancel before sending; an active upload
 cannot be canceled safely.
 
 Keep `hanni-mtp` beside the packaged executable. Native Linux builds

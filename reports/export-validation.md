@@ -249,4 +249,23 @@ empty or modified partial, insufficient space, failed readback and failed
 deletion. The helper did not publish a success receipt for these failures.
 MTP handles can change or be reused. Recovery requires a matching handle
 and prefix but cannot distinguish an identical replacement with a reused
-handle. The real Paperwhite's behavior after a cable pull remains untested.
+handle.
+
+### Paperwhite 12 cable pull — 2026-12-15
+
+An instrumented helper paused after supplying 3,310,580 of 6,608,030
+synthetic TXT bytes to libmtp. The owner unplugged and reconnected USB.
+The helper exited with status 9 and no receipt. The reader exposed no
+file under the test name. A fresh same-name upload verified SHA-256
+`6409cb2ffef78b2a2dcc4585b342376e4103d1491d2a589698653c5eebcc3571`.
+A further retry returned SAME (11) without duplicating the book. After
+removing the verified test file, a separate session confirmed its absence
+and unchanged hashes for both existing AZW3 books and both thumbnails.
+Replacement of retained partial objects remains simulation-only.
+
+This reader returned an empty MTP serial and changed the documents
+folder handle across connections. The helper now falls back to the Linux
+USB serial matched by bus, address and product, and keys the journal by
+logical folder path. The book handle still has to match. A new simulated
+reconnect covers both conditions. The updated helper also verified the
+complete physical copy before cleanup.

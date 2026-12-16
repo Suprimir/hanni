@@ -87,15 +87,44 @@ static uint16_t compare_chunk(void *params, void *opaque, uint32_t len, unsigned
     return LIBMTP_HANDLER_RETURN_OK;
 }
 
+// Some Paperwhites return an empty MTP serial. Match Linux's USB device
+// by the selected bus and address, never by model or port alone.
+static char *usb_serial(uint32_t bus, uint8_t number) {
+#ifndef HANNI_USB_ROOT
+#define HANNI_USB_ROOT "/sys/bus/usb/devices"
+#endif
+    const char *root = HANNI_USB_ROOT;
+    g_autoptr(GDir) dir = g_dir_open(root, 0, NULL);
+    if (!dir)
+        return NULL;
+    g_autofree char *address = g_strdup_printf("\nDEVNAME=bus/usb/%03u/%03u\n", bus, number);
+    const char *entry;
+    while ((entry = g_dir_read_name(dir))) {
+        if (strchr(entry, ':'))
+            continue;
+        g_autofree char *path = g_build_filename(root, entry, "uevent", NULL);
+        g_autofree char *info = NULL;
+        if (!g_file_get_contents(path, &info, NULL, NULL))
+            continue;
+        if (!strstr(info, address) || !strstr(info, "\nPRODUCT=1949/9981/"))
+            continue;
+        g_autofree char *serial_path = g_build_filename(root, entry, "serial", NULL);
+        char *serial = NULL;
+        if (g_file_get_contents(serial_path, &serial, NULL, NULL))
+            return g_strstrip(serial);
+    }
+    return NULL;
+}
+
 // A handle alone is not a persistent identity. Require the same reader,
 // destination, source, recent create receipt and a complete prefix readback.
-static char *journal_path(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name) {
-    g_autofree char *serial = LIBMTP_Get_Serialnumber(dev);
+static char *journal_path(LIBMTP_mtpdevice_t *dev, const char *name, const char *serial) {
     if (!serial || strlen(serial) < 6 || strspn(serial, "0 ") == strlen(serial))
         return NULL;
+    // The documents folder handle changes on USB reconnect. Only books are journaled.
     g_autofree char *identity =
-        g_strdup_printf("v1:%zu:%s:%u:%" PRIu64 ":%u:%s", strlen(serial), serial, dev->storage->id,
-                        dev->storage->MaxCapacity, parent, name);
+        g_strdup_printf("v2:%zu:%s:%u:%" PRIu64 ":documents/%s", strlen(serial), serial,
+                        dev->storage->id, dev->storage->MaxCapacity, name);
     g_autofree char *key = g_compute_checksum_for_string(G_CHECKSUM_SHA256, identity, -1);
     g_autofree char *dir = g_build_filename(g_get_user_state_dir(), "hanni", "mtp", NULL);
     if (g_mkdir_with_parents(dir, 0700))
@@ -163,12 +192,12 @@ static int clear_partial(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *n
 
 static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name,
                         const unsigned char *data, size_t size, LIBMTP_filetype_t type,
-                        const char *digest) {
+                        const char *digest, const char *serial) {
     struct entry target;
     int rc = lookup(dev, parent, name, &target);
     if (rc)
         return rc;
-    g_autofree char *path = digest ? journal_path(dev, parent, name) : NULL;
+    g_autofree char *path = digest ? journal_path(dev, name, serial) : NULL;
     bool existing = target.id != 0;
     if (existing && target.folder)
         return NAME_TAKEN;
@@ -211,7 +240,8 @@ static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *na
     return existing ? SAME : OK;
 }
 
-static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
+static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token, uint32_t bus,
+                    uint8_t number) {
     char expected[80], name[256], hash[80];
     if (!fgets(expected, sizeof expected, stdin) || !fgets(name, sizeof name, stdin) ||
         !fgets(hash, sizeof hash, stdin))
@@ -252,8 +282,14 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
     g_autofree char *actual = g_compute_checksum_for_data(G_CHECKSUM_SHA256, data, size);
     if (strcmp(hash, actual))
         return INVALID_INPUT;
-    int result = put_verified(dev, docs, name, data, size,
-                              azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT, actual);
+    g_autofree char *serial = LIBMTP_Get_Serialnumber(dev);
+    if (!serial || !*serial) {
+        g_free(serial);
+        serial = usb_serial(bus, number);
+    }
+    int result =
+        put_verified(dev, docs, name, data, size,
+                     azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT, actual, serial);
     if (result != OK && result != SAME)
         return result;
     fprintf(reply, "%s\n", actual);
@@ -264,8 +300,8 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
         if (!lookup(dev, LIBMTP_FILES_AND_FOLDERS_ROOT, "system", &system_dir) &&
             system_dir.folder && !lookup(dev, system_dir.id, "thumbnails", &cache) &&
             cache.folder) {
-            int status =
-                put_verified(dev, cache.id, filename, jpeg, jpeg_size, LIBMTP_FILETYPE_JPEG, NULL);
+            int status = put_verified(dev, cache.id, filename, jpeg, jpeg_size,
+                                      LIBMTP_FILETYPE_JPEG, NULL, NULL);
             if (status == OK || status == SAME) {
                 g_autofree char *digest =
                     g_compute_checksum_for_data(G_CHECKSUM_SHA256, jpeg, jpeg_size);
@@ -293,7 +329,7 @@ static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool s
     if (fflush(reply))
         return INVALID_INPUT;
     alarm(300);
-    return transfer(dev, docs.id, token);
+    return transfer(dev, docs.id, token, bus, number);
 }
 
 int main(int argc, char **argv) {

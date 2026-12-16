@@ -18,6 +18,7 @@ static int scenario(const char *s) { return getenv("SCENARIO") && !strcmp(getenv
 
 // In persistent tests the process runs inside a disposable fake reader.
 // Object IDs are session-local. Only the two test names may be created.
+static uint32_t docs(void) { return getenv("RECONNECTED") ? 11 : 10; }
 static const char *objects[] = {"Test.azw3", "Retry.azw3", "Other.azw3"};
 #define OBJECTS (sizeof objects / sizeof objects[0])
 
@@ -42,6 +43,8 @@ static LIBMTP_file_t *documents(void) {
 }
 
 char *LIBMTP_Get_Serialnumber(LIBMTP_mtpdevice_t *dev) {
+    if (getenv("EMPTY_MTP_SERIAL"))
+        return strdup("");
     if (!getenv("FAKE_READER") || scenario("no-serial"))
         return NULL;
     return strdup(scenario("other-reader") ? "reader-2" : "reader-1");
@@ -57,7 +60,7 @@ static int upload(MTPDataGetFunc get, void *ctx, LIBMTP_file_t *f) {
     size_t i = 0;
     while (i < OBJECTS && strcmp(objects[i], f->filename))
         i++;
-    if (i >= 2 || f->parent_id != 10 || f->storage_id != 3)
+    if (i >= 2 || f->parent_id != docs() || f->storage_id != 3)
         abort();
     FILE *out = fopen(objects[i], "wbx");
     if (!out)
@@ -141,12 +144,12 @@ int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *dev, int sort) {
 LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *dev, uint32_t store,
                                             uint32_t parent) {
     int root = parent == LIBMTP_FILES_AND_FOLDERS_ROOT;
-    if (parent == 10 && getenv("FAKE_READER"))
+    if (parent == docs() && getenv("FAKE_READER"))
         return documents();
     if (!root && !filename)
         return NULL;
     LIBMTP_file_t *f = LIBMTP_new_file_t();
-    f->item_id = root ? 10 : 20;
+    f->item_id = root ? docs() : 20;
     f->filename = strdup(root ? "documents" : filename);
     f->filetype = root ? LIBMTP_FILETYPE_FOLDER : LIBMTP_FILETYPE_TEXT;
     f->filesize = size;
@@ -176,7 +179,8 @@ int LIBMTP_Send_File_From_Handler(LIBMTP_mtpdevice_t *dev, MTPDataGetFunc get, v
         if (!scenario("cover") || f->filetype != LIBMTP_FILETYPE_JPEG ||
             strcmp(f->filename, "thumbnail_123456ABCD_EBOK_portrait.jpg"))
             abort();
-    } else if (filename || f->parent_id != 10 || f->storage_id != 3 || f->filesize > sizeof bytes)
+    } else if (filename || f->parent_id != docs() || f->storage_id != 3 ||
+               f->filesize > sizeof bytes)
         abort();
     f->item_id = 20;
     uint32_t got;

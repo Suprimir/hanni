@@ -12,7 +12,9 @@ with tempfile.TemporaryDirectory() as tmp:
     flags = subprocess.check_output(
         ["pkg-config", "--cflags", "--libs", "libmtp", "glib-2.0"], text=True
     ).split()
-    subprocess.run(["cc", here.parent / "src/kindle.c", here / "fake_mtp.c",
+    usb = Path(tmp) / "usb"
+    usb.mkdir()
+    subprocess.run(["cc", f'-DHANNI_USB_ROOT="{usb}"', here.parent / "src/kindle.c", here / "fake_mtp.c",
                     "-o", exe, *flags], check=True)
     token, free = subprocess.check_output([exe, "probe"]).split()
     assert free == b"9999999"
@@ -147,3 +149,14 @@ with tempfile.TemporaryDirectory() as tmp:
     interruption("space", 50)
     interruption("disconnect", 100)
     interruption("read-loss", 100)
+
+    # Empty MTP serial: match sysfs by address across a reconnect. The
+    # documents handle changes, while the partial book handle stays stable.
+    for number in (2, 3):
+        device = usb / str(number)
+        device.mkdir()
+        (device / "uevent").write_text(
+            f"MAJOR=189\nDEVNAME=bus/usb/001/{number:03d}\nPRODUCT=1949/9981/223\n")
+        (device / "serial").write_text("test-reader-usb\n")
+    os.environ["EMPTY_MTP_SERIAL"] = "1"
+    interruption("disconnect", 75)

@@ -35,7 +35,8 @@ storage and the documents folder. The helper receives the chosen name and
 verified TXT or AZW3 through a local pipe, then compares the reader's copy
 with the source. Hanni does not save the device listing or serial number
 in the catalog or contact Amazon. For interrupted book transfers, it uses
-a hash of the reader serial and destination as a local filename under
+a hash of the reader serial (from MTP or Linux USB device information)
+and destination as a local filename under
 `$XDG_STATE_HOME/hanni/mtp` (normally `~/.local/state/hanni/mtp`). The
 record contains an MTP object handle and source SHA-256. It is removed
 after verification. Abandoned records are ignored after 24 hours and
