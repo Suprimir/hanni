@@ -160,7 +160,7 @@ hardware, report folder export only.
 - [x] Exercise mixed batches, interrupted retries, keyboard and Orca with
   [simulated MTP](reports/export-validation.md#kindle-batch-workspace--linux-070-rc1).
 - [x] Record the owner's successful manual test of the Kindle workspace on the Paperwhite.
-- [ ] Confirm individual physical results for cover display and disposable removal.
+- [x] Confirm batch cover display and device-only removal on the physical Paperwhite.
 
 **Exit:** Send a mixed batch including an existing copy and a conflict.
 Interrupt one transfer, reconnect, finish pending items and verify hashes,
