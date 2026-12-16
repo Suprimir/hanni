@@ -35,7 +35,7 @@ pub(super) fn parse_epub(bytes: &[u8]) -> Result<Book> {
     Ok(book)
 }
 
-fn labels(entries: &[TocEntry]) -> Vec<&str> {
+pub(super) fn labels(entries: &[TocEntry]) -> Vec<&str> {
     let mut stack: Vec<_> = entries.iter().rev().collect();
     let mut names = Vec::new();
     while let Some(entry) = stack.pop() {
@@ -68,7 +68,7 @@ impl Catalog {
         let entries = labels(book.toc());
         Ok(Preview {
             azw3: true,
-            kindle_source: false,
+            structured_source: false,
             chapters: entries.len(),
             first_heading: entries.first().map(|s| s.to_string()),
             sample: entries

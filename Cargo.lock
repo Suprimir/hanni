@@ -1078,14 +1078,16 @@ dependencies = [
 
 [[package]]
 name = "hanni-core"
-version = "0.9.0-alpha.2"
+version = "0.9.0-alpha.3"
 
 [[package]]
 name = "hanni-desktop"
-version = "0.9.0-alpha.2"
+version = "0.9.0-alpha.3"
 dependencies = [
+ "base64",
  "boko",
  "caseless",
+ "encoding_rs",
  "fs2",
  "hanni-core",
  "image",

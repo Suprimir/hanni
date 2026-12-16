@@ -238,7 +238,7 @@ impl State {
         }
         let Some(book) = self.current() else { return };
         let asset = match book.format.as_str() {
-            "epub" | "pdf" | "mobi" | "azw3" => None,
+            "epub" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub" => None,
             "txt" if book.generated.is_some() => book.generated.clone(),
             _ => return,
         };

@@ -94,12 +94,15 @@ fn add(_: &mut State, tx: &mut Tx) {
         FileDialogOptions {
             title: "Add books".into(),
             filters: vec![(
-                "EPUB, PDF, MOBI, AZW3 and TXT books".into(),
+                "EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB and TXT books".into(),
                 vec![
                     "epub".into(),
                     "pdf".into(),
                     "mobi".into(),
                     "azw3".into(),
+                    "fb2".into(),
+                    "fb2.zip".into(),
+                    "kepub".into(),
                     "txt".into(),
                 ],
             )],
@@ -372,8 +375,10 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .wrap_anywhere()
                     .w_full(),
             );
-        if matches!(b.format.as_str(), "epub" | "pdf" | "mobi" | "azw3")
-            || (b.format == "txt" && b.generated.is_some())
+        if matches!(
+            b.format.as_str(),
+            "epub" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
+        ) || (b.format == "txt" && b.generated.is_some())
         {
             body = body.child(
                 primary("read", "Read in Hanni", p, State::start_reading)
@@ -412,7 +417,10 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                 )
                 .description(format!("Available formats: {}", b.formats())),
             );
-        } else if matches!(b.format.as_str(), "txt" | "epub" | "mobi" | "azw3") {
+        } else if matches!(
+            b.format.as_str(),
+            "txt" | "epub" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
+        ) {
             body = body.child(
                 action(
                     "convert",
@@ -641,7 +649,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
         let msg = if !s.ready {
             &s.status
         } else if s.books.is_empty() {
-            "Add EPUB, PDF, MOBI, AZW3 or TXT books to start your library."
+            "Add EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT books to start your library."
         } else {
             "No matching books."
         };
@@ -881,19 +889,21 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
         } else {
             &e.book.format
         };
-        let reason = if matches!(ext, "mobi" | "azw3") && !e.use_generated {
-            "Copy the original Kindle book without changing it."
-        } else if ext == "azw3" {
-            "AZW3 is the converted copy for Kindle."
-        } else if ext == "pdf" {
-            "PDF keeps its original page layout."
-        } else if ext == "epub" {
-            "EPUB is available for ebook readers. No conversion needed."
-        } else if e.book.generated.is_some() {
-            "TXT keeps the original text for a plain text reader."
-        } else {
-            "TXT is ready to copy. For chapter navigation, create an EPUB first."
-        };
+        let reason =
+            if matches!(ext, "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub") && !e.use_generated {
+                "Copy the original book without changing it."
+            } else if ext == "azw3" {
+                "AZW3 is the converted copy for Kindle."
+            } else if ext == "pdf" {
+                "PDF keeps its original page layout."
+            } else if ext == "epub" {
+                "EPUB is available for ebook readers. No conversion needed."
+            } else if e.book.generated.is_some() {
+                "TXT keeps the original text for a plain text reader."
+            } else {
+                "TXT is ready to copy. For chapter navigation, create an EPUB first."
+            };
+
         body = body
             .child(heading("Export to folder", 26., p))
             .child(line(e.book.title.clone()))
@@ -934,7 +944,10 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 )
                 .border(1., p.line),
             )
-        } else if matches!(ext, "txt" | "epub" | "mobi" | "azw3") {
+        } else if matches!(
+            ext,
+            "txt" | "epub" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
+        ) {
             body = body.child(
                 action(
                     "convert",
@@ -1014,7 +1027,10 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 .border(1., p.line),
             )
             .child(label(
-                format!("Filename  ·  .{ext} added automatically"),
+                format!(
+                    "Filename  ·  .{} added automatically",
+                    if ext == "kepub" { "kepub.epub" } else { ext }
+                ),
                 14.,
                 p.soft,
             ))
@@ -1109,8 +1125,8 @@ fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
         .child(heading(
             if azw3 {
                 "EPUB to Kindle (AZW3)"
-            } else if c.preview.kindle_source {
-                "Kindle book to EPUB"
+            } else if c.preview.structured_source {
+                "Convert to EPUB"
             } else {
                 "TXT to EPUB 3"
             },
@@ -1126,10 +1142,10 @@ fn conversion(c: &crate::Conversion, p: Theme, width: f32) -> El {
             }
             .into(),
         ));
-    } else if c.preview.kindle_source {
+    } else if c.preview.structured_source {
         let sections = c.preview.chapters;
         body = body.child(line(format!(
-            "{sections} sections. Keep the original Kindle file and add an EPUB to this edition."
+            "{sections} sections. Keep the original file and add an EPUB to this edition."
         )));
         if !c.preview.sample.is_empty() {
             body = body

@@ -213,7 +213,28 @@ and screen reader navigation and an unchanged book hash.
 - [x] Check Linux offline decoding and keyboard access with Orca.
   See [reader validation](reports/reader-validation.md).
 
-## Beyond M5.2 — Expand the ecosystem
+## M5.3.1 — FictionBook and Kobo
+
+Goal: open DRM-free FB2, FB2.ZIP and KEPUB in the shared reader without
+requiring a conversion or rewriting the original.
+
+- [x] Import metadata, cover and original, including compound extensions.
+- [x] Verify navigation, illustrations, search, annotations and resume.
+- [x] Publish an optional EPUB and export either file without overwriting.
+- [x] Validate offline operation, malformed inputs and catalog migration.
+
+See [reader validation](reports/reader-validation.md).
+
+## M5.3.2 — Comics and manga
+
+- [ ] Evaluate CBZ and CBR import, reading direction, single and double pages,
+  vertical scrolling and image zoom in the integrated reader.
+
+## M5.3.3 — Documents
+
+- [ ] Evaluate local HTML/HTM, RTF and DOCX reading and EPUB conversion.
+
+## Beyond M5.3 — Expand the ecosystem
 
 Prioritize each addition against observed needs. Candidate areas include
 bulk organization, metadata enrichment, book editing, additional

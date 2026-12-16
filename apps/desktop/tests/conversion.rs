@@ -304,7 +304,7 @@ fn mobi_reads_without_publishing_then_exports_both_formats() {
     let original = db.verified_path(&id).unwrap();
     assert!(!original.with_extension("epub").exists());
     let preview = db.preview_conversion(&id).unwrap();
-    assert!(preview.kindle_source && !preview.azw3);
+    assert!(preview.structured_source && !preview.azw3);
     assert!(matches!(
         db.convert(&id, Settings::default(), &AtomicBool::new(true)),
         Err(Error::Cancelled)

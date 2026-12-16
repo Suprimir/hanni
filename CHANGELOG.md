@@ -6,6 +6,15 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.9.0-alpha.3] - 2026-12-15
+
+### Added
+
+- Read DRM-free FictionBook (FB2 and FB2.ZIP) and Kobo (KEPUB and
+  KEPUB.EPUB) in the integrated reader. Import covers and metadata,
+  create a separate EPUB, and export either format.
+- Schema 7 adds the three source formats to existing libraries.
+
 ## [0.9.0-alpha.2] - 2026-12-15
 
 ### Added

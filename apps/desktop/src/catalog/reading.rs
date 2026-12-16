@@ -113,6 +113,9 @@ impl Catalog {
 
     pub(super) fn reader_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
         let path = self.file_for(id, asset)?;
+        if super::literature::format(&path).is_some() {
+            return self.literature_reader(id, asset);
+        }
         if super::mobipocket::supported(&path) {
             return self.kindle_reader(id, asset);
         }

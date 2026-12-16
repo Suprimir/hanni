@@ -122,7 +122,7 @@ impl Catalog {
         let meta = metadata(&data)?;
         Ok(Preview {
             azw3: false,
-            kindle_source: true,
+            structured_source: true,
             chapters: meta.pages,
             first_heading: None,
             sample: meta.sample,

@@ -11,16 +11,22 @@ pub enum BookFormat {
     Pdf,
     Mobi,
     Azw3,
+    FictionBook,
+    FictionZip,
+    Kepub,
 }
 
 impl BookFormat {
-    fn extension(&self) -> &'static str {
+    pub(crate) fn extension(&self) -> &'static str {
         match self {
             Self::Txt => "txt",
             Self::Epub => "epub",
             Self::Pdf => "pdf",
             Self::Mobi => "mobi",
             Self::Azw3 => "azw3",
+            Self::FictionBook => "fb2",
+            Self::FictionZip => "fb2.zip",
+            Self::Kepub => "kepub",
         }
     }
 }

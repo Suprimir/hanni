@@ -85,7 +85,9 @@ impl Catalog {
         let ext = path.extension().unwrap_or_default();
         self.plan(
             path,
-            if ext.eq_ignore_ascii_case("txt") {
+            if let Some(kind) = super::literature::format(path) {
+                kind
+            } else if ext.eq_ignore_ascii_case("txt") {
                 BookFormat::Txt
             } else if ext.eq_ignore_ascii_case("mobi") {
                 BookFormat::Mobi
@@ -108,7 +110,12 @@ impl Catalog {
             return Err(Error::Invalid);
         }
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
-        let book = if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
+        let book = if matches!(
+            format,
+            BookFormat::FictionBook | BookFormat::FictionZip | BookFormat::Kepub
+        ) {
+            self.literature_preview(&mut source, &path)?
+        } else if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
             super::mobipocket::preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Pdf) {
             let pdf = super::pdf::Pdf::open(super::pdf::bytes(&mut source)?)?;
@@ -270,6 +277,9 @@ impl Catalog {
         )?;
         tx.execute("INSERT INTO asset(id,book_id,filename,filename_key,format,size_bytes,sha256,source_path)
                     SELECT asset_id,book_id,filename,?2,CASE
+                    WHEN lower(substr(filename,-8))='.fb2.zip' THEN 'fb2.zip'
+                    WHEN lower(substr(filename,-4))='.fb2' THEN 'fb2'
+                    WHEN lower(substr(filename,-6))='.kepub' THEN 'kepub'
                     WHEN lower(substr(filename,-4))='.txt' THEN 'txt'
                     WHEN lower(substr(filename,-4))='.pdf' THEN 'pdf'
                     WHEN lower(substr(filename,-5))='.mobi' THEN 'mobi'
@@ -315,9 +325,11 @@ impl Catalog {
                 component(&filename)?;
                 let dir = self.books.join(&folder);
                 if dir.is_symlink()
-                    || ![".epub", ".txt", ".pdf", ".mobi", ".azw3"]
-                        .iter()
-                        .any(|ext| filename.to_ascii_lowercase().ends_with(ext))
+                    || ![
+                        ".epub", ".txt", ".pdf", ".mobi", ".azw3", ".fb2", ".fb2.zip", ".kepub",
+                    ]
+                    .iter()
+                    .any(|ext| filename.to_ascii_lowercase().ends_with(ext))
                 {
                     return Err(Error::Conflict);
                 }

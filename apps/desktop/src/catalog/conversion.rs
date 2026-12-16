@@ -61,7 +61,7 @@ fn heading(line: &str) -> bool {
         )
 }
 
-fn escape(s: &str) -> String {
+pub(super) fn escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -77,7 +77,7 @@ pub(super) fn check(cancel: &AtomicBool) -> Result<()> {
 
 pub struct Preview {
     pub azw3: bool,
-    pub kindle_source: bool,
+    pub structured_source: bool,
     pub chapters: usize,
     pub sample: String,
     pub first_heading: Option<String>,
@@ -139,6 +139,8 @@ impl Catalog {
     pub fn preview_conversion(&self, id: &str) -> Result<Preview> {
         if super::mobipocket::supported(&self.asset_path(id)?) {
             return self.preview_kindle_epub(id);
+        } else if super::literature::format(&self.asset_path(id)?).is_some() {
+            return self.preview_literature(id);
         }
         if self
             .asset_path(id)?
@@ -152,7 +154,7 @@ impl Catalog {
         let first_heading = heads.next().map(|s| s.trim().to_owned());
         Ok(Preview {
             azw3: false,
-            kindle_source: false,
+            structured_source: false,
             chapters: usize::from(first_heading.is_some()) + heads.count(),
             first_heading,
             sample: text.trim().chars().take(300).collect(),
@@ -163,6 +165,8 @@ impl Catalog {
         check(cancel)?;
         if super::mobipocket::supported(&self.asset_path(id)?) {
             return self.convert_kindle_epub(id, cancel);
+        } else if super::literature::format(&self.asset_path(id)?).is_some() {
+            return self.convert_literature(id, cancel);
         }
         if self
             .asset_path(id)?
@@ -207,7 +211,11 @@ impl Catalog {
         self.publish_conversion(id, asset, path, tmp, info, cancel)
     }
     pub(super) fn conversion_path(&self, id: &str, ext: &str) -> Result<std::path::PathBuf> {
-        let path = self.asset_path(id)?.with_extension(ext);
+        let mut source = self.asset_path(id)?;
+        if source.extension().is_some_and(|e| e == "zip") {
+            source.set_extension("");
+        }
+        let path = source.with_extension(ext);
         if path.try_exists()?
             || self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM asset WHERE book_id=?1 AND conversion IS NOT NULL)",

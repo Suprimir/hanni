@@ -154,3 +154,26 @@ Screenshots are local only under `local/native/m52/`.
 The workspace passed 67 tests including schema 5 migration, malformed
 records, encryption, tampering, cancellation, conflicts and verified exports.
 Formatting, Clippy and the Qt publisher integration suite passed.
+
+Luis confirmed MOBI and AZW3 support before M5.3.1.
+
+## M5.3.1 — FictionBook and Kobo (Linux, 2026-12-15)
+
+Built two FictionBook fixtures from the twelve story chapters of Gutenberg
+11 and its cover, one raw and one ZIP. Kepubify 5.1.0 produced a Kobo
+fixture from the M5.2 EPUB, including the additional front and back matter.
+Kepubify is only a fixture generator. The desktop application does not use it.
+
+- With networking isolated via `unshare -Urn`, all three imports matched
+  their source SHA-256. The four literature integration tests passed there,
+  covering notes, resume, images, references, Windows-1251, conversion,
+  original export, tampering, ambiguous archives and protected input.
+- Wayland and Orca: FB2.ZIP showed twelve chapters and 52 matches for
+  “rabbit”; KEPUB showed 56 matches including front matter. Both reopened
+  at the saved position and announced successful EPUB creation via keyboard.
+  With raw FB2, the release build saved a note on “Rabbit” at UTF-16 offsets 20–26.
+- A separate copy of the M5.2 schema 6 library migrated to schema 7.
+  Comparing all asset rows and saved layout and notebook values before and
+  after yielded identical results. SQLite integrity and foreign keys passed.
+- 71 workspace tests passed. Formatting, Clippy, JavaScript syntax and
+  the Qt publisher suite passed. Local screenshots: `local/native/m531/`.

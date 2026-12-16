@@ -363,7 +363,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         }
                         match result {
                             Ok(preview) => {
-                                let direct = preview.azw3 || preview.kindle_source;
+                                let direct = preview.azw3 || preview.structured_source;
                                 s.conversion = Some(crate::Conversion {
                                     id,
                                     preview,

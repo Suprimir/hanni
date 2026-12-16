@@ -18,6 +18,11 @@ pub struct Receipt {
 }
 
 pub fn suggested_name(title: &str) -> String {
+    for suffix in [".fb2.zip", ".kepub.epub"] {
+        if title.to_ascii_lowercase().ends_with(suffix) {
+            return portable(&title[..title.len() - suffix.len()], 160);
+        }
+    }
     let base = title
         .rsplit_once('.')
         .filter(|(_, ext)| {
@@ -26,6 +31,8 @@ pub fn suggested_name(title: &str) -> String {
                 || ext.eq_ignore_ascii_case("txt")
                 || ext.eq_ignore_ascii_case("azw3")
                 || ext.eq_ignore_ascii_case("mobi")
+                || ext.eq_ignore_ascii_case("fb2")
+                || ext.eq_ignore_ascii_case("kepub")
         })
         .map_or(title, |(base, _)| base);
     portable(base, 160)
@@ -199,6 +206,9 @@ impl Catalog {
             Some("pdf") => "pdf",
             Some("azw3") => "azw3",
             Some("mobi") => "mobi",
+            Some("fb2") => "fb2",
+            Some("zip") if source.to_string_lossy().ends_with(".fb2.zip") => "fb2.zip",
+            Some("kepub") => "kepub.epub",
             _ => return Err(Error::UnsupportedExport),
         };
         let path = pinned.join(format!("{stem}.{ext}"));
