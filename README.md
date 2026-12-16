@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.8.0-alpha.2** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.8.0-alpha.3** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
@@ -96,47 +96,45 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 
 ### Read an EPUB inside Hanni
 
-Select **Read in Hanni** or press **Ctrl+R** for the selected EPUB. A TXT
-edition can use its generated EPUB after conversion. Choose **Open externally**
-for the original EPUB or **Open EPUB** for an external view of a converted TXT.
+Select **Read in Hanni** or press **Ctrl+R**. TXT editions use their
+generated EPUB after conversion. The Linux reader displays the book in
+the library window. Switch between **Publisher** and **Personal** with
+the toolbar or **Ctrl+D**. Both designs share the same text position.
+The original EPUB is never rewritten.
 
-- Use **Contents** (Ctrl+T) to jump to a section. Left/Right moves between
-  passages. Ctrl+[ and Ctrl+] jump between sections. Home and End reach
-  the first and last passage. Scroll or use Page Up/Down within a long passage.
-- **Aa** (Ctrl+J) controls serif/sans serif, size, margins and Paper, Sepia
-  or Night. Ctrl++ and Ctrl+- adjust size while reading. Escape returns
-  from a panel to the text, then from the reader to the library.
-- Hanni saves the passage, scroll offset and appearance in the local catalog
-  for this edition and file hash. Passage numbers follow content boundaries,
-  not printed pages. Resizing can change line breaks.
-- The adjustable reader renders reflowable prose, headings and embedded JPEG, PNG and
-  WebP illustrations. It uses the EPUB reading order and available navigation
-  labels. It does not reproduce publisher CSS, fixed layouts, inline links,
-  scripts or interactive media. For original styles see Publisher layout below.
-  The input limit is 64 MiB, 256 MiB unpacked and 10,000 ZIP entries.
+- **Aa** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
+  margins, size, typeface, paper/sepia/night, line height and letter spacing.
+  Text adjustments switch to Personal. Ctrl++ and Ctrl+- change text size.
+- **Ctrl+P** switches between pages and scrolling. Use Left/Right or Page
+  Up/Down to turn pages, or scroll with the wheel or Up/Down. In a paged
+  view click the left or right side to turn. At a document boundary Hanni
+  moves to the adjacent spine document. Chapter page counts depend on
+  layout, and the book percentage is an estimate based on sections.
+- **Contents** (Ctrl+T) jumps to a section. Ctrl+[ and Ctrl+] step through
+  the contents, Home and End reach the book boundaries. Follow a link to
+  another spine location and use Back or Backspace to return.
+- **F11** hides the controls and enters full screen. Escape or a center tap
+  exits full screen. Escape closes a panel, then returns to the library.
+  `HANNI_REDUCE_MOTION=1` suppresses page transitions.
+- Progress is saved locally per edition and file hash. On first opening a
+  book read in earlier previews, Hanni tries the former publisher position
+  first, otherwise the adjustable reader's passage. An old pixel offset
+  can be approximate after reflow. Both legacy records remain intact.
 
-### Publisher layout (Linux)
+On native Linux, Cargo builds the offscreen `hanni-layout` helper with
+C++20, pkg-config and Qt 6 WebEngine Widgets development files (tested
+with Qt 6.12). Keep the helper beside `hanni-desktop` for distribution and
+install the matching Qt WebEngine runtime including QtWebEngineProcess.
+The helper has no visible window. Without this engine Hanni falls back
+to the basic passage reader. The full layout is currently Linux-only.
 
-Select **Publisher layout** in book details or press **Ctrl+J** in the
-library. The separate Hanni window loads the original XHTML, linked and
-inline CSS, embedded fonts and images in Qt WebEngine. It also works on
-the EPUB generated from TXT. Use **Ctrl+T** for contents, **Ctrl+[ / ]**
-for sections, **Ctrl++ / -** to zoom, **Ctrl+0** to reset, **Back** for
-internal links and **Escape** to close. Section, scroll position and zoom
-are saved separately from the adjustable reader. A different window size
-can change the visible lines.
-
-Cargo builds the optional helper on native Linux with a C++20 compiler,
-pkg-config and Qt 6 WebEngine Widgets development files (tested with Qt
-6.12). For distribution keep `hanni-publisher` beside `hanni-desktop` and
-install the matching Qt WebEngine runtime, including QtWebEngineProcess.
-Without it **Read in Hanni** still works. To check computed styles, run
-`python3 apps/desktop/tests/publisher.py` with fontconfig and DejaVu Serif.
-
-This is a scrolling screen viewport. Print pagination, fixed-page spreads,
-proprietary EPUB extensions and unsupported font formats can differ from
-a publisher's reference device. Book scripts, frames, downloads, remote
-resources and external navigation are disabled.
+The renderer targets reflowable EPUB screen styles, not print pagination
+or fixed spreads. Unsupported fonts and proprietary styles can differ.
+Scripts from books, frames, external navigation, downloads and network
+resources are blocked. The input limits are 64 MiB, 256 MiB unpacked and
+10,000 ZIP entries. **Open externally** remains available. To test the
+layout engine run `python3 apps/desktop/tests/publisher.py` with fontconfig
+and DejaVu Serif.
 
 ### Convert a text book to EPUB 3
 

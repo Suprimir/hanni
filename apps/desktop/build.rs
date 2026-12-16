@@ -46,7 +46,7 @@ fn publisher() {
         );
         return;
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-publisher");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-layout");
     let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
         .args([
             "-std=c++20",

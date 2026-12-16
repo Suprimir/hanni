@@ -44,3 +44,68 @@ with TemporaryDirectory() as tmp:
     subprocess.run([binary], input=payload, check=True, timeout=25,
                    env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
                             QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu"))
+
+# Exercise the real framed transport, including a chapter with two TOC targets.
+def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
+             width=540, height=370, fragment="", quote="", theme=0):
+    request = dict(op=op, anchor=anchor, w=width, h=height, path="book.xhtml",
+                   fragment=fragment, quote=quote, delta=delta,
+                   style=[original, pages, 20, 0, 1, theme, 1, 0])
+    process.stdin.write(json.dumps(request).encode() + b"\n")
+    process.stdin.flush()
+    length, = struct.unpack(">I", process.stdout.read(4))
+    report = json.loads(process.stdout.read(length))
+    image = process.stdout.read(4 * width * height)
+    assert len(image) == 4 * width * height
+    assert len(set(image[::4])) > 2, "Blank page"
+    return report, image
+
+
+def check_layout(binary):
+    import signal
+    signal.alarm(30)
+    source = Path(__file__).parents[1] / "src"
+    paragraphs = "".join(
+        f'<p id="s{i}">Line{i:03} another line of text for reflow.</p>'
+        for i in range(80))
+    doc = ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Test</title>'
+           '<style>p{color:green;font-size:16px}</style></head>'
+           '<body><a href="#s40">Go to second half</a>' + paragraphs + '</body></html>')
+    header = dict(count=1, sections=[["book.xhtml", "", "First"],
+                                     ["book.xhtml", "s40", "Second"]])
+    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                                   QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")) as proc:
+        proc.stdin.write(frame(json.dumps(header).encode()) + frame(b"book.xhtml") +
+                         frame(doc.encode()) + frame((source / "layout.js").read_bytes()))
+        first, pixels = viewport(proc)
+        assert first["links"][0][-1] == "s40"
+        assert first["page"] == 1 and first["count"] > 2
+        second, next_pixels = viewport(proc, "turn", delta=1)
+        assert second["page"] == 2 and pixels != next_pixels
+        target = second["text"].split()[0]
+        for pages, original, width in [(0, 1, 600), (1, 1, 500), (1, 0, 540)]:
+            result, _ = viewport(proc, anchor=second["anchor"], pages=pages,
+                                 original=original, width=width)
+            assert target in result["text"], (target, result)
+        assert result["page"] == 2
+        jumped, _ = viewport(proc, "link", quote="s40")
+        assert "Line040" in jumped["text"]
+        last, _ = viewport(proc, "last")
+        assert last["page"] == last["count"] and "Line079" in last["text"], last
+        start, _ = viewport(proc, "start", pages=0)
+        scrolled, dark = viewport(proc, "scroll", pages=0, delta=320, theme=2)
+        assert scrolled["anchor"] > start["anchor"]
+        assert dark[:3] == bytes.fromhex("202522")
+        proc.stdin.close()
+        assert proc.wait(timeout=5) == 0
+        print("Layout: links, page turns, anchors, resize, style, scroll and final page passed")
+    signal.alarm(0)
+
+
+with TemporaryDirectory() as tmp:
+    renderer = str(Path(tmp) / "hanni-layout")
+    subprocess.run(["c++", "-std=c++20", "-fPIC", "-Wall", "-Wextra", "-Werror",
+                    str(Path(__file__).parents[1] / "src/publisher.cpp"), "-o", renderer,
+                    *shlex.split(flags)], check=True)
+    check_layout(renderer)

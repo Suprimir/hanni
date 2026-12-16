@@ -52,3 +52,29 @@ script did not change the title and external and file images did not load.
 `cargo test --offline --locked --test reading` covers generated EPUB anchors,
 independent reading positions and managed-file tampering. These checks do
 not imply complete EPUB conformance or print-layout fidelity.
+
+## Unified reader — Linux, 0.8.0-alpha.3
+
+The single Read in Hanni action uses the library window. The offscreen
+Qt helper receives book resources and Hanni's layout script over a pipe.
+The desktop receives a bounded RGBA frame, visible text, internal link
+rectangles and a text offset. No publisher window or second progress track
+is exposed. The old reader is a fallback if the layout engine is unavailable.
+
+In an isolated Wayland session with Orca, Ctrl+D retained the first visible
+sentence when switching from publisher to personal while scrolling. Ctrl+P
+kept that sentence on the recomputed page. F11 hid the toolbar and footer.
+An image-only cover in the second book now fits a single screen.
+
+In the optimized build, Orca reported chapter 2 page 1/21, then chapter 1
+page 26/26 on Left, then chapter 2 page 1/21 on Right. Returning to the
+library and restarting the process restored chapter 1 page 2/26 at text
+offset 689. The RGB difference bounding box for the reading area
+(20,65)-(1390,860) was empty. Both catalog EPUB hashes matched the sources.
+
+Checks: 61 workspace tests passed, formatting and Clippy passed, and
+`python3 apps/desktop/tests/publisher.py` verified the computed CSS and
+the production frame protocol. Its 80-paragraph XHTML test exercises an
+internal link, two TOC targets, changes of viewport and design, a night
+background, scrolling, and access to the final line. The full engine has
+only been validated on Linux.

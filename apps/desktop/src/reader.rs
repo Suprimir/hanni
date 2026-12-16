@@ -11,35 +11,28 @@ use std::sync::{
 };
 
 pub enum Request {
-    #[cfg(target_os = "linux")]
-    Publisher(String, Option<String>, String, std::sync::mpsc::Sender<Job>),
-    #[cfg(target_os = "linux")]
-    SavePublisher(String, [i32; 4]),
+    SaveLayout(String, hanni_desktop::catalog::publisher::Location),
     Open(String, Option<String>, String),
     Save(String, Position),
     Image(Images, String, String, usize),
 }
 pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
     match request {
-        #[cfg(target_os = "linux")]
-        Request::Publisher(id, asset, title, jobs) => crate::publisher::launch(
-            db.publisher(&id, asset.as_deref())
-                .map_err(|e| e.to_string()),
-            title,
-            jobs,
-            ui.clone(),
-        ),
-        #[cfg(target_os = "linux")]
-        Request::SavePublisher(key, pos) => {
-            if db.save_publisher(&key, pos).is_err() {
+        Request::SaveLayout(key, pos) => {
+            if db.save_layout(&key, pos).is_err() {
                 ui.update(|s, tx| {
-                    s.status = "Unable to save publisher position.".into();
+                    s.status = "Unable to save reading position.".into();
                     tx.announce(s.status.clone(), LiveRegion::Assertive);
                 });
             }
         }
         Request::Open(id, asset, title) => {
             let result = db.open_reader(&id, asset.as_deref());
+            let layout = result
+                .as_ref()
+                .ok()
+                .and_then(|b| db.layout(b).ok())
+                .and_then(|book| crate::publisher::Layout::start(book, ui.clone()));
             ui.update(move |s, tx| {
                 s.reading_busy = false;
                 match result {
@@ -48,13 +41,16 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                         let offset = Arc::new(AtomicU32::new(book.position.offset));
                         s.reader = Some(Reader {
                             book,
+                            layout,
                             title,
                             panel: Panel::Text,
                             offset,
                             image: None,
                             error: None,
                         });
-                        s.display_passage(tx);
+                        if s.layout_mut().is_none() {
+                            s.display_passage(tx);
+                        }
                     }
                     Err(e) => {
                         s.status = e.to_string();
@@ -103,6 +99,7 @@ pub enum Panel {
     Appearance,
 }
 pub struct Reader {
+    pub layout: Option<crate::publisher::Layout>,
     pub title: String,
     pub book: Publication,
     pub panel: Panel,
@@ -136,27 +133,6 @@ impl Reader {
     }
 }
 impl State {
-    #[cfg(target_os = "linux")]
-    pub fn start_publisher(&mut self, tx: &mut Tx) {
-        if self.publisher_open {
-            return;
-        }
-        let (Some(b), Some(jobs)) = (self.current(), self.jobs.clone()) else {
-            return;
-        };
-        let asset = match b.format.as_str() {
-            "epub" => None,
-            "txt" if b.generated.is_some() => b.generated.clone(),
-            _ => return,
-        };
-        let req = Request::Publisher(b.id.clone(), asset, b.title.clone(), jobs.clone());
-        if jobs.send(Job::Read(req)).is_ok() {
-            self.publisher_open = true;
-            self.status = "Publisher layout open".into();
-            tx.announce(self.status.clone(), LiveRegion::Polite);
-            tx.instant();
-        }
-    }
     pub fn start_reading(&mut self, tx: &mut Tx) {
         if self.reading_busy {
             return;
@@ -174,6 +150,9 @@ impl State {
         tx.instant();
     }
     fn save_reading(&self) {
+        if self.reader.as_ref().is_some_and(|r| r.layout.is_some()) {
+            return;
+        }
         if let (Some(reader), Some(jobs)) = (&self.reader, &self.jobs) {
             let _ = jobs.send(Job::Read(Request::Save(
                 reader.book.key.clone(),
@@ -181,7 +160,7 @@ impl State {
             )));
         }
     }
-    fn display_passage(&mut self, tx: &mut Tx) {
+    pub fn display_passage(&mut self, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
         r.panel = Panel::Text;
         let pos = r.position();
@@ -203,6 +182,12 @@ impl State {
     }
     pub fn jump(&mut self, index: usize, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
+        if let Some(l) = &mut r.layout {
+            l.visit(index, false);
+            r.panel = Panel::Text;
+            tx.instant();
+            return;
+        }
         if index >= r.book.passages.len() {
             return;
         }
@@ -212,6 +197,10 @@ impl State {
         self.display_passage(tx);
     }
     pub fn turn(&mut self, delta: isize, tx: &mut Tx) {
+        if let Some(l) = self.layout_mut() {
+            l.advance(delta as i32, false);
+            return;
+        }
         if let Some(r) = &self.reader
             && let Some(i) = r.book.position.passage.checked_add_signed(delta)
         {
@@ -223,15 +212,32 @@ impl State {
         r.panel = panel;
         match panel {
             Panel::Text => {
+                if r.layout.is_some() {
+                    tx.focus("book-page", true);
+                    tx.instant();
+                    return;
+                }
                 tx.focus(r.viewport(), true);
                 tx.scroll_to_instant(r.viewport(), 0., r.position().offset as f32);
             }
             Panel::Contents => {
-                let target = format!("toc-{}", r.section());
+                let target = format!(
+                    "toc-{}",
+                    r.layout
+                        .as_ref()
+                        .map_or_else(|| r.section(), |l| l.section())
+                );
                 tx.focus(target.clone(), true);
                 tx.scroll_center_in_instant("reading-contents", target);
             }
-            Panel::Appearance => tx.focus("font-larger", true),
+            Panel::Appearance => tx.focus(
+                if r.layout.is_some() {
+                    "original"
+                } else {
+                    "font-larger"
+                },
+                true,
+            ),
         }
         tx.instant();
     }
@@ -239,6 +245,10 @@ impl State {
         if self.reader.as_ref().is_some_and(|r| r.panel != Panel::Text) {
             self.reading_panel(Panel::Text, tx);
         } else {
+            if self.layout_mut().is_some_and(|l| l.full) {
+                self.full_reading(tx);
+                return;
+            }
             self.save_reading();
             self.reader = None;
             tx.focus("read", true);
@@ -264,6 +274,33 @@ impl State {
     }
     pub fn reading_key(&mut self, key: &Key, tx: &mut Tx) -> bool {
         let Some(r) = &self.reader else { return false };
+        let panel = r.panel;
+        if let Some(l) = self.layout_mut() {
+            match key {
+                Key::Escape => self.reading_back(tx),
+                Key::Command('j') => self.reading_panel(Panel::Appearance, tx),
+                Key::Command('t') => self.reading_panel(Panel::Contents, tx),
+                Key::Command('+' | '=') => l.set(4, (l.pos[4] + 2).min(36)),
+                Key::Command('-') => l.set(4, (l.pos[4] - 2).max(14)),
+                Key::Command('d') => l.set(2, 1 - l.pos[2]),
+                Key::Command('p') => l.set(3, 1 - l.pos[3]),
+                _ if panel != Panel::Text => return false,
+                Key::Function(11) => self.full_reading(tx),
+                Key::Right | Key::PageDown => l.advance(1, false),
+                Key::Left | Key::PageUp => l.advance(-1, false),
+                Key::Down => l.advance(68, true),
+                Key::Up => l.advance(-68, true),
+                Key::Backspace => l.back(),
+                Key::Command(']') => l.visit(l.section() + 1, false),
+                Key::Command('[') => l.visit(l.section().saturating_sub(1), false),
+                Key::Home => l.visit(0, false),
+                Key::End => l.visit(l.sections.len() - 1, true),
+                _ => return false,
+            }
+            tx.instant();
+            return true;
+        }
+        let r = self.reader.as_ref().unwrap();
         match key {
             Key::Escape => self.reading_back(tx),
             Key::Command('j') => self.reading_panel(Panel::Appearance, tx),

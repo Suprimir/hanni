@@ -12,9 +12,11 @@ int main(int argc, char **argv) {
         return 2;
     QWebEngineProfile profile;
     configure(profile, offline, archive);
-    ReaderWindow window(&profile, archive, header);
+    QWebEngineView window;
+    auto page = new Page(&profile, archive, &window);
+    window.setPage(page);
     window.show();
-    auto page = window.findChild<QWebEngineView *>()->page();
+    window.setUrl(resource(header["sections"].toArray().at(0).toArray().at(0).toString()));
     QTimer::singleShot(15000, &app, [] { QCoreApplication::exit(3); });
     QObject::connect(page, &QWebEnginePage::loadFinished, &app, [page](bool ok) {
         if (!ok) {

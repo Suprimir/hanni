@@ -1,0 +1,124 @@
+// Runs only in Qt's isolated application world. Book scripts stay disabled.
+// Anchors are offsets in the original body text, independent of wrapping.
+(q => {
+  const root = document.documentElement, body = document.body;
+  const w = innerWidth, h = innerHeight;
+  const [original, pages, size, sans, margin, theme, leading, spacing] = q.style;
+  const side = Math.min(w / 5, [16, 40, 76][margin]);
+  const inset = Math.max(side, (w - [960, 760, 610][margin]) / 2);
+  const [paper, ink] = [['#fffefa','#282b26'],['#f6ead1','#392f21'],['#202522','#eeeae2']][theme];
+  if (!globalThis.sheet) {
+    globalThis.sheet = document.createElementNS('http://www.w3.org/1999/xhtml','style');
+    document.head.appendChild(sheet);
+  }
+  // Image-only spine documents should fit on one screen, even when the
+  // source sets the wrapper to 100vh plus margins.
+  const plate = document.images.length===1 && !body.textContent.trim();
+  const css = `
+    html {scroll-behavior:auto!important; scrollbar-width:none!important; overflow:hidden!important}
+    body {box-sizing:border-box!important; margin:0!important; padding:18px ${inset}px!important;
+          ${pages ? `height:${h}px!important;column-width:${w-2*inset}px!important;
+          column-gap:${2*inset}px!important;column-fill:auto!important;` : ''}}
+    img,svg,video {max-width:100%!important;max-height:${h-40}px!important;object-fit:contain}
+    ${plate ? `body, body *:has(img) {margin:0!important;padding:0!important;height:auto!important;min-height:0!important;line-height:0!important}
+    body{padding:18px 0!important}
+    body img {display:block!important;width:100%!important;height:${h-40}px!important;object-fit:contain!important;margin:0 auto!important}` : ''}
+    ${original ? '' : `
+    html,body {background:${paper}!important;color:${ink}!important}
+    body,body *:not(svg *) {font-family:${sans?'sans-serif':'serif'}!important;
+        line-height:${[1.25,1.55,1.9][leading]}!important;letter-spacing:${[0,.04,.09][spacing]}em!important;
+        color:${ink}!important;background-color:transparent!important}
+    body,p,li,div,span,blockquote {font-size:${size}px!important}
+    p {text-indent:0!important;margin:0 0 .65em!important}
+    a {text-decoration:underline!important}
+    `}`;
+  if (sheet.textContent !== css) sheet.textContent = css;
+  const maxX = Math.max(0,root.scrollWidth-w), maxY = Math.max(0,root.scrollHeight-h);
+  const end = plate ? 0 : pages ? maxX : maxY;
+  const step = pages ? w : Math.max(1,h-42);
+  const count = Math.ceil(end/step)+1;
+  const clamp = n => Math.min(end,Math.max(0,n));
+  const axis = rect => pages ? rect.left + scrollX : rect.top + scrollY;
+  const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : n;
+  const range = document.createRange();
+  const nodes = [];
+  let length = 0;
+  const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node=walker.currentNode;
+    nodes.push({node,start:length});
+    length+=node.length;
+  }
+  function locate(offset) {
+    const part=nodes.find(t=>t.start+t.node.length>offset);
+    if (!part) return 0;
+    range.setStart(part.node,offset-part.start);
+    range.setEnd(part.node,offset-part.start+1);
+    const rect=range.getBoundingClientRect();
+    return snap(axis(rect)-(pages?0:8));
+  }
+  let pos=pages?scrollX:scrollY;
+  if(q.op==='layout') {
+    if(q.anchor>=0) pos=q.anchor===0?0:locate(q.anchor);
+    else if(q.legacy) pos=q.legacy;
+    else if(q.quote){
+      const offset=body.textContent.indexOf(q.quote);
+      pos=offset<0?0:locate(offset);
+    } else pos=0;
+  }
+  if(q.op==='start'||q.op==='last'||q.op==='link'){
+    const dest=document.getElementById(q.op==='link'?q.quote:q.fragment);
+    pos=q.op==='last'?end:dest?snap(axis(dest.getBoundingClientRect())):0;
+  }
+  if(q.op==='turn') pos+=step*q.delta;
+  if(q.op==='scroll') pos+=pages?step*Math.sign(q.delta):q.delta;
+  pos=pos>=end?end:clamp(snap(pos));
+  scrollTo(pages?pos:0,pages?0:pos);
+  const visible=r=>r.bottom>0 && r.top<h && r.right>0 && r.left<w;
+  let anchor=-1, text='';
+  for (const {node,start} of nodes) {
+    if (!node.data.trim()) continue;
+    range.selectNodeContents(node);
+    if (!visible(range.getBoundingClientRect())) continue;
+    const rects=Array.from(range.getClientRects());
+    const first=rects.findIndex(visible);
+    if (first<0) continue;
+    // Find the first visible character even in paragraphs spanning many pages.
+    function boundary(after) {
+      let a=0,b=node.length;
+      while(a<b) {
+        const mid=(a+b)>>1;
+        range.setStart(node,mid);range.setEnd(node,mid+1);
+        const r=range.getBoundingClientRect();
+        if (pages ? (after?r.left>=w:r.right>0) : (after?r.top>=h:r.bottom>0)) b=mid;
+        else a=mid+1;
+      }
+      return a;
+    }
+    const lo=first===0?0:boundary(false);
+    if(anchor<0) anchor=start+lo;
+    text+=node.data.slice(lo,visible(rects.at(-1))?node.length:boundary(true))+' ';
+    if(text.length>12000)break;
+  }
+  if(!text.trim())text=Array.from(document.images).filter(i=>visible(i.getBoundingClientRect())).map(i=>i.alt||'Illustration').join(' ');
+  const page=pos>=end?count:Math.floor(pos/step)+1;
+  const links=[];
+  for(const a of document.querySelectorAll('a[href]')){
+    try{
+      const u=new URL(a.getAttribute('href'),document.baseURI);
+      if(u.protocol!=='hanni:'||u.host!=='book')continue;
+      for(const r of a.getClientRects())if(visible(r)&&links.length<64)
+        links.push([r.left,r.top,r.right,r.bottom,decodeURIComponent(u.pathname.slice(1)),decodeURIComponent(u.hash.slice(1))]);
+    }catch{}
+  }
+  // Resolve the active TOC label when scrolling a multi-chapter XHTML file.
+  let section=q.section;
+  if(q.op==='scroll'||q.op==='turn'||q.op==='link') {
+    for(const [index,id] of q.targets||[]) {
+      const el=document.getElementById(id);
+      if(el && snap(axis(el.getBoundingClientRect()))<=pos+1)section=index;
+    }
+  }
+  return {links,section:section??0,anchor:q.op==='layout'&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
+          page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
+})

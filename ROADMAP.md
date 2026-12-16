@@ -171,7 +171,7 @@ with a disposable copy and verify the original and other books remain intact.
 
 - [x] Read reflowable EPUB editions and generated copies. Support chapter
   navigation, text resizing, and local reading progress.
-- [x] Render publisher XHTML and CSS offline in an optional Linux window.
+- [x] Render publisher XHTML and CSS offline on Linux.
 - [x] Keep external readers available and store reading state separately
   from book files.
 
@@ -180,6 +180,14 @@ with a disposable copy and verify the original and other books remain intact.
 **Exit:** Open a book from the library, navigate to another chapter, resize
 text, and resume at the same passage after restarting offline. Verify keyboard
 and screen reader navigation and an unchanged book hash.
+
+## M4.1 — Unified reading experience
+
+- [x] One entry point and one Rune window for editorial and personal styles.
+- [x] Use one text anchor across style changes, resize and restart.
+- [x] Add viewport pagination, continuous scroll, full screen, line height,
+  letter spacing and page transitions with reduced motion support.
+- [x] Check navigation and reflow with the offscreen engine and Orca.
 
 ## Beyond M4 — Expand the ecosystem
 

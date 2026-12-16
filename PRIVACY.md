@@ -11,9 +11,13 @@ JSON. Backups include the database. Opening externally or revealing a file
 passes its path to your chosen desktop application.
 
 Read in Hanni processes the managed EPUB locally. The catalog stores the
-last passage, scroll position and display preferences per edition and file
+reading position and display preferences per edition and file
 hash. These settings are included in library backups, not in book files.
 The reader does not request remote resources or send reading progress.
+On Linux, a private pipe sends verified EPUB entries to an offscreen
+Qt WebEngine process with an in-memory profile. Hanni's own isolated
+layout code returns the visible pixels, text for accessibility, link
+locations and a content offset. The book's own scripts are disabled.
 
 TXT conversion runs locally. The library database and recovery JSON store
 the source hash, converter version, language and text layout settings.
@@ -71,8 +75,3 @@ public issue, so check your text and screenshots before posting.
 
 If a bug could expose data or compromise your device, use the
 [private security channel](SECURITY.md).
-
-The optional Linux publisher window receives verified book entries over
-a private pipe. It serves them from memory with an off-the-record Qt
-WebEngine profile. The local catalog stores the section, scroll coordinates
-and zoom separately for each edition and file hash.

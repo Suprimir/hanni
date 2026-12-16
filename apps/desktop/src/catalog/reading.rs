@@ -29,7 +29,7 @@ pub struct Publication {
 }
 
 #[derive(Clone)]
-pub struct Images(Arc<Book>);
+pub struct Images(pub(super) Arc<Book>);
 impl Images {
     pub fn load(&self, path: &str) -> Option<Vec<u8>> {
         if path.contains(':') || path.starts_with('/') || path.split('/').any(|x| x == "..") {

@@ -6,6 +6,16 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.3] - 2026-12-15
+
+### Changed
+
+- Unified Linux EPUB reading in the main window. Publisher and Personal
+  share a content anchor, contents, appearance panel and reading progress.
+- Replace the publisher window with an offscreen layout helper. Add
+  viewport pagination, continuous scrolling, full screen, spacing controls
+  and optional page transitions. Catalog schema 5 remains compatible.
+
 ## [0.8.0-alpha.2] - 2026-12-15
 
 ### Added

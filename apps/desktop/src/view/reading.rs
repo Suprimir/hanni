@@ -9,13 +9,25 @@ fn contents(r: &Reader, p: Theme, width: f32) -> El {
         .py(24.)
         .gap(5.)
         .child(heading("Contents", 26., p));
-    for (i, section) in r.book.sections.iter().enumerate() {
-        let start = section.start;
-        let current = i == r.section();
+    let sections: Vec<_> = if let Some(l) = &r.layout {
+        l.sections
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, &s.2, i == l.section()))
+            .collect()
+    } else {
+        r.book
+            .sections
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.start, &s.title, i == r.section()))
+            .collect()
+    };
+    for (i, (start, title, current)) in sections.into_iter().enumerate() {
         let caption = format!(
-            "{}{} · Passage {}",
+            "{}{} · {}",
             if current { "Current: " } else { "" },
-            section.title,
+            title,
             start + 1
         );
         body = body.child(
@@ -35,7 +47,7 @@ fn contents(r: &Reader, p: Theme, width: f32) -> El {
                 .hover(p.rail)
                 .on_press(move |s: &mut State, tx: &mut Tx| s.jump(start, tx))
                 .child(
-                    text(section.title.clone())
+                    text(title.clone())
                         .font(TextStyle::new(16., 500.))
                         .color(p.ink)
                         .grow(1.)
@@ -291,13 +303,26 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
 }
 
 pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
-    let mut p = palette(r.book.position.theme == 2);
-    if r.book.position.theme == 1 {
+    let theme = r.layout.as_ref().map_or(r.book.position.theme, |l| {
+        if l.pos[2] == 1 { 0 } else { l.pos[7] as u8 }
+    });
+    let mut p = palette(theme == 2);
+    if theme == 1 {
         p.paper = Color::srgb(0xf6ead1);
         p.ink = Color::srgb(0x392f21);
         p.pane = Color::srgb(0xede0c5);
         p.line = Color::srgb(0xd7c6a7);
         p.soft = Color::srgb(0x67533b);
+    }
+    if let Some(l) = &r.layout
+        && l.full
+        && r.panel == Panel::Text
+    {
+        return col()
+            .w_full()
+            .h_full()
+            .fill(p.paper)
+            .child(rendered(l, p, width));
     }
     let mut bar = row()
         .w_full()
@@ -317,6 +342,43 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
         ));
     bar = bar.child(label(&r.title, 15., p.soft).grow(1.).shrink().min_w(0.));
     if r.panel == Panel::Text {
+        if let Some(l) = &r.layout {
+            if !l.history.is_empty() {
+                bar = bar.child(action("history", "Back", p, |s, _| {
+                    if let Some(l) = s.layout_mut() {
+                        l.back()
+                    }
+                }))
+            }
+            if width > 620. {
+                bar = bar.child(
+                    action(
+                        "design",
+                        if l.pos[2] == 1 {
+                            "Publisher"
+                        } else {
+                            "Personal"
+                        },
+                        p,
+                        |s, _| {
+                            if let Some(l) = s.layout_mut() {
+                                l.set(2, 1 - l.pos[2])
+                            }
+                        },
+                    )
+                    .description("Toggle book design · Ctrl D"),
+                );
+            }
+            bar = bar.child(
+                action(
+                    "full",
+                    if width > 530. { "Full screen" } else { "⛶" },
+                    p,
+                    State::full_reading,
+                )
+                .description("Full screen · F11 or Escape to exit"),
+            );
+        }
         bar = bar
             .child(action("reader-toc", "Contents", p, |s, tx| {
                 s.reading_panel(Panel::Contents, tx)
@@ -339,7 +401,238 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
     }
     root.child(match r.panel {
         Panel::Contents => contents(r, p, width),
-        Panel::Appearance => appearance(r, p, width),
-        Panel::Text => passage(s, r, p, width, height),
+        Panel::Appearance => {
+            if let Some(l) = &r.layout {
+                settings(l, p, width)
+            } else {
+                appearance(r, p, width)
+            }
+        }
+        Panel::Text => {
+            if let Some(l) = &r.layout {
+                rendered(l, p, width)
+            } else {
+                passage(s, r, p, width, height)
+            }
+        }
     })
+}
+
+fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
+    let mut body = col()
+        .w((width - 28.).min(480.))
+        .py(16.)
+        .gap(9.)
+        .child(heading("Reading settings", 24., p));
+    for (index, title, options) in [
+        (
+            2,
+            "Book design",
+            &[("original", "Publisher"), ("custom", "Personal")][..],
+        ),
+        (
+            3,
+            "Navigation",
+            &[("scroll", "Continuous"), ("pages", "Pages")],
+        ),
+        (5, "Typeface", &[("serif", "Serif"), ("sans", "Sans serif")]),
+        (
+            6,
+            "Margins",
+            &[("tight", "Narrow"), ("normal", "Medium"), ("wide", "Wide")],
+        ),
+        (
+            7,
+            "Theme",
+            &[("light", "Paper"), ("warm", "Sepia"), ("dark", "Night")],
+        ),
+        (
+            8,
+            "Line height",
+            &[
+                ("compact", "Compact"),
+                ("regular", "Regular"),
+                ("open-lines", "Open"),
+            ],
+        ),
+        (
+            9,
+            "Letter spacing",
+            &[
+                ("default", "Default"),
+                ("loose", "Loose"),
+                ("extra", "Extra"),
+            ],
+        ),
+    ] {
+        if index == 5 {
+            body = body
+                .child(el().h(1.).fill(p.line))
+                .child(label("Text changes select Personal.", 14., p.soft))
+                .child(
+                    row()
+                        .gap(14.)
+                        .center_y()
+                        .child(
+                            action("font-smaller", "Smaller", p, |s, _| {
+                                if let Some(l) = s.layout_mut() {
+                                    l.set(4, (l.pos[4] - 2).max(14))
+                                }
+                            })
+                            .border(1., p.line),
+                        )
+                        .child(label(format!("{} px", l.pos[4]), 16., p.ink))
+                        .child(
+                            action("font-larger", "Larger", p, |s, _| {
+                                if let Some(l) = s.layout_mut() {
+                                    l.set(4, (l.pos[4] + 2).min(36))
+                                }
+                            })
+                            .border(1., p.line),
+                        ),
+                );
+        }
+        let mut group = row().gap(5.).center_y();
+        for (value, &(id, name)) in options.iter().enumerate() {
+            let selected = l.pos[index] == value as i32;
+            group = group.child(
+                action(id, name, p, move |s, tx| {
+                    if let Some(l) = s.layout_mut() {
+                        l.set(index, value as i32);
+                    }
+                    tx.announce(format!("{title}: {name}"), rune::LiveRegion::Polite);
+                    tx.instant();
+                })
+                .fill(if selected { p.selected } else { p.pane })
+                .border(1., if selected { p.accent } else { p.line })
+                .description(if selected { "Selected" } else { title }),
+            );
+        }
+        if width >= 470. {
+            body = body.child(
+                row()
+                    .center_y()
+                    .w_full()
+                    .child(label(title, 14., p.soft).w(132.))
+                    .child(group),
+            );
+        } else {
+            body = body.child(label(title, 14., p.soft)).child(group)
+        }
+    }
+    body = body.child(primary(
+        "resume-reading",
+        "Return to book",
+        p,
+        State::reading_back,
+    ));
+    col()
+        .key("reading-style")
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}
+
+fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
+    let mut surface = col()
+        .key("book-page")
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .focusable(true)
+        .role("document")
+        .focus_ring(1., -1., p.line)
+        .label(format!(
+            "{} · Page {} of {}",
+            l.sections[l.section()].2,
+            l.page,
+            l.count
+        ))
+        .description(l.text.clone())
+        .on_layout_tx(|s: &mut State, rect, _| {
+            if let Some(l) = s.layout_mut() {
+                l.resize(rect[2], rect[3]);
+            }
+        })
+        .on_wheel(|s: &mut State, e, _| {
+            if let Some(l) = s.layout_mut() {
+                l.advance(-e.dy.round() as i32, true);
+            }
+            true
+        })
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            if let Some(at) = tx.press_point()
+                && let Some(l) = s.layout_mut()
+            {
+                if l.full && (at.x - at.w / 2.).abs() < at.w * 0.10 {
+                    s.full_reading(tx)
+                } else {
+                    l.click(at.x, at.y)
+                }
+            }
+        });
+    if let Some(frame) = &l.pixels {
+        surface = surface.child(
+            el().w_full()
+                .h_full()
+                .key(format!("leaf-{}-{}", l.section(), l.page))
+                .pixels_fit(frame, SurfaceFit::Fit)
+                .transition(rune::Transition::opacity()),
+        );
+    } else {
+        surface = surface
+            .center()
+            .child(label("Preparing book…", 17., p.soft))
+    }
+    if l.full {
+        return surface;
+    }
+    let mut footer = row().w_full().h(50.).px(12.).center_y().gap(6.);
+    if l.sections[l.section()].0 != l.sections[0].0 || !l.top {
+        footer = footer.child(action("previous-page", "← Previous", p, |s, tx| {
+            s.turn(-1, tx)
+        }));
+    }
+    let fraction = (l.section() as f32 + l.page as f32 / l.count as f32) / l.sections.len() as f32;
+    let caption = if width > 540. {
+        format!(
+            "{}    ·    {} / {}    ·    {:.1}%",
+            l.sections[l.section()].2,
+            l.page,
+            l.count,
+            fraction * 100.
+        )
+    } else {
+        format!("{} / {}", l.page, l.count)
+    };
+    footer = footer.child(
+        row()
+            .grow(1.)
+            .min_w(0.)
+            .shrink()
+            .center()
+            .child(label(caption, 14., p.soft).min_w(0.).shrink()),
+    );
+    if l.sections[l.section()].0 == l.sections.last().unwrap().0 && l.bottom {
+        footer = footer.child(primary("finish-reading", "Done", p, State::reading_back));
+    } else {
+        footer = footer.child(action("next-page", "Next →", p, |s, tx| s.turn(1, tx)))
+    }
+    col()
+        .grow(1.)
+        .w_full()
+        .min_h(0.)
+        .child(surface)
+        .child(
+            row()
+                .w_full()
+                .h(3.)
+                .fill(p.line)
+                .child(el().w(width * fraction).h(3.).fill(p.accent)),
+        )
+        .child(footer)
 }

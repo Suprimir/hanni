@@ -1,21 +1,14 @@
-// Linux publisher layout window. One memory-only origin per process. The
+// Offscreen EPUB layout service. One memory-only origin per process. The
 // desktop feeds verified EPUB entries over stdin, never a filesystem URL.
 #include <QApplication>
 #include <QBuffer>
-#include <QComboBox>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLabel>
-#include <QMainWindow>
 #include <QMimeDatabase>
-#include <QPushButton>
-#include <QShortcut>
 #include <QSocketNotifier>
 #include <QTimer>
-#include <QVBoxLayout>
 #include <QWebEngineDownloadRequest>
-#include <QWebEngineHistory>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineScript>
@@ -158,177 +151,105 @@ static bool readBook(Archive &archive, QJsonObject &header) {
     return true;
 }
 
-class ReaderWindow final : public QMainWindow {
-    QWebEngineView *view = new QWebEngineView;
-    QComboBox *contents = new QComboBox;
-    QPushButton *previous = new QPushButton("‹  Previous");
-    QPushButton *next = new QPushButton("Next  ›");
-    QLabel *zoomLabel = new QLabel;
-    QLabel *status = new QLabel;
-    QTimer debounce;
-    QList<QUrl> sections;
-    int current = 0;
-    int zoom = 100;
-    bool ready = false;
-    int resumeY = 0, resumeX = 0;
-    void save() {
-        if (!ready ||
-            !view->url().matches(sections[current], QUrl::RemoveFragment | QUrl::RemoveQuery))
+// The only visible window belongs to Rune. Render one bounded viewport per
+// request; never allocate a bitmap as tall as the entire chapter.
+class Renderer : public QObject {
+    QWebEngineView view;
+    QSocketNotifier input{STDIN_FILENO, QSocketNotifier::Read};
+    QJsonObject command;
+    QByteArray pending;
+    QString script;
+    bool loading = false;
+    bool fresh = true;
+    QTimer watchdog;
+
+    void fail() { QCoreApplication::exit(4); }
+    void paint() {
+        auto json = QJsonDocument(command).toJson(QJsonDocument::Compact);
+        view.page()->runJavaScript(
+            script + "(" + QString::fromUtf8(json) + ")", QWebEngineScript::ApplicationWorld,
+            [this](const QVariant &answer) {
+                const auto report = QJsonDocument::fromVariant(answer);
+                if (!report.isObject()) {
+                    fail();
+                    return;
+                }
+                // Let the compositor present the updated layout before capture.
+                QTimer::singleShot(fresh ? 125 : 35, this, [this, report] {
+                    fresh = false;
+                    const auto image =
+                        view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+                    if (image.isNull() || image.size() != view.size()) {
+                        fail();
+                        return;
+                    }
+                    auto bytes = report.toJson(QJsonDocument::Compact);
+                    const auto size = qToBigEndian(quint32(bytes.size()));
+                    if (fwrite(&size, 4, 1, stdout) != 1 ||
+                        fwrite(bytes.constData(), bytes.size(), 1, stdout) != 1 ||
+                        fwrite(image.constBits(), image.sizeInBytes(), 1, stdout) != 1 ||
+                        fflush(stdout)) {
+                        fail();
+                        return;
+                    }
+                    watchdog.stop();
+                    input.setEnabled(true);
+                });
+            });
+    }
+    void receive() {
+        char buf[8192];
+        const auto n = read(STDIN_FILENO, buf, sizeof buf);
+        if (n <= 0) {
+            QCoreApplication::quit();
             return;
-        auto pos = view->page()->scrollPosition();
-        printf("%d %d %d %d\n", current, qRound(pos.x()), qRound(pos.y()), zoom);
-        fflush(stdout);
-    }
-    void updateNav() {
-        contents->setCurrentIndex(current);
-        previous->setEnabled(current > 0);
-        next->setEnabled(current + 1 < sections.size());
-        zoomLabel->setText(QString::number(zoom) + "%");
-        status->setText(QString("%1 / %2").arg(current + 1).arg(sections.size()));
-    }
-    void visit(int index) {
-        if (index < 0 || index >= sections.size())
+        }
+        pending.append(buf, n);
+        if (pending.size() > 16 * 1024 * 1024) {
+            fail();
             return;
-        current = index;
-        updateNav();
-        const auto url = sections[current];
-        const bool same = view->url().matches(url, QUrl::RemoveFragment);
-        if (!same)
-            ready = false;
-        view->setUrl(url);
-        if (same)
-            debounce.start();
-    }
-    void scale(int value) {
-        zoom = std::clamp(value, 50, 300);
-        view->setZoomFactor(zoom / 100.);
-        updateNav();
-        debounce.start();
+        }
+        if (!pending.endsWith('\n'))
+            return;
+        input.setEnabled(false);
+        watchdog.start(15000);
+        command = QJsonDocument::fromJson(pending).object();
+        pending.clear();
+        const int width = command["w"].toInt(), height = command["h"].toInt();
+        if (width < 120 || height < 100 || width > 4096 || height > 4096) {
+            fail();
+            return;
+        }
+        fresh = view.size() != QSize(width, height);
+        view.resize(width, height);
+        const auto url = resource(command["path"].toString());
+        if (!view.url().matches(url, QUrl::RemoveFragment)) {
+            fresh = true;
+            loading = true;
+            view.setUrl(url);
+        } else
+            paint();
     }
 
   public:
-    ReaderWindow(QWebEngineProfile *profile, const Archive &archive, const QJsonObject &header) {
-        setWindowTitle(header["title"].toString() + " — Hanni · Publisher layout");
-        resize(1000, 810);
-        auto *root = new QWidget;
-        auto *layout = new QVBoxLayout(root);
-        layout->setSpacing(0);
-        layout->setContentsMargins(0, 0, 0, 0);
-        auto *bar = new QWidget;
-        auto *tools = new QHBoxLayout(bar);
-        tools->setContentsMargins(14, 9, 14, 9);
-        auto *back = new QPushButton("‹  Hanni");
-        auto *history = new QPushButton("Back");
-        auto *smaller = new QPushButton("−");
-        auto *larger = new QPushButton("+");
-        smaller->setAccessibleName("Zoom out");
-        larger->setAccessibleName("Zoom in");
-        contents->setAccessibleName("Contents");
-        contents->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        contents->setMinimumContentsLength(5);
-        bar->setStyleSheet(
-            "QWidget{background:#f8f5ed;color:#292c27;font-size:14px;}"
-            "QPushButton,QComboBox{padding:6px 9px;border:1px solid transparent;border-radius:5px;}"
-            "QComboBox{background:#fffefa;border-color:#dfddd4;}"
-            "QPushButton:hover,QComboBox:hover{background:#e1eee8;}"
-            "QPushButton:focus,QComboBox:focus{border-color:#ab4117;}"
-            "QPushButton:disabled{color:#817d76;}");
-        tools->addWidget(back);
-        tools->addWidget(history);
-        tools->addWidget(contents, 1);
-        tools->addWidget(smaller);
-        tools->addWidget(zoomLabel);
-        tools->addWidget(larger);
-        auto *foot = new QWidget;
-        foot->setStyleSheet(bar->styleSheet());
-        auto *bottom = new QHBoxLayout(foot);
-        bottom->setContentsMargins(14, 6, 14, 6);
-        bottom->addWidget(previous);
-        bottom->addStretch();
-        bottom->addWidget(status);
-        bottom->addStretch();
-        bottom->addWidget(next);
-        layout->addWidget(bar);
-        layout->addWidget(view, 1);
-        layout->addWidget(foot);
-        setCentralWidget(root);
-        auto *page = new Page(profile, archive, view);
-        view->setPage(page);
-        view->setContextMenuPolicy(Qt::NoContextMenu);
-        for (auto item : header["sections"].toArray()) {
-            const auto entry = item.toArray();
-            sections.append(resource(entry.at(0).toString(), entry.at(1).toString()));
-            contents->addItem(entry.at(2).toString());
-        }
-        debounce.setInterval(200);
-        debounce.setSingleShot(true);
-        connect(&debounce, &QTimer::timeout, this, [this] { save(); });
-        connect(page, &QWebEnginePage::scrollPositionChanged, this, [this] {
-            if (ready)
-                debounce.start();
-        });
-        connect(view, &QWebEngineView::loadStarted, this, [this] { ready = false; });
-        connect(view, &QWebEngineView::urlChanged, this, [this](const QUrl &url) {
-            int index = sections.indexOf(url);
-            if (index < 0 && !url.matches(sections[current], QUrl::RemoveFragment)) {
-                for (int i = 0; i < sections.size(); i++) {
-                    if (sections[i].matches(url, QUrl::RemoveFragment)) {
-                        index = i;
-                        break;
-                    }
-                }
-            }
-            if (index >= 0)
-                current = index;
-            updateNav();
-            if (ready)
-                debounce.start();
-        });
-        connect(view, &QWebEngineView::loadFinished, this, [this, page](bool ok) {
-            ready = ok;
+    Renderer(QWebEngineProfile *profile, const Archive &archive, QString source)
+        : script(std::move(source)) {
+        connect(&watchdog, &QTimer::timeout, this, [this] { fail(); });
+        view.setPage(new Page(profile, archive, &view));
+        view.show();
+        connect(&input, &QSocketNotifier::activated, this, [this] { receive(); });
+        connect(&view, &QWebEngineView::loadFinished, this, [this](bool ok) {
+            if (!loading)
+                return;
+            loading = false;
             if (!ok) {
-                status->setText("Could not load this section");
+                fail();
                 return;
             }
-            if (resumeY || resumeX) {
-                // Qt reports zoomed viewport coordinates; scrollTo uses CSS pixels.
-                page->runJavaScript(QString("window.scrollTo(%1,%2)")
-                                        .arg(resumeX / page->zoomFactor())
-                                        .arg(resumeY / page->zoomFactor()),
-                                    QWebEngineScript::ApplicationWorld);
-                resumeY = resumeX = 0;
-            }
-            updateNav();
-            debounce.start();
-            view->setFocus();
+            QTimer::singleShot(50, this, [this] { paint(); });
         });
-        connect(contents, &QComboBox::activated, this, [this](int i) { visit(i); });
-        connect(previous, &QPushButton::clicked, this, [this] { visit(current - 1); });
-        connect(next, &QPushButton::clicked, this, [this] { visit(current + 1); });
-        connect(back, &QPushButton::clicked, this, &QWidget::close);
-        history->setEnabled(false);
-        connect(page, &QWebEnginePage::urlChanged, history,
-                [page, history] { history->setEnabled(page->history()->canGoBack()); });
-        connect(history, &QPushButton::clicked, view, &QWebEngineView::back);
-        connect(smaller, &QPushButton::clicked, this, [this] { scale(zoom - 10); });
-        connect(larger, &QPushButton::clicked, this, [this] { scale(zoom + 10); });
-        new QShortcut(QKeySequence("Esc"), this, [this] { close(); });
-        new QShortcut(QKeySequence("Ctrl+T"), this, [this] { contents->showPopup(); });
-        new QShortcut(QKeySequence("Ctrl+]"), this, [this] { visit(current + 1); });
-        new QShortcut(QKeySequence("Ctrl+["), this, [this] { visit(current - 1); });
-        new QShortcut(QKeySequence("Ctrl+="), this, [this] { scale(zoom + 10); });
-        new QShortcut(QKeySequence("Ctrl++"), this, [this] { scale(zoom + 10); });
-        new QShortcut(QKeySequence("Ctrl+-"), this, [this] { scale(zoom - 10); });
-        new QShortcut(QKeySequence("Ctrl+0"), this, [this] { scale(100); });
-        connect(qApp, &QApplication::aboutToQuit, this, [this] { save(); });
-        const auto saved = header.value("position").toArray();
-        resumeX = saved.at(1).toInt();
-        resumeY = saved.at(2).toInt();
-        scale(saved.at(3).toInt(100));
-        visit(std::clamp(saved.at(0).toInt(), 0, int(sections.size() - 1)));
     }
 };
-
 static void registerOrigin() {
     QWebEngineUrlScheme scheme("hanni");
     scheme.setSyntax(QWebEngineUrlScheme::Syntax::Host);
@@ -344,6 +265,7 @@ static void configure(QWebEngineProfile &profile, Offline &offline, Archive &arc
 }
 #ifndef HANNI_STYLE_TEST
 int main(int argc, char **argv) {
+    setvbuf(stdin, nullptr, _IONBF, 0);
     registerOrigin();
     QApplication app(argc, argv);
     Offline offline;
@@ -353,10 +275,10 @@ int main(int argc, char **argv) {
         return 2;
     QWebEngineProfile profile;
     configure(profile, offline, archive);
-    ReaderWindow window(&profile, archive, header);
-    QSocketNotifier parent(STDIN_FILENO, QSocketNotifier::Read);
-    QObject::connect(&parent, &QSocketNotifier::activated, &app, [] { QApplication::quit(); });
-    window.show();
+    QByteArray script;
+    if (!frame(script, 128 * 1024))
+        return 2;
+    Renderer renderer(&profile, archive, QString::fromUtf8(script));
     return app.exec();
 }
 #endif
