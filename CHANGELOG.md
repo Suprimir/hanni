@@ -6,8 +6,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.7.0-rc.1] - 2026-12-15
+
+Catalog schema 5 is unchanged from 0.6.0.
+
 ### Added
 
+- Select and convert books, review filenames and space, and send a queue to Kindle on Linux.
+- Search and verify TXT and AZW3 documents and remove confirmed device copies.
 - Recover matching interrupted Kindle book uploads when retrying the same
   filename within 24 hours on Linux.
 - Use a stable per-source Kindle key for new AZW3 conversions and send a

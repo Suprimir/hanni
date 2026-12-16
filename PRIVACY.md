@@ -42,6 +42,12 @@ record contains an MTP object handle and source SHA-256. It is removed
 after verification. Abandoned records are ignored after 24 hours and
 can be deleted to disable recovery of those transfers.
 
+The Kindle library view keeps a snapshot of supported document names,
+sizes and handles in memory. Choosing Verify copies reads eligible files
+to compute hashes locally. Confirmed removal reads the target again and
+deletes only the reviewed device document. The snapshot is not synced
+or added to your library catalog.
+
 For new AZW3 conversions Hanni derives the Kindle identifier from the
 first ten hexadecimal characters of the source SHA-256. On USB transfer
 it also checks the corresponding JPEG in `system/thumbnails` and writes

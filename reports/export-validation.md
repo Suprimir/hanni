@@ -269,3 +269,39 @@ USB serial matched by bus, address and product, and keys the journal by
 logical folder path. The book handle still has to match. A new simulated
 reconnect covers both conditions. The updated helper also verified the
 complete physical copy before cleanup.
+
+### Kindle batch workspace — Linux 0.7.0-rc.1
+
+The Linux desktop ran under a nested Wayland session with keyboard input
+and Orca. A separate test executable linked the production helper against
+`apps/desktop/tests/fake_mtp.c` with disposable storage, not USB hardware.
+
+- Ctrl K, Tab and Enter selected three TXT editions and one EPUB. Preparing
+  created an AZW3 and showed names, sizes and destination conflicts. The
+  first run sent a new TXT, recognized an identical copy, preserved a
+  different same-name file and reported a missing cover cache separately.
+- A second run interrupted the first TXT at 50%. The UI retained four
+  pending entries. With a changed simulated USB address and an available
+  thumbnail cache, review and retry verified the first TXT, recognized the
+  complete TXT and AZW3, verified a 332 × 500 JPEG and left just the
+  conflict pending. The unrelated device-only document was unchanged.
+- The names-only inventory showed five documents. Verification matched
+  three to catalog hashes. The conflicting file and a device-only file
+  had no matching catalog hash. Orca announced the selection, review and
+  cancel controls. Escape returned without deleting. Confirming removal
+  on the next run removed only the disposable TXT. The managed source
+  matched the original and the other four device hashes were unchanged.
+- In the release candidate, Escape during the first active transfer
+  allowed that item to finish. Orca announced "Stopped. 1 complete ·
+  3 pending" and the next transfer did not start.
+- `python3 apps/desktop/tests/kindle.py` also exercises stale tokens,
+  stale handles, changed same-size content, path and case mismatches,
+  reserved handles, failed reads/deletes, cover retry and final counts.
+
+**Physical acceptance pending:** connect an unlocked Paperwhite in MTP
+mode. Use a disposable TXT and an EPUB with a cover. Check one existing
+copy and one conflicting name. Confirm the review, retry after interruption,
+compare the final count and inspect the covers after disconnect. Reconnect,
+verify copies, cancel removal once, then remove only the disposable TXT.
+Check both the original and the other device files. The earlier physical
+single-book and cable-pull checks do not validate this batch UI.

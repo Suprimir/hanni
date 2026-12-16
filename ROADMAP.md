@@ -146,17 +146,20 @@ hardware, report folder export only.
 
 ## M3.1 — Kindle batches and device library
 
-- [ ] Select several editions with keyboard-accessible controls. Keep
+- [x] Select several editions with keyboard-accessible controls. Keep
   selection separate from the book currently shown in the details pane.
-- [ ] Review filenames, formats, space and conflicts together. Offer local
+- [x] Review filenames, formats, space and conflicts together. Offer local
   AZW3 conversion for selected EPUBs that need it, preserving originals.
-- [ ] Send sequentially, verify each book and report cover status separately.
+- [x] Send sequentially, verify each book and report cover status separately.
   Stop between books on cancellation. On disconnect, require a fresh review
   and retry pending items without duplicating verified copies.
-- [ ] Show a read-only device inventory with available space. Distinguish
+- [x] Show a read-only device inventory with available space. Distinguish
   filename matches from verified copies and keep device-only entries visible.
-- [ ] Add explicit removal of selected device copies with a destination
+- [x] Add explicit removal of selected device copies with a destination
   summary and confirmation. Preserve local editions and unrelated files.
+- [x] Exercise mixed batches, interrupted retries, keyboard and Orca with
+  [simulated MTP](reports/export-validation.md#kindle-batch-workspace--linux-070-rc1).
+- [ ] Confirm the new batch UI, covers and disposable removal on a physical Paperwhite.
 
 **Exit:** Send a mixed batch including an existing copy and a conflict.
 Interrupt one transfer, reconnect, finish pending items and verify hashes,

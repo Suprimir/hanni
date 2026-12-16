@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.6.0** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.7.0-rc.1** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
@@ -174,6 +174,36 @@ After safe removal, confirm that the reader actually lists and opens the book.
 The mounted-drive workflow has only been tested with simulated storage.
 A [separate USB MTP test](reports/export-validation.md#kindle-paperwhite-usb-probe--2026-12-15)
 confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
+
+### Send a batch or manage the Kindle library (Linux)
+
+Use **Devices → Send books…** or **Ctrl K**. On narrow windows, open the
+library filters first. Select rows with Enter or choose **Select shown**.
+Searching by title or author keeps previous selections. **Clear selection**
+also drops edited filenames. The details pane's current book is independent.
+
+1. Choose **Convert … and review** or **Review … selected**. Hanni creates
+   missing AZW3 assets locally. Completed conversions remain in the library
+   even if you cancel the send. TXT editions send the original text.
+2. Check the Kindle, free space and filenames. Edit stems without extensions.
+   Repeated or invalid destinations block sending. The new-file total does
+   not include thumbnails. The helper checks actual space before each write.
+3. Choose **Send and verify**. Stop between items with Escape. After a
+   disconnect, reconnect and choose **Review pending books**. Review again
+   before sending. Hanni retains pending selections while the app stays open.
+   A verified book with an unverified thumbnail stays pending for retry.
+4. **On Kindle** or **Devices → Kindle library** lists top-level TXT and AZW3
+   files in `documents`. Search by filename or sort by size. **Refresh** gets
+   a new names-only snapshot. **Verify copies** reads nonempty supported
+   files up to 64 MiB and compares SHA-256 against catalog records, including
+   renamed copies. **Device only** means no matching catalog hash. Optional
+   list indicators refer to the last snapshot, not a live USB connection.
+5. To remove copies, first verify, select device rows and choose **Review
+   removal**. Check every filename, including hidden selections. **Cancel**
+   is focused first. **Delete from Kindle** permanently removes just those
+   files, one at a time. Hanni rechecks connection, handle, exact name and
+   digest before each removal. Local books, device sidecars and thumbnail
+   caches are left alone. Refresh after an uncertain result.
 
 ### Send TXT or AZW3 to Kindle over USB (Linux)
 
