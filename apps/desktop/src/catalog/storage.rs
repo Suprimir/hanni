@@ -40,7 +40,8 @@ pub(super) fn preflight(root: &Path, path: &Path, size: u64) -> Result<u64> {
 }
 
 impl Catalog {
-    pub(super) fn expected(&self, id: &str, asset: Option<&str>) -> Result<(u64, String)> {
+    /// Stored size and SHA-256 for comparison with a device snapshot.
+    pub fn expected(&self, id: &str, asset: Option<&str>) -> Result<(u64, String)> {
         Ok(self.db.query_row(
             "SELECT size_bytes,sha256 FROM asset WHERE book_id=?1 AND (?2 IS NULL OR id=?2) ORDER BY conversion IS NOT NULL,added_at,id LIMIT 1",
             rusqlite::params![id,asset],

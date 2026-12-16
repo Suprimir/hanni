@@ -17,14 +17,18 @@ static const char *filename;
 static int scenario(const char *s) { return getenv("SCENARIO") && !strcmp(getenv("SCENARIO"), s); }
 
 // In persistent tests the process runs inside a disposable fake reader.
-// Object IDs are session-local. Only the two test names may be created.
+// Object IDs are session-local. Only fixture names may be created.
 static uint32_t docs(void) { return getenv("RECONNECTED") ? 11 : 10; }
-static const char *objects[] = {"Test.azw3", "Retry.azw3", "Other.azw3"};
+static const char *objects[] = {
+    "Test.azw3", "Retry.azw3", "Other.azw3",  "Alpha.txt",
+    "Beta.txt",  "Gamma.txt",  "Sample.azw3", "thumbnail_0123456789_EBOK_portrait.jpg"};
 #define OBJECTS (sizeof objects / sizeof objects[0])
 
-static LIBMTP_file_t *documents(void) {
+static LIBMTP_file_t *documents(int covers) {
     LIBMTP_file_t *head = NULL;
     for (size_t i = 0; i < OBJECTS; i++) {
+        if ((i == OBJECTS - 1) != covers)
+            continue;
         struct stat st;
         if (stat(objects[i], &st) < 0) {
             if (errno != ENOENT)
@@ -52,15 +56,17 @@ char *LIBMTP_Get_Serialnumber(LIBMTP_mtpdevice_t *dev) {
 int LIBMTP_Delete_Object(LIBMTP_mtpdevice_t *dev, uint32_t id) {
     if (scenario("delete-failed"))
         return -1;
-    if (!getenv("FAKE_READER") || id != 100 || (!scenario("normal") && !scenario("disconnect")))
+    if (!getenv("FAKE_READER") || (id != 100 && id != 103) ||
+        (!scenario("normal") && !scenario("disconnect")))
         abort();
-    return unlink(objects[0]);
+    return unlink(objects[id - 100]);
 }
 static int upload(MTPDataGetFunc get, void *ctx, LIBMTP_file_t *f) {
     size_t i = 0;
     while (i < OBJECTS && strcmp(objects[i], f->filename))
         i++;
-    if (i >= 2 || f->parent_id != docs() || f->storage_id != 3)
+    if (i >= OBJECTS || i == 2 || f->parent_id != (i == OBJECTS - 1 ? 31 : docs()) ||
+        f->storage_id != 3)
         abort();
     FILE *out = fopen(objects[i], "wbx");
     if (!out)
@@ -144,16 +150,16 @@ int LIBMTP_Get_Storage(LIBMTP_mtpdevice_t *dev, int sort) {
 LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *dev, uint32_t store,
                                             uint32_t parent) {
     int root = parent == LIBMTP_FILES_AND_FOLDERS_ROOT;
-    if (parent == docs() && getenv("FAKE_READER"))
-        return documents();
-    if (!root && !filename)
+    if ((parent == docs() || parent == 31) && getenv("FAKE_READER"))
+        return documents(parent == 31);
+    if (!root && !filename && !(parent == 30 && getenv("FAKE_CACHE")))
         return NULL;
     LIBMTP_file_t *f = LIBMTP_new_file_t();
     f->item_id = root ? docs() : 20;
-    f->filename = strdup(root ? "documents" : filename);
+    f->filename = strdup(root ? "documents" : (filename ? filename : ""));
     f->filetype = root ? LIBMTP_FILETYPE_FOLDER : LIBMTP_FILETYPE_TEXT;
     f->filesize = size;
-    if (root && (scenario("cover") || scenario("cover-conflict"))) {
+    if (root && (getenv("FAKE_CACHE") || scenario("cover") || scenario("cover-conflict"))) {
         f->next = LIBMTP_new_file_t();
         f->next->filename = strdup("system");
         f->next->item_id = 30;

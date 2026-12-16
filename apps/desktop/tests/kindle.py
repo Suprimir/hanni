@@ -160,3 +160,67 @@ with tempfile.TemporaryDirectory() as tmp:
         (device / "serial").write_text("test-reader-usb\n")
     os.environ["EMPTY_MTP_SERIAL"] = "1"
     interruption("disconnect", 75)
+
+    # Inventory and removal use the real helper, not a filesystem shortcut.
+    with tempfile.TemporaryDirectory(dir=tmp) as folder:
+        root = Path(folder)
+        target = root / "Test.azw3"
+        other = root / "Other.azw3"
+        target.write_bytes(data)
+        other.write_bytes(b"unrelated")
+        env = dict(os.environ, FAKE_READER="1", SCENARIO="normal", XDG_STATE_HOME=str(root/"state"))
+
+        def invoke(mode, status, payload=b"", **changes):
+            result = subprocess.run([exe, mode], cwd=root, input=payload, capture_output=True,
+                                    env=dict(env, **changes), timeout=10)
+            assert result.returncode == status, (mode, result)
+            assert other.read_bytes() == b"unrelated"
+            return result.stdout.splitlines()
+
+        listing = invoke("list", 0)
+        assert len(listing) == 3 and b"100\t4000000\t-\tTest.azw3" in listing
+        checked = invoke("verify", 0)
+        assert b"100\t4000000\t" + checksum + b"\tTest.azw3" in checked
+        invoke("verify", 9, SCENARIO="read-loss")
+        print("inventory: list, SHA-256, failed readback OK")
+
+        request = b"\n".join([token, b"100", checksum, b"Test.azw3", b""])
+        invoke("remove", 6, request, RECONNECTED="1")
+        invoke("remove", 6, request, SCENARIO="changed-id")
+        invoke("remove", 6, request.replace(b"Test.azw3", b"../Test.azw3"))
+        invoke("remove", 6, request.replace(b"Test.azw3", b"test.azw3"))
+        invoke("remove", 6, request.replace(b"\n100\n", b"\n4294967295\n"))
+        target.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+        invoke("remove", 6, request)
+        assert target.read_bytes() != data
+        target.write_bytes(data)
+        invoke("remove", 9, request, SCENARIO="delete-failed")
+        assert target.read_bytes() == data
+        assert invoke("remove", 0, request)[1:] == [checksum]
+        assert not target.exists() and len(invoke("list", 0)) == 2
+        print("removal: stale review, handle, path, case, wildcard, changed bytes, failure and success OK")
+
+        # Replay a mixed queue against storage shared by all sessions.
+        def send_book(name, body, code, cover=False):
+            digest = hashlib.sha256(body).hexdigest().encode()
+            lines = [token, name]
+            if cover:
+                lines.append(b"cover 0123456789 8")
+            lines.extend([digest, (jpeg if cover else b"") + body])
+            reply = invoke("session", code, b"\n".join(lines), FAKE_CACHE="1")
+            if code in (0, 11):
+                assert reply[1] == digest
+                if cover:
+                    assert reply[2] == hashlib.sha256(jpeg).hexdigest().encode()
+
+        (root / "Beta.txt").write_bytes(b"existing")
+        (root / "Gamma.txt").write_bytes(b"conflict")
+        send_book(b"Alpha.txt", b"new", 0)
+        send_book(b"Beta.txt", b"existing", 11)
+        send_book(b"Gamma.txt", b"modified", 7)
+        send_book(b"Sample.azw3", book, 0, True)
+        send_book(b"Sample.azw3", book, 11, True)
+        assert (root / "Gamma.txt").read_bytes() == b"conflict"
+        assert (root / "thumbnail_0123456789_EBOK_portrait.jpg").read_bytes() == jpeg
+        assert len(invoke("verify", 0)) == 6
+        print("mixed batch: new, identical, conflict, AZW3, cover, retry and count OK")

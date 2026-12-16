@@ -312,7 +312,107 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token, u
     return result;
 }
 
-static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool send) {
+// Only regular, representable top-level documents participate. A name is
+// never interpreted as a path. Keep protocol lines unambiguous.
+static bool document_name(const char *name) {
+    if (!name || !*name || name[0] == '.' || strlen(name) > 240 ||
+        !g_utf8_validate(name, -1, NULL) || strpbrk(name, "/\\:") ||
+        g_ascii_isspace(name[strlen(name) - 1]))
+        return false;
+    for (const char *p = name; *p; p = g_utf8_next_char(p)) {
+        gunichar c = g_utf8_get_char(p);
+        if (g_unichar_iscntrl(c) || g_unichar_type(c) == G_UNICODE_FORMAT || c == 0x2028 ||
+            c == 0x2029)
+            return false;
+    }
+    const char *ext = strrchr(name, '.');
+    return ext && (!g_ascii_strcasecmp(ext, ".txt") || !g_ascii_strcasecmp(ext, ".azw3"));
+}
+
+struct fingerprint {
+    GChecksum *sum;
+    uint64_t left;
+};
+static uint16_t hash_chunk(void *params, void *opaque, uint32_t len, unsigned char *data,
+                           uint32_t *used) {
+    (void)params;
+    struct fingerprint *fp = opaque;
+    if (len > fp->left)
+        return LIBMTP_HANDLER_RETURN_ERROR;
+    g_checksum_update(fp->sum, data, len);
+    fp->left -= len;
+    *used = len;
+    return LIBMTP_HANDLER_RETURN_OK;
+}
+static char *fingerprint(LIBMTP_mtpdevice_t *dev, uint32_t id, uint64_t size) {
+    if (!size || size > 64 * 1024 * 1024 || !id || id == UINT32_MAX)
+        return NULL;
+    g_autoptr(GChecksum) sum = g_checksum_new(G_CHECKSUM_SHA256);
+    struct fingerprint fp = {sum, size};
+    if (LIBMTP_Get_File_To_Handler(dev, id, hash_chunk, &fp, NULL, NULL) || fp.left)
+        return NULL;
+    return g_strdup(g_checksum_get_string(sum));
+}
+
+static int inventory(LIBMTP_mtpdevice_t *dev, uint32_t docs, bool verify) {
+    LIBMTP_Clear_Errorstack(dev);
+    LIBMTP_file_t *f = LIBMTP_Get_Files_And_Folders(dev, dev->storage->id, docs);
+    int result = LIBMTP_Get_Errorstack(dev) ? LIST : OK;
+    size_t count = 0;
+    while (f) {
+        LIBMTP_file_t *next = f->next;
+        if (result == OK && f->filetype != LIBMTP_FILETYPE_FOLDER && document_name(f->filename)) {
+            if (++count > 20000 || !f->item_id || f->item_id == UINT32_MAX)
+                result = LIST;
+            else {
+                g_autofree char *digest = NULL;
+                if (verify && f->filesize && f->filesize <= 64 * 1024 * 1024) {
+                    alarm(60);
+                    digest = fingerprint(dev, f->item_id, f->filesize);
+                    if (!digest)
+                        result = UNCERTAIN;
+                }
+                fprintf(reply, "%u\t%" PRIu64 "\t%s\t%s\n", f->item_id, f->filesize,
+                        digest ? digest : "-", f->filename);
+            }
+        }
+        LIBMTP_destroy_file_t(f);
+        f = next;
+    }
+    return result;
+}
+
+// One confirmed document per request. Never trust a handle from an earlier
+// session alone, and never follow a name into another directory.
+static int remove_copy(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
+    char expected[80], name[256], hash[80], handle[32];
+    if (!fgets(expected, sizeof expected, stdin) || !fgets(handle, sizeof handle, stdin) ||
+        !fgets(hash, sizeof hash, stdin) || !fgets(name, sizeof name, stdin))
+        return INVALID_INPUT;
+    g_strchomp(expected);
+    g_strchomp(handle);
+    g_strchomp(hash);
+    g_strchomp(name);
+    guint64 id;
+    if (strcmp(expected, token) || !document_name(name) || strlen(hash) != 64 ||
+        !g_ascii_string_to_unsigned(handle, 10, 1, UINT32_MAX - 1, &id, NULL))
+        return CHANGED;
+    struct entry target, current;
+    if (lookup(dev, docs, name, &target) || target.folder || !target.exact || target.id != id)
+        return CHANGED;
+    g_autofree char *actual = fingerprint(dev, target.id, target.size);
+    if (!actual || strcmp(actual, hash))
+        return CHANGED;
+    if (lookup(dev, docs, name, &current) || current.folder || !current.exact || current.id != id ||
+        current.size != target.size)
+        return CHANGED;
+    if (LIBMTP_Delete_Object(dev, target.id) || lookup(dev, docs, name, &current) || current.id)
+        return UNCERTAIN;
+    fprintf(reply, "%s\n", actual);
+    return OK;
+}
+
+static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, const char *command) {
     if (LIBMTP_Get_Storage(dev, 0) < 0 || !dev->storage || dev->storage->next ||
         dev->storage->AccessCapability)
         return STORAGE;
@@ -324,7 +424,11 @@ static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool s
     snprintf(token, sizeof token, "%u:%u:%u:%" PRIu64, bus, number, dev->storage->id,
              dev->storage->MaxCapacity);
     fprintf(reply, "%s %" PRIu64 "\n", token, dev->storage->FreeSpaceInBytes);
-    if (!send)
+    if (!strcmp(command, "list") || !strcmp(command, "verify"))
+        return inventory(dev, docs.id, !strcmp(command, "verify"));
+    if (!strcmp(command, "remove"))
+        return remove_copy(dev, docs.id, token);
+    if (strcmp(command, "session"))
         return OK;
     if (fflush(reply))
         return INVALID_INPUT;
@@ -333,7 +437,9 @@ static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool s
 }
 
 int main(int argc, char **argv) {
-    if (argc != 2 || (strcmp(argv[1], "probe") && strcmp(argv[1], "session")))
+    if (argc != 2 ||
+        (strcmp(argv[1], "probe") && strcmp(argv[1], "session") && strcmp(argv[1], "list") &&
+         strcmp(argv[1], "verify") && strcmp(argv[1], "remove")))
         return INVALID_INPUT;
     reply = fdopen(dup(STDOUT_FILENO), "w");
     if (!reply || !freopen("/dev/null", "w", stdout))
@@ -368,7 +474,7 @@ int main(int argc, char **argv) {
         free(raw);
         return BUSY;
     }
-    int status = session(dev, chosen->bus_location, chosen->devnum, !strcmp(argv[1], "session"));
+    int status = session(dev, chosen->bus_location, chosen->devnum, argv[1]);
     LIBMTP_Release_Device(dev);
     free(raw);
     fclose(reply);

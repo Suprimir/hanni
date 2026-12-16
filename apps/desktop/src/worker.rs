@@ -7,6 +7,8 @@ use std::{path::PathBuf, sync::mpsc::Receiver};
 pub enum Job {
     #[cfg(target_os = "linux")]
     Kindle(crate::kindle::Request),
+    #[cfg(target_os = "linux")]
+    Device(crate::kindle::device::Work),
     Retry(PathBuf),
     Check,
     Repair(String, Option<String>, PathBuf),
@@ -67,7 +69,7 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
             Ok("Sent to external reader".into())
         }
         #[cfg(target_os = "linux")]
-        Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
+        Job::Device(_) | Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
         Job::InspectDestination(_)
         | Job::Export(..)
         | Job::Analyze(_)
@@ -194,6 +196,8 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.instant();
                     });
                 }
+                #[cfg(target_os = "linux")]
+                Ok(Job::Device(work)) => crate::kindle::device::execute(&mut db, work, &ui),
                 #[cfg(target_os = "linux")]
                 Ok(Job::Kindle(request)) => {
                     use crate::kindle::{Phase, Request};

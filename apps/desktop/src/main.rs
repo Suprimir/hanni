@@ -266,6 +266,8 @@ struct State {
     export: Option<Export>,
     #[cfg(target_os = "linux")]
     kindle: Option<kindle::Transfer>,
+    #[cfg(target_os = "linux")]
+    device: kindle::device::Panel,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -465,6 +467,14 @@ fn main() {
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
             #[cfg(target_os = "linux")]
+            if s.device.open {
+                if e.key == Key::Escape {
+                    s.close_device(tx);
+                    return true;
+                }
+                return false;
+            }
+            #[cfg(target_os = "linux")]
             if s.kindle.is_some() {
                 if e.key == Key::Escape {
                     s.close_kindle(tx);
@@ -502,6 +512,11 @@ fn main() {
                     return true;
                 }
                 return false;
+            }
+            #[cfg(target_os = "linux")]
+            if e.is_command('k') {
+                s.open_batch(tx);
+                return true;
             }
             if e.is_command('f') {
                 s.inspect = false;

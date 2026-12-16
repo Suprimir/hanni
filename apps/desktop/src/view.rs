@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+mod device;
 use crate::{Filter, Job, LibraryBook, Sort, State};
 use rune::{
     Color, Cx, El, Family, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
@@ -222,6 +224,15 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         ),
     ] {
         body = body.child(entry(filter, n));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        body = body
+            .child(el().h(12.))
+            .child(el().h(1.).fill(p.line))
+            .child(label("Devices", 13., p.soft).pl(10.))
+            .child(action("device", "Kindle library", p, State::open_device))
+            .child(action("device-batch", "Send books…", p, State::open_batch));
     }
     if !authors.is_empty() {
         body = body
@@ -452,6 +463,14 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     let b = &s.books[s.visible[i]];
     let id = b.id.clone();
     let selected = Some(&id) == s.selected.as_ref();
+    #[cfg(target_os = "linux")]
+    let indicator = if s.device.show_status && s.device.snapshot.is_some() {
+        format!(", Kindle snapshot: {}", s.device.status(b))
+    } else {
+        String::new()
+    };
+    #[cfg(not(target_os = "linux"))]
+    let indicator = String::new();
     let mut cell = if s.grid {
         col().size(w, 248.).center().gap(6.)
     } else {
@@ -462,7 +481,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .focusable(true)
         .role("button")
         .label(format!(
-            "{}, {}{}{}",
+            "{}, {}{}{}{indicator}",
             b.title,
             author(b),
             if selected { ", selected" } else { "" },
@@ -497,6 +516,10 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .child(info);
     if w >= 550. {
         cell = cell.child(by.w(w * 0.26))
+    }
+    #[cfg(target_os = "linux")]
+    if s.device.show_status && s.device.snapshot.is_some() && w >= 420. {
+        cell = cell.child(label(s.device.status(b), 13., p.accent).w(90.))
     }
     if w >= 410. {
         cell = cell.child(label(year(s, b), 14., p.soft).w(52.))
@@ -1426,6 +1449,10 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                     })
                 },
             ));
+    }
+    #[cfg(target_os = "linux")]
+    if s.device.open {
+        return device::workspace(s, width, p);
     }
     #[cfg(target_os = "linux")]
     if let Some(k) = &s.kindle {
