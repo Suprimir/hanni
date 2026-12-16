@@ -40,3 +40,18 @@ with tempfile.TemporaryDirectory() as tmp:
     check("invalid", 10, name=b"../other.txt")
     for failure in ("short", "corrupt", "disconnect"):
         check(failure, 9)
+
+    # A failed thumbnail must not invalidate an already verified book.
+    book = bytes(60) + b"BOOKMOBI" + bytes(32)
+    jpeg = b"\xff\xd8test\xff\xd9"
+    digest = hashlib.sha256(book).hexdigest().encode()
+    for case in ("cover", "cover-conflict", "missing-cache"):
+        payload = b"\n".join([token, b"Book.azw3", b"cover 123456ABCD 8", digest, jpeg + book])
+        result = subprocess.run([exe, "session"], input=payload, capture_output=True,
+                                env=dict(os.environ, SCENARIO=case))
+        assert result.returncode == 0, result
+        expected = [token + b" " + free, digest]
+        if case == "cover":
+            expected.append(hashlib.sha256(jpeg).hexdigest().encode())
+        assert result.stdout.splitlines() == expected, result
+        print(case, "OK")

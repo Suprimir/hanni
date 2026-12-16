@@ -53,11 +53,31 @@ LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *dev, uint32_t st
     f->filename = strdup(root ? "documents" : filename);
     f->filetype = root ? LIBMTP_FILETYPE_FOLDER : LIBMTP_FILETYPE_TEXT;
     f->filesize = size;
+    if (root && (scenario("cover") || scenario("cover-conflict"))) {
+        f->next = LIBMTP_new_file_t();
+        f->next->filename = strdup("system");
+        f->next->item_id = 30;
+        f->next->filetype = LIBMTP_FILETYPE_FOLDER;
+    }
+    if (parent == 30) {
+        free(f->filename);
+        f->filename = strdup("thumbnails");
+        f->filetype = LIBMTP_FILETYPE_FOLDER;
+        f->item_id = 31;
+    }
+    if (parent == 31 && scenario("cover-conflict")) {
+        free(f->filename);
+        f->filename = strdup("thumbnail_123456ABCD_EBOK_portrait.jpg");
+    }
     return f;
 }
 int LIBMTP_Send_File_From_File_Descriptor(LIBMTP_mtpdevice_t *dev, int fd, LIBMTP_file_t *f,
                                           LIBMTP_progressfunc_t cb, const void *arg) {
-    if (filename || f->parent_id != 10 || f->storage_id != 3 || f->filesize > sizeof bytes)
+    if (f->parent_id == 31) {
+        if (!scenario("cover") || f->filetype != LIBMTP_FILETYPE_JPEG ||
+            strcmp(f->filename, "thumbnail_123456ABCD_EBOK_portrait.jpg"))
+            abort();
+    } else if (filename || f->parent_id != 10 || f->storage_id != 3 || f->filesize > sizeof bytes)
         abort();
     size = read(fd, bytes, sizeof bytes);
     filename = strdup(f->filename);

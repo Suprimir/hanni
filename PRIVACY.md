@@ -36,6 +36,12 @@ verified TXT or AZW3 through a local pipe, then compares the reader's copy
 with the source. Hanni does not save the device listing or serial number
 in the catalog or contact Amazon.
 
+For new AZW3 conversions Hanni derives the Kindle identifier from the
+first ten hexadecimal characters of the source SHA-256. On USB transfer
+it also checks the corresponding JPEG in `system/thumbnails` and writes
+a missing thumbnail from the embedded cover. It never replaces a
+different image.
+
 ## If you choose to report a bug
 
 In a future version, **Report a problem** will prepare a technical summary

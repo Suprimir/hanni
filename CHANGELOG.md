@@ -6,6 +6,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Use a stable per-source Kindle key for new AZW3 conversions and send a
+  verified library thumbnail alongside the book when available.
+
 ## [0.6.0] - 2026-12-15
 
 Catalog schema 5 adds AZW3. Back up the library before migration.

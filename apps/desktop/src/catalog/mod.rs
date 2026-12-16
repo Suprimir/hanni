@@ -1,5 +1,6 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
 mod azw3;
+pub use azw3::kindle_cover;
 pub mod conversion;
 mod destination;
 pub use destination::Destination;

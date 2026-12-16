@@ -677,14 +677,25 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
                     .child(action("kindle-close","Cancel",p,State::close_kindle));
             }
-            Phase::Verified { hash, existing } => {
+            Phase::Verified {
+                hash,
+                existing,
+                cover,
+            } => {
                 let status = if *existing {
                     "Identical copy already on Kindle"
                 } else {
                     "Kindle copy verified"
                 };
+                let note = match cover {
+                    Some(true) => " Cover thumbnail verified.",
+                    Some(false) => {
+                        " Cover thumbnail not verified. Retry the same filename to check it."
+                    }
+                    None => "",
+                };
                 let summary = format!(
-                    "{status}. Disconnect USB and check the Kindle library for {}.{ext}.",
+                    "{status}.{note} Disconnect USB and check the Kindle library for {}.{ext}.",
                     k.name.text
                 );
                 body = body

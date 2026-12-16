@@ -17,10 +17,17 @@ pub struct Transfer {
 
 pub enum Phase {
     Checking,
-    Ready { token: String, free: u64 },
+    Ready {
+        token: String,
+        free: u64,
+    },
     Sending,
     Failed(String),
-    Verified { hash: String, existing: bool },
+    Verified {
+        hash: String,
+        existing: bool,
+        cover: Option<bool>,
+    },
 }
 
 pub enum Request {
@@ -147,6 +154,16 @@ fn message(code: Option<i32>, sending: bool) -> &'static str {
     }
 }
 
+fn cover_jpeg(data: &[u8]) -> Option<(&str, Vec<u8>)> {
+    let (key, source) = hanni_desktop::catalog::kindle_cover(data)?;
+    let image = image::DynamicImage::ImageRgba8(crate::thumbnail::thumbnail(source)?);
+    let rgb = image.thumbnail(500, 500).into_rgb8();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90)
+        .encode_image(&rgb)
+        .ok()?;
+    Some((key, jpeg))
+}
 pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Result<Phase, String> {
     let Request::Send {
         id,
@@ -184,8 +201,8 @@ pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Resul
     {
         return Err("Enter a short filename without the extension or reserved characters.".into());
     }
-    let (data, hash, ext) = if let Some(asset) = asset {
-        let (bytes, hash) = db.verified_azw3(&id, &asset).map_err(|e| e.to_string())?;
+    let (data, hash, ext) = if let Some(asset) = &asset {
+        let (bytes, hash) = db.verified_azw3(&id, asset).map_err(|e| e.to_string())?;
         (bytes, hash, "azw3")
     } else {
         let (text, hash) = db.verified_text(&id).map_err(|e| e.to_string())?;
@@ -193,16 +210,40 @@ pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Resul
     };
     let mut child = session.take().ok_or_else(|| message(Some(6), true))?;
     let mut input = child.stdin.take().unwrap();
-    let sent =
-        writeln!(input, "{token}\n{stem}.{ext}\n{hash}").and_then(|_| input.write_all(&data));
+    let thumbnail = if asset.is_some() {
+        cover_jpeg(&data)
+    } else {
+        None
+    };
+    let sent = (|| -> std::io::Result<()> {
+        writeln!(input, "{token}\n{stem}.{ext}")?;
+        if let Some((key, jpeg)) = &thumbnail {
+            writeln!(input, "cover {key} {}", jpeg.len())?;
+        }
+        writeln!(input, "{hash}")?;
+        if let Some((_, jpeg)) = &thumbnail {
+            input.write_all(jpeg)?;
+        }
+        input.write_all(&data)
+    })();
     drop(input);
     let result = child.wait_with_output().map_err(|_| INTERRUPTED)?;
     if sent.is_err() {
         return Err(message(Some(6), true).into());
     }
     let code = result.status.code();
+    let receipt = String::from_utf8_lossy(&result.stdout);
+    let mut lines = receipt.lines();
     match code {
-        Some(0 | 11) if result.stdout == format!("{hash}\n").as_bytes() => Ok(Phase::Verified {
+        Some(0 | 11) if lines.next() == Some(hash.as_str()) => Ok(Phase::Verified {
+            cover: thumbnail.map(|(_, bytes)| {
+                use sha2::{Digest, Sha256};
+                let expected = Sha256::digest(bytes)
+                    .iter()
+                    .map(|v| format!("{v:02x}"))
+                    .collect::<String>();
+                lines.next() == Some(expected.as_str())
+            }),
             hash,
             existing: code == Some(11),
         }),

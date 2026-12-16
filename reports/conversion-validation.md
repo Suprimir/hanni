@@ -110,6 +110,16 @@ library. This validates the separate JPEG workaround for this book.
 Automatic thumbnail transfer and isolation between different books
 remain untested.
 
+### Second physical AZW3 and automatic thumbnail
+
+A second EPUB was converted through the desktop with a source-derived
+EXTH 113 key. KindleUnpack exposed all six original navigation labels
+and valid targets. All 40 original image streams were present. The Linux
+desktop sent and verified a 6,396,534-byte AZW3 and a distinct 327 × 500
+JPEG (68,962 bytes) in one session. A separate readback verified the
+new book and confirmed that the previous AZW3 and JPEG hashes were
+unchanged. On-device display of both covers still needs visual confirmation.
+
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5
 migration with provenance, a generated EPUB 3 fixture, KF8 round trip,

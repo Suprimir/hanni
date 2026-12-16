@@ -124,7 +124,7 @@ fn cover_href(doc: &Document<'_>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
+pub(crate) fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;

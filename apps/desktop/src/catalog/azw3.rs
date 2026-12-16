@@ -109,6 +109,7 @@ impl Catalog {
         if tmp.as_file().metadata()?.len() > MAX {
             return Err(Error::KindleLimit);
         }
+        assign_key(tmp.as_file_mut(), &hash)?;
         let result =
             Book::open_format(tmp.path(), Format::Azw3).map_err(|_| Error::KindleFormat)?;
         let entries = labels(book.toc());
@@ -123,4 +124,76 @@ impl Catalog {
         drop(result);
         self.publish_conversion(id, Uuid::new_v4().to_string(), path, tmp, info, cancel)
     }
+}
+
+// KF8 uses the EXTH 113 identifier and 501 document type for the library
+// thumbnail key. Patch only the writer's fixed-size placeholder in record 0.
+fn word(data: &[u8], at: usize) -> Option<usize> {
+    Some(u32::from_be_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+}
+
+fn exth(data: &[u8], tag: usize) -> Option<std::ops::Range<usize>> {
+    let base = word(data, 78)?;
+    let end = word(data, 86)?;
+    let first = data.get(..end)?;
+    let start = base.checked_add(16)?;
+    if first.get(start..start.checked_add(4)?)? != b"MOBI" {
+        return None;
+    }
+    let header = start.checked_add(word(first, start + 4)?)?;
+    if first.get(header..header.checked_add(4)?)? != b"EXTH" {
+        return None;
+    }
+    let limit = header.checked_add(word(first, header + 4)?)?;
+    let records = first.get(..limit)?;
+    let mut pos = header + 12;
+    for _ in 0..word(records, header + 8)? {
+        let kind = word(records, pos)?;
+        let size = word(records, pos + 4)?;
+        let next = pos.checked_add(size)?;
+        if size < 8 || next > limit {
+            return None;
+        }
+        if kind == tag {
+            return Some(pos + 8..next);
+        }
+        pos = next;
+    }
+    None
+}
+
+fn assign_key(file: &mut File, hash: &str) -> Result<()> {
+    use std::io::{SeekFrom, Write};
+    file.rewind()?;
+    let mut header = Vec::new();
+    (&mut *file).take(1024 * 1024).read_to_end(&mut header)?;
+    let field = exth(&header, 113).ok_or(Error::KindleFormat)?;
+    if &header[field.clone()] != b"EBOK000000" {
+        return Err(Error::KindleFormat);
+    }
+    file.seek(SeekFrom::Start(field.start as u64))?;
+    file.write_all(hash[..10].to_ascii_uppercase().as_bytes())?;
+    Ok(())
+}
+
+/// Only send a thumbnail for a new, per-source key. Older books use a
+/// shared placeholder that could associate the wrong image with a book.
+pub fn kindle_cover(data: &[u8]) -> Option<(&str, &[u8])> {
+    let key = std::str::from_utf8(data.get(exth(data, 113)?)?).ok()?;
+    if key.len() != 10
+        || !key.bytes().all(|b| b.is_ascii_hexdigit())
+        || data.get(exth(data, 501)?)? != b"EBOK"
+    {
+        return None;
+    }
+    let offset = word(data.get(exth(data, 201)?)?, 0)?;
+    let base = word(data, 78)?;
+    let index = word(data, base.checked_add(108)?)?.checked_add(offset)?;
+    let count = u16::from_be_bytes(data.get(76..78)?.try_into().ok()?) as usize;
+    if index + 1 >= count {
+        return None;
+    }
+    let pos = 78 + index * 8;
+    let image = data.get(word(data, pos)?..word(data, pos + 8)?)?;
+    (image.len() <= 16 * 1024 * 1024).then_some((key, image))
 }

@@ -38,7 +38,7 @@ struct entry {
     bool folder;
 };
 
-// Enumerate only the root and documents. An ambiguous listing is not an
+// Enumerate only the requested directory. An ambiguous listing is not an
 // empty directory. Never overwrite, rename or delete an existing object.
 static int lookup(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name, struct entry *out) {
     g_autofree char *wanted = key(name);
@@ -83,32 +83,10 @@ static uint16_t compare_chunk(void *params, void *opaque, uint32_t len, unsigned
     return LIBMTP_HANDLER_RETURN_OK;
 }
 
-static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
-    char expected[80], name[256], hash[80];
-    if (!fgets(expected, sizeof expected, stdin) || !fgets(name, sizeof name, stdin) ||
-        !fgets(hash, sizeof hash, stdin))
-        return INVALID_INPUT;
-    alarm(60);
-    g_strchomp(expected);
-    g_strchomp(name);
-    g_strchomp(hash);
-    if (strcmp(expected, token))
-        return CHANGED;
-    bool azw3 = g_str_has_suffix(name, ".azw3");
-    if ((!azw3 && !g_str_has_suffix(name, ".txt")) || name[0] == '.' || strpbrk(name, "/\\:\r\n"))
-        return INVALID_INPUT;
-    const size_t limit = (azw3 ? 64 : 8) * 1024 * 1024;
-    g_autofree unsigned char *data = g_malloc(limit + 1);
-    size_t size = fread(data, 1, limit + 1, stdin);
-    if (!size || size > limit || ferror(stdin) ||
-        (azw3 ? (size < 78 || memcmp(data + 60, "BOOKMOBI", 8))
-              : !g_utf8_validate((char *)data, size, NULL)))
-        return INVALID_INPUT;
-    g_autofree char *actual = g_compute_checksum_for_data(G_CHECKSUM_SHA256, data, size);
-    if (strcmp(hash, actual))
-        return INVALID_INPUT;
+static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name,
+                        const unsigned char *data, size_t size, LIBMTP_filetype_t type) {
     struct entry target;
-    int rc = lookup(dev, docs, name, &target);
+    int rc = lookup(dev, parent, name, &target);
     if (rc)
         return rc;
     bool existing = target.id != 0;
@@ -130,9 +108,9 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
             return INVALID_INPUT;
         }
         file->storage_id = dev->storage->id;
-        file->parent_id = docs;
+        file->parent_id = parent;
         file->filename = g_strdup(name);
-        file->filetype = azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT;
+        file->filetype = type;
         file->filesize = size;
         // The tested Paperwhite rejects SetObjectPropValue (rename). Issue
         // one create, never a second upload to the same name after failure.
@@ -140,7 +118,7 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
         uint32_t created = file->item_id;
         LIBMTP_destroy_file_t(file);
         fclose(stage);
-        if (sent || !created || lookup(dev, docs, name, &target) || target.id != created ||
+        if (sent || !created || lookup(dev, parent, name, &target) || target.id != created ||
             target.folder || target.size != size)
             return UNCERTAIN;
     }
@@ -149,8 +127,72 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
         return UNCERTAIN;
     if (c.different)
         return existing ? NAME_TAKEN : UNCERTAIN;
-    fprintf(reply, "%s\n", actual);
     return existing ? SAME : OK;
+}
+
+static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
+    char expected[80], name[256], hash[80];
+    if (!fgets(expected, sizeof expected, stdin) || !fgets(name, sizeof name, stdin) ||
+        !fgets(hash, sizeof hash, stdin))
+        return INVALID_INPUT;
+    alarm(60);
+    g_strchomp(expected);
+    g_strchomp(name);
+    g_strchomp(hash);
+    if (strcmp(expected, token))
+        return CHANGED;
+    bool azw3 = g_str_has_suffix(name, ".azw3");
+    if ((!azw3 && !g_str_has_suffix(name, ".txt")) || name[0] == '.' || strpbrk(name, "/\\:\r\n"))
+        return INVALID_INPUT;
+    // Optional JPEG precedes the book. Accept only a fixed-size identifier,
+    // never a caller-supplied cache path.
+    char key_id[11] = {0};
+    unsigned int jpeg_size = 0;
+    g_autofree unsigned char *jpeg = NULL;
+    if (g_str_has_prefix(hash, "cover ")) {
+        char extra;
+        if (!azw3 || sscanf(hash, "cover %10[0-9A-F] %u%c", key_id, &jpeg_size, &extra) != 2 ||
+            strlen(key_id) != 10 || jpeg_size < 4 || jpeg_size > 1048576 ||
+            !fgets(hash, sizeof hash, stdin))
+            return INVALID_INPUT;
+        g_strchomp(hash);
+        jpeg = g_malloc(jpeg_size);
+        if (fread(jpeg, 1, jpeg_size, stdin) != jpeg_size || jpeg[0] != 0xff || jpeg[1] != 0xd8 ||
+            jpeg[jpeg_size - 2] != 0xff || jpeg[jpeg_size - 1] != 0xd9)
+            return INVALID_INPUT;
+    }
+    const size_t limit = (azw3 ? 64 : 8) * 1024 * 1024;
+    g_autofree unsigned char *data = g_malloc(limit + 1);
+    size_t size = fread(data, 1, limit + 1, stdin);
+    if (!size || size > limit || ferror(stdin) ||
+        (azw3 ? (size < 78 || memcmp(data + 60, "BOOKMOBI", 8))
+              : !g_utf8_validate((char *)data, size, NULL)))
+        return INVALID_INPUT;
+    g_autofree char *actual = g_compute_checksum_for_data(G_CHECKSUM_SHA256, data, size);
+    if (strcmp(hash, actual))
+        return INVALID_INPUT;
+    int result = put_verified(dev, docs, name, data, size,
+                              azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT);
+    if (result != OK && result != SAME)
+        return result;
+    fprintf(reply, "%s\n", actual);
+    if (jpeg) {
+        struct entry system_dir, cache;
+        char filename[64];
+        snprintf(filename, sizeof filename, "thumbnail_%s_EBOK_portrait.jpg", key_id);
+        if (!lookup(dev, LIBMTP_FILES_AND_FOLDERS_ROOT, "system", &system_dir) &&
+            system_dir.folder && !lookup(dev, system_dir.id, "thumbnails", &cache) &&
+            cache.folder) {
+            int status =
+                put_verified(dev, cache.id, filename, jpeg, jpeg_size, LIBMTP_FILETYPE_JPEG);
+            if (status == OK || status == SAME) {
+                g_autofree char *digest =
+                    g_compute_checksum_for_data(G_CHECKSUM_SHA256, jpeg, jpeg_size);
+                fprintf(reply, "%s\n", digest);
+            }
+        }
+    }
+    return result;
 }
 
 static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool send) {
