@@ -144,6 +144,25 @@ For device claims, record host OS, model, firmware, and route. Verify hashes,
 eject, confirm import, open, and reopen after restarting offline. Without
 hardware, report folder export only.
 
+## M3.1 — Kindle batches and device library
+
+- [ ] Select several editions with keyboard-accessible controls. Keep
+  selection separate from the book currently shown in the details pane.
+- [ ] Review filenames, formats, space and conflicts together. Offer local
+  AZW3 conversion for selected EPUBs that need it, preserving originals.
+- [ ] Send sequentially, verify each book and report cover status separately.
+  Stop between books on cancellation. On disconnect, require a fresh review
+  and retry pending items without duplicating verified copies.
+- [ ] Show a read-only device inventory with available space. Distinguish
+  filename matches from verified copies and keep device-only entries visible.
+- [ ] Add explicit removal of selected device copies with a destination
+  summary and confirmation. Preserve local editions and unrelated files.
+
+**Exit:** Send a mixed batch including an existing copy and a conflict.
+Interrupt one transfer, reconnect, finish pending items and verify hashes,
+covers and counts. Check keyboard and screen reader feedback. Test removal
+with a disposable copy and verify the original and other books remain intact.
+
 ## M4 — Read inside Hanni
 
 - [ ] Start with one format, preferably reflowable EPUB. Support chapter
