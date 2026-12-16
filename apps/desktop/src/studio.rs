@@ -283,7 +283,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let books = update_books.then(|| db.library_books());
     ui.update(move |s, tx| {
         if let Some(Ok(list)) = books {
-            s.books = list;
+            s.replace_books(list);
             s.refresh()
         }
         if let Ok(list) = jobs {
@@ -379,7 +379,7 @@ fn pump(db: &mut Catalog, ui: &AppHandle<State>) {
             s.studio.jobs = list
         }
         if let Ok(list) = books {
-            s.books = list;
+            s.replace_books(list);
             s.refresh()
         }
         if s.studio.open && s.studio.page == Page::Queue {

@@ -1,0 +1,926 @@
+//! Native library organization and review views.
+use super::*;
+use crate::organize::{Page, Work};
+use hanni_desktop::catalog::organizer::{FIELDS, Patch, Query, fold};
+use std::collections::HashSet;
+
+fn line(value: impl Into<String>, p: Theme) -> El {
+    text(value.into())
+        .font(TextStyle::new(15., 430.).lh(21.))
+        .color(p.ink)
+        .wrap_anywhere()
+        .w_full()
+}
+fn hint(value: impl Into<String>, p: Theme) -> El {
+    line(value, p).color(p.soft)
+}
+fn rule(p: Theme) -> El {
+    el().h(1.).w_full().fill(p.line)
+}
+fn title(value: &str, p: Theme) -> El {
+    heading(value, 25., p).w_full().wrap_anywhere()
+}
+fn link(id: &'static str, name: &str, page: Page, p: Theme) -> El {
+    action(id, name, p, move |s, tx| s.go(page, tx)).border(1., p.line)
+}
+pub(super) fn tag_term(field: &str, name: &str) -> String {
+    format!(
+        "{field}:\"{}\"",
+        name.replace('\\', "\\\\").replace('"', "\\\"")
+    )
+}
+fn choice(
+    name: &str,
+    id: String,
+    on: bool,
+    p: Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    action("choice", name, p, f)
+        .key(id)
+        .border(1., if on { p.accent } else { p.line })
+        .fill(if on { p.selected } else { p.paper })
+        .description(if on { "Selected" } else { "Choose" })
+}
+fn page_controls(s: &State, total: usize, p: Theme) -> El {
+    let offset = s.desk.offset;
+    let mut bar = row().center_y().gap(8.);
+    if offset > 0 {
+        bar = bar.child(action("earlier", "Previous", p, |s, tx| {
+            s.desk.offset = s.desk.offset.saturating_sub(25);
+            s.desk_focus(tx)
+        }))
+    }
+    bar = bar.child(label(
+        format!(
+            "{}–{} of {total}",
+            (offset + 1).min(total),
+            (offset + 25).min(total)
+        ),
+        14.,
+        p.soft,
+    ));
+    if offset + 25 < total {
+        bar = bar.child(action("later", "Next", p, |s, tx| {
+            s.desk.offset += 25;
+            s.desk_focus(tx)
+        }))
+    }
+    bar
+}
+pub(super) fn summary(mut body: El, b: &LibraryBook, p: Theme) -> El {
+    let d = &b.details;
+    let mut short = vec![];
+    if !d.series.is_empty() {
+        short.push(format!("{} {}", d.series, d.volume))
+    }
+    for v in [&d.publisher, &d.year, &d.language, &d.status] {
+        if !v.is_empty() {
+            short.push(v.clone())
+        }
+    }
+    if !d.rating.is_empty() {
+        short.push(format!("{} / 5", d.rating))
+    }
+    if !short.is_empty() {
+        body = body.child(hint(short.join("  ·  "), p))
+    }
+    if !d.tags.is_empty() {
+        body = body.child(line(d.tags.join("  ·  "), p))
+    }
+    if !d.collections.is_empty() {
+        body = body.child(hint(format!("In {}", d.collections.join(", ")), p))
+    }
+    body
+}
+fn home(s: &State, p: Theme, w: f32) -> El {
+    let mut body = col().w(w).gap(11.).child(title("Organize library", p));
+    if let Some(b) = s.current() {
+        body = body.child(
+            col()
+                .w_full()
+                .padding(16.)
+                .gap(9.)
+                .fill(p.pane)
+                .radius(6.)
+                .child(label("Selected edition", 13., p.soft))
+                .child(heading(&b.title, 21., p).wrap_anywhere().w_full())
+                .child(hint(format!("{}  ·  {}", author(b), b.formats()), p))
+                .child(primary("edit-edition", "Edit metadata", p, |s, tx| {
+                    s.open_edits(s.selected.clone(), tx)
+                })),
+        );
+    }
+    body = body
+        .child(link("pick", "Edit multiple books", Page::Pick, p))
+        .child(link(
+            "browse",
+            "Collections, tags & series",
+            Page::Browse,
+            p,
+        ))
+        .child(link(
+            "find",
+            "Search, sort & smart shelves",
+            Page::Search,
+            p,
+        ))
+        .child(
+            action("duplicates", "Review duplicates", p, |s, tx| {
+                s.go(Page::Duplicates, tx);
+                s.organize_work(Work::Groups, tx)
+            })
+            .border(1., p.line),
+        )
+        .child(link("quality", "Missing metadata", Page::Quality, p))
+        .child(action("undo", "Review last edit for undo", p, |s, tx| {
+            s.organize_work(Work::Last, tx)
+        }));
+    if !s.shelves.is_empty() {
+        body = body
+            .child(rule(p))
+            .child(heading("Smart shelves", 20., p))
+            .child(shelves(s, p, false))
+    }
+    body
+}
+fn shelves(s: &State, p: Theme, manage: bool) -> El {
+    let mut list = col().w_full().gap(6.);
+    for (i, (name, q)) in s.shelves.iter().enumerate() {
+        let q = q.clone();
+        let n = name.clone();
+        let mut bar = row().gap(6.).child(
+            action("shelf", name, p, move |s, tx| {
+                s.use_query(q.clone(), Sort::Title, tx)
+            })
+            .key(format!("shelf-{i}"))
+            .grow(1.)
+            .shrink()
+            .min_w(0.)
+            .fill(p.pane),
+        );
+        if manage {
+            bar = bar.child(
+                action("forget", "Remove", p, move |s, tx| {
+                    s.organize_work(Work::Save(n.clone(), None), tx)
+                })
+                .key(format!("forget-{i}"))
+                .description(format!("Remove smart shelf {name}")),
+            )
+        }
+        list = list.child(bar);
+        if manage {
+            list = list.child(hint(&s.shelves[i].1, p))
+        }
+    }
+    list
+}
+fn pick(s: &State, p: Theme, w: f32) -> El {
+    let d = &s.desk;
+    let q = Query::new(&d.pick_search.text);
+    let list: Vec<_> = s
+        .visible
+        .iter()
+        .map(|&i| &s.books[i])
+        .filter(|b| q.matches(b))
+        .collect();
+
+    let mut body = col()
+        .w(w)
+        .gap(10.)
+        .child(title(&format!("{} selected", d.selected.len()), p))
+        .child(hint(
+            "Choose books from the current library view. Filtering keeps your selection.",
+            p,
+        ))
+        .child(
+            TextInput::new(&d.pick_search)
+                .label("Filter shown books")
+                .placeholder("Filter shown books")
+                .width(Some(w))
+                .on_edit(|s: &mut State| &mut s.desk.pick_search)
+                .on_change(|s: &mut State, _| s.desk.offset = 0)
+                .build(&Kit::neutral(s.dark))
+                .key("pick-search"),
+        )
+        .child(
+            row()
+                .gap(8.)
+                .child(action("all", "Select shown", p, move |s, _| {
+                    let q = Query::new(&s.desk.pick_search.text);
+                    s.desk.selected.extend(
+                        s.visible
+                            .iter()
+                            .map(|&i| &s.books[i])
+                            .filter(|b| q.matches(b))
+                            .map(|b| b.id.clone()),
+                    )
+                }))
+                .child(action("none", "Clear", p, |s, _| s.desk.selected.clear())),
+        );
+    if !d.selected.is_empty() {
+        body = body
+            .child(primary("batch-edit", "Edit selection", p, |s, tx| {
+                s.open_edits(None, tx)
+            }))
+            .child(action(
+                "batch-fill",
+                "Look for missing fields in files",
+                p,
+                |s, tx| s.enrich(s.desk.selected.iter().cloned().collect(), tx),
+            ));
+    }
+    body = body.child(page_controls(s, list.len(), p));
+    for b in list.into_iter().skip(d.offset).take(25) {
+        let id = b.id.clone();
+        let selected = d.selected.contains(&id);
+        body = body.child(
+            choice(
+                &format!(
+                    "{}  {}  ·  {}  ·  {}",
+                    if selected { "✓" } else { "○" },
+                    b.title,
+                    author(b),
+                    b.formats()
+                ),
+                format!("pick-{id}"),
+                selected,
+                p,
+                move |s, _| {
+                    if !s.desk.selected.remove(&id) {
+                        s.desk.selected.insert(id.clone());
+                    }
+                },
+            )
+            .w_full(),
+        );
+    }
+    body
+}
+fn edit(s: &State, p: Theme, w: f32) -> El {
+    let d = &s.desk;
+    let mut body = col()
+        .w(w)
+        .gap(10.)
+        .child(title(
+            if d.bulk {
+                "Edit selection"
+            } else {
+                "Edit metadata"
+            },
+            p,
+        ))
+        .child(hint(
+            if d.bulk {
+                format!(
+                    "{} editions. Blank fields stay unchanged. Choose Clear to remove a value.",
+                    d.selected.len()
+                )
+            } else {
+                "Changes apply to this edition in your library.".into()
+            },
+            p,
+        ));
+    if d.bulk {
+        body = body.child(label("Tags and collections", 15., p.ink));
+        let mut bar = row().gap(5.);
+        for (mode, name) in [("add", "Add"), ("remove", "Remove"), ("set", "Replace")] {
+            bar = bar.child(choice(
+                name,
+                format!("mode-{mode}"),
+                d.mode == mode,
+                p,
+                move |s, _| s.desk.mode = mode.into(),
+            ));
+        }
+        body = body.child(bar);
+    }
+    body = body.child(primary(
+        "review-top",
+        "Review changes",
+        p,
+        State::review_edits,
+    ));
+    let blank = TextEdit::default();
+    for k in if d.bulk {
+        vec![
+            "tags",
+            "collections",
+            "status",
+            "rating",
+            "favorite",
+            "author",
+            "series",
+            "volume",
+            "publisher",
+            "year",
+            "language",
+            "description",
+        ]
+    } else {
+        FIELDS.iter().map(|v| v.0).collect()
+    } {
+        let name = FIELDS.iter().find(|v| v.0 == k).unwrap().1;
+        let clear = d.clear.contains(k);
+        let mut bar = row()
+            .center_y()
+            .gap(8.)
+            .child(label(name, 15., p.ink))
+            .child(el().grow(1.));
+        if k != "title" && k != "favorite" {
+            bar = bar.child(
+                action(
+                    "clear-field",
+                    if clear { "Keep" } else { "Clear" },
+                    p,
+                    move |s, _| {
+                        if !s.desk.clear.remove(k) {
+                            s.desk.clear.insert(k.to_string());
+                        }
+                    },
+                )
+                .key(format!("clear-{k}"))
+                .description(format!("Clear or restore {name}")),
+            )
+        }
+        body = body.child(bar);
+        if clear {
+            body = body.child(hint("Will be cleared", p));
+            continue;
+        }
+        let value = d.fields.get(k).unwrap_or(&blank);
+        let choices: &[(&str, &str)] = match k {
+            "status" => &[
+                ("unread", "Unread"),
+                ("reading", "Reading"),
+                ("finished", "Finished"),
+                ("paused", "Paused"),
+                ("abandoned", "Abandoned"),
+            ],
+            "rating" => &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")],
+            "favorite" => &[("true", "Yes"), ("false", "No")],
+            _ => &[],
+        };
+        if !choices.is_empty() {
+            for chunk in choices.chunks(if w < 510. { 3 } else { 5 }) {
+                let mut bar = row().gap(5.);
+                for &(v, label) in chunk {
+                    bar = bar.child(
+                        choice(
+                            label,
+                            format!("{k}-{v}"),
+                            value.text == v,
+                            p,
+                            move |s, _| {
+                                if s.desk.bulk && s.desk.fields.get(k).is_some_and(|e| e.text == v)
+                                {
+                                    s.desk.fields.remove(k);
+                                } else {
+                                    s.desk.fields.insert(k.into(), TextEdit::new(v));
+                                }
+                            },
+                        )
+                        .description(format!(
+                            "{name}: {label}{}",
+                            if value.text == v { ", selected" } else { "" }
+                        )),
+                    );
+                }
+                body = body.child(bar)
+            }
+        } else {
+            let placeholder = match k {
+                "tags" | "collections" => "Separate names with commas",
+                "language" => "es, en, pt-BR…",
+                "volume" => "1, 2, 2.5…",
+                "isbn" => "ISBN-10 or ISBN-13",
+                "year" => "YYYY",
+                _ => name,
+            };
+            body = body.child(
+                TextInput::new(value)
+                    .label(name)
+                    .placeholder(placeholder)
+                    .width(Some(w))
+                    .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
+                    .build(&Kit::neutral(s.dark))
+                    .key(format!("edit-{k}")),
+            );
+        }
+    }
+    body.child(primary(
+        "review-bottom",
+        "Review changes",
+        p,
+        State::review_edits,
+    ))
+}
+fn review(s: &State, p: Theme, w: f32) -> El {
+    let d = &s.desk;
+    let mut body = col().w(w).gap(12.);
+    let Some(plan) = &d.plan else { return body };
+    let changes = plan.changes();
+    let verb = if d.undo { "Undo" } else { "Save" };
+    body = body
+        .child(title(
+            &format!(
+                "{verb} changes to {} {}?",
+                changes.len(),
+                if changes.len() == 1 {
+                    "edition"
+                } else {
+                    "editions"
+                }
+            ),
+            p,
+        ))
+        .child(hint(
+            "Only library metadata changes. Files and reading positions stay in place.",
+            p,
+        ))
+        .child(primary(
+            "apply-edits",
+            &format!("{verb} changes"),
+            p,
+            |s, tx| {
+                if let Some(plan) = s.desk.plan.take() {
+                    s.organize_work(
+                        if s.desk.undo {
+                            Work::Undo(plan)
+                        } else {
+                            Work::Apply(plan)
+                        },
+                        tx,
+                    )
+                }
+            },
+        ))
+        .child(page_controls(s, changes.len(), p));
+    for c in changes.iter().skip(d.offset).take(25) {
+        let mut section = col()
+            .w_full()
+            .padding(14.)
+            .radius(6.)
+            .fill(p.pane)
+            .gap(7.)
+            .child(
+                heading(
+                    if d.undo {
+                        &c.after().title
+                    } else {
+                        &c.before().title
+                    },
+                    19.,
+                    p,
+                )
+                .w_full()
+                .wrap_anywhere(),
+            );
+        if let Some(b) = s.books.iter().find(|b| b.id == c.before().id) {
+            section = section.child(hint(
+                format!("{}  ·  {}  ·  {}", author(b), b.formats(), &b.id[..8]),
+                p,
+            ));
+        }
+        for (field, a, b) in c.differences() {
+            let (old, new) = if d.undo { (b, a) } else { (a, b) };
+            section = section.child(line(
+                format!("{field}: {}  →  {}", empty(&old), empty(&new)),
+                p,
+            ));
+        }
+        body = body.child(section)
+    }
+    body
+}
+fn empty(v: &str) -> &str {
+    if v.is_empty() { "—" } else { v }
+}
+fn search(s: &State, p: Theme, w: f32) -> El {
+    let d = &s.desk;
+    let q = Query::new(&d.term.text);
+    let n = s.books.iter().filter(|b| q.matches(b)).count();
+    let mut body=col().w(w).gap(10.).child(title("Search & smart shelves",p))
+        .child(TextInput::new(&d.term).label("Search the whole library").placeholder("tag:history rating:>=4").width(Some(w))
+            .on_edit(|s:&mut State|&mut s.desk.term).on_submit(|s:&mut State,tx|s.use_query(s.desk.term.text.clone(),s.order,tx))
+            .build(&Kit::neutral(s.dark)).key("query"))
+        .child(hint("Combine fields with spaces, quote phrases, exclude with a leading hyphen or separate alternatives with |.",p))
+        .child(hint("title, author, format, tag, collection, status, favorite, series, volume, language, publisher, year, rating, isbn, description, missing",p))
+        .child(hint("Example: format:epub series:\"The coast\" -status:finished year:>=2000",p))
+        .child(label("Sort results by",15.,p.ink));
+    for chunk in [
+        ("Title", Sort::Title),
+        ("Author", Sort::Author),
+        ("Added", Sort::Added),
+        ("Series", Sort::Series),
+        ("Year", Sort::Year),
+        ("Rating", Sort::Rating),
+        ("Size", Sort::Size),
+    ]
+    .chunks(if w < 520. { 3 } else { 7 })
+    {
+        let mut bar = row().gap(4.);
+        for &(name, sort) in chunk {
+            bar = bar.child(choice(
+                name,
+                format!("sort-{name}"),
+                s.order == sort,
+                p,
+                move |s, _| {
+                    s.order = sort;
+                    s.reverse = false;
+                    s.refresh()
+                },
+            ))
+        }
+        body = body.child(bar);
+    }
+    body.child(primary(
+        "run-query",
+        &format!("Show {n} results"),
+        p,
+        |s, tx| s.use_query(s.desk.term.text.clone(), s.order, tx),
+    ))
+    .child(rule(p))
+    .child(heading("Save this search", 20., p))
+    .child(hint(
+        "Smart shelves update as your library changes. Reusing a name replaces that search.",
+        p,
+    ))
+    .child(
+        TextInput::new(&d.name)
+            .label("Smart shelf name")
+            .placeholder("Shelf name")
+            .width(Some(w))
+            .on_edit(|s: &mut State| &mut s.desk.name)
+            .build(&Kit::neutral(s.dark))
+            .key("shelf-name"),
+    )
+    .child(
+        action("save-query", "Save smart shelf", p, |s, tx| {
+            s.organize_work(
+                Work::Save(s.desk.name.text.clone(), Some(s.desk.term.text.clone())),
+                tx,
+            )
+        })
+        .border(1., p.line),
+    )
+    .child(shelves(s, p, true))
+}
+fn labels<'a>(b: &'a LibraryBook, category: &str) -> Vec<&'a str> {
+    let d = &b.details;
+    match category {
+        "tag" => d.tags.iter().map(String::as_str).collect(),
+        "collection" => d.collections.iter().map(String::as_str).collect(),
+        "series" => vec![&d.series],
+        "publisher" => vec![&d.publisher],
+        "language" => vec![&d.language],
+        "status" => vec![&d.status],
+        "format" => b.stored.iter().map(String::as_str).collect(),
+        _ => vec![],
+    }
+}
+fn browse(s: &State, p: Theme, w: f32) -> El {
+    let field = s.desk.category;
+    let mut body = col()
+        .w(w)
+        .gap(9.)
+        .child(title("Browse library", p))
+        .child(hint(
+            "Assign collections and tags in Edit metadata or Edit multiple books.",
+            p,
+        ));
+    for chunk in [
+        ("collection", "Collections"),
+        ("tag", "Tags"),
+        ("series", "Series"),
+        ("publisher", "Publishers"),
+        ("language", "Languages"),
+        ("format", "Formats"),
+        ("status", "Reading status"),
+    ]
+    .chunks(if w < 510. { 2 } else { 4 })
+    {
+        let mut bar = row().gap(4.);
+        for &(key, name) in chunk {
+            bar = bar.child(choice(
+                name,
+                format!("browse-{key}"),
+                field == key,
+                p,
+                move |s, _| {
+                    s.desk.category = key;
+                    s.desk.offset = 0
+                },
+            ))
+        }
+        body = body.child(bar)
+    }
+    let mut counts = BTreeMap::new();
+    for b in &s.books {
+        let mut seen = HashSet::new();
+        for name in labels(b, field).into_iter().filter(|v| !v.is_empty()) {
+            let k = fold(name);
+            if seen.insert(k.clone()) {
+                counts.entry(k).or_insert((name, 0)).1 += 1
+            }
+        }
+    }
+    if counts.is_empty() {
+        return body.child(hint("No values assigned yet.", p));
+    }
+    body = body.child(page_controls(s, counts.len(), p));
+    for (i, (name, n)) in counts
+        .into_values()
+        .enumerate()
+        .skip(s.desk.offset)
+        .take(25)
+    {
+        let q = tag_term(field, name);
+        let mut bar = row().w_full().gap(6.).child(
+            action(
+                "open-label",
+                &format!("{name}  ·  {n}"),
+                p,
+                move |s, tx| {
+                    s.use_query(
+                        q.clone(),
+                        if field == "series" {
+                            Sort::Series
+                        } else {
+                            Sort::Title
+                        },
+                        tx,
+                    )
+                },
+            )
+            .key(format!("label-{i}"))
+            .fill(p.pane)
+            .grow(1.)
+            .shrink()
+            .min_w(0.),
+        );
+        if matches!(field, "tag" | "collection" | "series") {
+            let name = name.to_owned();
+            bar = bar.child(
+                action("manage", "Manage", p, move |s, tx| {
+                    s.desk.label = name.clone();
+                    s.desk.replacement = TextEdit::new(name.clone());
+                    s.go(Page::Rename, tx)
+                })
+                .key(format!("manage-{i}")),
+            )
+        }
+        body = body.child(bar)
+    }
+    body
+}
+fn rename(s: &State, p: Theme, w: f32) -> El {
+    let d = &s.desk;
+    col().w(w).gap(12.).child(title(&format!("Manage {} · {}",d.category,d.label),p))
+        .child(hint("Choose a new name, an existing name to combine groups, or leave it blank to remove this label everywhere. Removing a series also clears volume numbers.",p))
+        .child(TextInput::new(&d.replacement).label("New name").width(Some(w)).on_edit(|s:&mut State|&mut s.desk.replacement).build(&Kit::neutral(s.dark)).key("new-name"))
+        .child(primary("rename-label","Review changes",p,|s,tx|{
+            let field=s.desk.category;
+            let old=fold(&s.desk.label);
+            let new=s.desk.replacement.text.trim();
+            if new.contains(',')&&field!="series"{s.desk.notice="Enter one name.".into();return}
+            let mut items=Vec::new();
+            for b in &s.books{
+                let names=labels(b,field);
+                if !names.iter().any(|n|fold(n)==old){continue}
+                let mut patch=Patch::new();
+                if field=="series"{
+                    patch.insert("series".into(),new.into());
+                    if new.is_empty(){patch.insert("volume".into(),String::new());}
+                }else{
+                    let updated=names.into_iter().map(|n|if fold(n)==old{new}else{n}).collect::<Vec<_>>().join(",");
+                    patch.insert(format!("{field}s"),updated);
+                }
+                items.push((b.id.clone(),patch));
+            }
+            s.organize_work(Work::Plan(items),tx)
+        }))
+}
+fn quality(s: &State, p: Theme, w: f32) -> El {
+    let mut body = col()
+        .w(w)
+        .gap(10.)
+        .child(title("Missing metadata", p))
+        .child(hint(
+            "Select a field to see matching editions. Some books have no ISBN or publication date.",
+            p,
+        ));
+    let mut ids = vec![];
+    let mut count = BTreeMap::new();
+    for b in &s.books {
+        let missing = b.details.missing(&b.author);
+        if !missing.is_empty() {
+            ids.push(b.id.clone())
+        }
+        for field in missing {
+            *count.entry(field).or_insert(0) += 1;
+        }
+    }
+    if ids.is_empty() {
+        return body.child(line("All checked fields are filled.", p));
+    }
+    for (k, n) in count {
+        let q = format!("missing:{k}");
+        body = body.child(
+            action(
+                "missing",
+                &format!("Missing {k}  ·  {n}"),
+                p,
+                move |s, tx| s.use_query(q.clone(), Sort::Title, tx),
+            )
+            .key(format!("missing-{k}"))
+            .fill(p.pane),
+        )
+    }
+    body.child(rule(p)).child(hint("Check local EPUB, KEPUB, FB2, DOCX and CBZ originals. Only blank fields are proposed. Review before saving.",p))
+        .child(primary("fill-all","Check local files",p,move|s,tx|s.enrich(ids.clone(),tx)))
+}
+fn duplicates(s: &State, p: Theme, w: f32) -> El {
+    let d = &s.desk;
+    let pending = d.groups.iter().filter(|g| g.decision.is_empty()).count();
+    let list: Vec<_> = d
+        .groups
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.decision.is_empty() != d.reviewed)
+        .collect();
+    let mut body=col().w(w).gap(10.).child(title("Review duplicates",p))
+        .child(hint("Shared file hashes, ISBNs, or similar titles with the same primary author are clues. Review each group before deciding.",p))
+        .child(action("toggle-reviewed",&format!("{} pending  ·  {}",pending,if d.reviewed{"Show pending"}else{"Show reviewed groups"}),p,|s,_|{s.desk.reviewed = !s.desk.reviewed;s.desk.offset=0}).border(1.,p.line));
+    if list.is_empty() {
+        return body.child(line("No groups in this view.", p));
+    }
+    body = body.child(page_controls(s, list.len(), p));
+    for (i, g) in list.into_iter().skip(d.offset).take(25) {
+        let name = s
+            .books
+            .iter()
+            .find(|b| b.id == g.ids[0])
+            .map_or("Edition", |b| b.title.as_str());
+        body = body
+            .child(rule(p))
+            .child(line(
+                format!("{name}  ·  {} editions  {}", g.ids.len(), g.decision),
+                p,
+            ))
+            .child(hint(g.reasons.join("  ·  "), p))
+            .child(
+                action("compare", "Compare editions", p, move |s, tx| {
+                    s.desk.group = i;
+                    s.go(Page::Compare, tx)
+                })
+                .key(format!("compare-{i}"))
+                .fill(p.selected),
+            )
+    }
+    body
+}
+fn compare(s: &State, p: Theme, w: f32) -> El {
+    let g = &s.desk.groups[s.desk.group];
+    let mut body=col().w(w).gap(10.).child(title("Compare editions",p)).child(line(g.reasons.join("  ·  "),p))
+        .child(hint("These decisions only mark this group. All original files, copies and notes stay separate.",p));
+    if g.ids.len() > 25 {
+        body = body.child(page_controls(s, g.ids.len(), p))
+    }
+    for id in g.ids.iter().skip(s.desk.offset).take(25) {
+        if let Some(b) = s.books.iter().find(|b| &b.id == id) {
+            let id = id.clone();
+            let mut card = col()
+                .w_full()
+                .gap(6.)
+                .padding(14.)
+                .fill(p.pane)
+                .radius(6.)
+                .child(heading(&b.title, 20., p).wrap_anywhere().w_full())
+                .child(line(
+                    format!(
+                        "{}  ·  {}  ·  {} bytes  ·  {}",
+                        author(b),
+                        b.formats(),
+                        b.source_size,
+                        &id[..8]
+                    ),
+                    p,
+                ));
+            card = summary(card, b, p);
+            body = body.child(
+                card.child(hint(
+                    format!(
+                        "ISBN {}  {}",
+                        empty(&b.details.isbn),
+                        b.details.description.chars().take(240).collect::<String>()
+                    ),
+                    p,
+                ))
+                .child(
+                    action("inspect-book", "Edit this edition", p, move |s, tx| {
+                        s.open_edits(Some(id.clone()), tx)
+                    })
+                    .key(format!("inspect-{}", b.id))
+                    .description(format!(
+                        "Edit {} · {}",
+                        b.title,
+                        b.formats()
+                    )),
+                ),
+            )
+        }
+    }
+    body = body.child(
+        action(
+            "edit-group",
+            "Organize these editions together",
+            p,
+            |s, tx| {
+                s.desk.selected = s.desk.groups[s.desk.group].ids.iter().cloned().collect();
+                s.open_edits(None, tx)
+            },
+        )
+        .border(1., p.line),
+    );
+    for (decision, name) in [
+        ("related", "Mark as related editions"),
+        ("distinct", "Keep as distinct books"),
+        ("", "Reopen review"),
+    ] {
+        if decision == g.decision {
+            continue;
+        }
+        let fingerprint = g.fingerprint.clone();
+        body = body.child(
+            action("decision", name, p, move |s, tx| {
+                s.organize_work(Work::Decide(fingerprint.clone(), decision.into()), tx)
+            })
+            .key(format!("decision-{decision}"))
+            .border(1., p.line),
+        )
+    }
+    body
+}
+pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
+    let w = (width - 36.).clamp(276., 690.);
+    let d = &s.desk;
+    let mut header = row()
+        .w_full()
+        .h(56.)
+        .px(12.)
+        .gap(14.)
+        .center_y()
+        .fill(p.pane);
+    if !d.busy || d.cancel.is_some() {
+        header = header.child(action(
+            "desk-back",
+            if d.cancel.is_some() {
+                "Cancel"
+            } else if d.page == Page::Home {
+                "‹ Library"
+            } else {
+                "‹ Back"
+            },
+            p,
+            State::desk_back,
+        ))
+    }
+    header = header
+        .child(heading("Organizer", 21., p))
+        .child(el().grow(1.))
+        .child(label(s.count_label(), 14., p.soft));
+    let mut body = col().w(w).gap(14.).py(18.);
+    if !d.notice.is_empty() {
+        body = body.child(line(&d.notice, p).key("desk-notice"))
+    }
+    if !d.busy {
+        body = body.child(
+            match d.page {
+                Page::Home => home(s, p, w),
+                Page::Edit => edit(s, p, w),
+                Page::Pick => pick(s, p, w),
+                Page::Review => review(s, p, w),
+                Page::Browse => browse(s, p, w),
+                Page::Rename => rename(s, p, w),
+                Page::Search => search(s, p, w),
+                Page::Quality => quality(s, p, w),
+                Page::Duplicates => duplicates(s, p, w),
+                Page::Compare => compare(s, p, w),
+            }
+            .key(format!("desk-{:?}", d.page)),
+        )
+    }
+    col().w_full().h_full().fill(p.paper).child(header).child(
+        col()
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .key("desk-scroll")
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(row().w_full().justify_center().child(body)),
+    )
+}

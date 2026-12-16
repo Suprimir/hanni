@@ -5,6 +5,7 @@ use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
+    Organize(crate::organize::Work),
     Studio(crate::studio::Work),
     Formats(String),
     Images(PathBuf, PathBuf),
@@ -74,7 +75,8 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         }
         #[cfg(target_os = "linux")]
         Job::Device(_) | Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
-        Job::Studio(_)
+        Job::Organize(_)
+        | Job::Studio(_)
         | Job::Images(..)
         | Job::Formats(_)
         | Job::Read(_)
@@ -119,12 +121,14 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
         .unwrap_or_default();
     loop {
         let issues = db.recovery_issues.clone();
+        let shelves = db.saved_searches().unwrap_or_default();
         let books = db.library_books();
         ui.update(move |s, tx| match books {
             Ok(books) => {
                 s.startup_error = false;
                 s.issues = issues;
-                s.books = books;
+                s.shelves = shelves;
+                s.replace_books(books);
                 s.status = note;
                 s.refresh();
                 if !s.ready {
@@ -147,6 +151,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     }
                     return;
                 }
+                Ok(Job::Organize(work)) => crate::organize::execute(&mut db, work, &ui),
                 Ok(Job::Studio(work)) => crate::studio::execute(&mut db, work, &ui),
                 Ok(Job::Images(dir, path)) => {
                     let result = (|| -> Result<(), hanni_desktop::catalog::Error> {
@@ -244,7 +249,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         s.years.clear();
                         s.status = match result {
                             Ok(books) => {
-                                s.books = books;
+                                s.replace_books(books);
                                 s.refresh();
                                 format!(
                                     "{note}Checked {} books. {} missing or changed. {} conflicts.",
@@ -451,7 +456,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     ui.update(move |s, tx| {
                         let azw3 = s.conversion.take().is_some_and(|c| c.preview.azw3);
                         if let Ok(books) = books {
-                            s.books = books;
+                            s.replace_books(books);
                             s.refresh();
                         }
                         s.status = match result {
@@ -505,7 +510,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     };
                     ui.update(move |s, tx| match result {
                         Ok((outcome, books)) => {
-                            s.books = books;
+                            s.replace_books(books);
                             match outcome {
                                 ImportOutcome::Imported(id) => {
                                     s.batch.added += 1;

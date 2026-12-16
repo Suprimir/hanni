@@ -35,9 +35,18 @@ files to disk. Page notes may include the image name in the archive.
 
 Bookmarks, highlighted excerpts, notes, estimated reading seconds and
 page-turn counts are kept in library.db, scoped to the edition and file
-hash. A backup of this database includes them. Search queries and
+hash. A backup of this database includes them. Reader searches and
 dictionary lookups are not saved. English definitions come from the
 local WordNet archive.
+
+Edition details, tags, collections, manual reading status, ratings, saved
+searches and duplicate decisions stay in the local catalog. Organizer history
+keeps up to ten batches of previous and new details for undo. Recovery JSON
+includes edition details; keep it private along with the library database.
+The organizer reads optional embedded metadata locally. Only explicitly saved
+searches persist. Choosing Use library details during conversion can embed
+bibliographic fields and tags in the copy. Collections, ratings and reading
+status are not added to exported book metadata.
 
 The conversion queue, import rules and saved profiles live in library.db.
 They may include replacement text, chapter labels, metadata and local paths

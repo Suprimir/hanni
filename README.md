@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.10.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.11.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
 EPUB 3, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX and TXT books. Convert books locally while keeping the originals.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
@@ -69,9 +69,54 @@ can use it at a time. If opening fails, **Choose library folder** selects
 another root for the current session. Pass that path again on the next run.
 
 **Upgrading:** back up the entire folder before opening a development
-catalog. Versions 1–8 migrate to schema 9 automatically in a transaction.
+catalog. Versions 1–9 migrate to schema 10 automatically in a transaction.
 Older builds cannot open the upgraded catalog. To roll back, use the old
 build with the untouched backup. Imports from schemas 1 and 2 have no recorded source path.
+
+### Organize your library (Ctrl+O)
+
+Select an edition, open **Organize library** and choose **Edit metadata**.
+Use comma-separated names for tags and collections. A book can belong to
+several collections. Reading status is your own label, independent of the
+position stored by the reader. Rate books from 1 to 5 or leave them unrated.
+ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
+
+- **Edit multiple books** starts with the current library view. Select shown
+  books, filter again, and keep selecting. Add, remove or replace tags and
+  collections. Blank batch fields are ignored; **Clear** removes a value.
+  Review the differences for each edition before saving.
+- **Review last edit for undo** can undo up to ten organizer saves across
+  restarts. A later conflicting change blocks undo. Quick edits outside the
+  organizer, smart shelves and duplicate decisions have separate controls.
+- **Collections, tags & series** opens a group. Use **Manage** to rename a
+  group, combine it with an existing name or remove the label everywhere.
+  Removing a series clears its volume numbers. Book files stay in place.
+- **Review duplicates** compares recorded file hashes and sizes, checked
+  ISBNs and normalized titles with the same primary author. Review a group,
+  organize its members together, mark related editions or keep them
+  distinct. Reopen decisions under reviewed groups. A match never merges
+  or deletes files. Use **Library check** to verify current file bytes.
+- **Missing metadata** finds incomplete fields. New imports read optional
+  local metadata from EPUB, KEPUB, FB2, FB2.ZIP, DOCX and CBZ. Check older
+  files up to 64 MiB to preview missing values. Nothing is fetched online.
+- **Search, sort & smart shelves** saves a query by name. Smart shelves
+  update when books are added or edited. Use **All books** to clear filters.
+
+Use the same expressions in the library search bar (**Ctrl+F**):
+
+| Example | Result |
+| --- | --- |
+| `bahia tag:viajes -status:finished` | Match “bahía” and tag Viajes, excluding finished books |
+| `collection:"Book club" rating:>=4` | Members rated four or five |
+| `format:epub year:>=2000 language:es` | EPUB copies or originals, Spanish including regional codes |
+| `series:"The coast" volume:<3` | Earlier volumes; choose Series to order numerically |
+| `missing:isbn \| missing:author` | Editions missing either value |
+
+Spaces combine conditions; a separate `|` starts another alternative. Quote
+phrases. Other fields include `title`, `author`, `publisher`, `description`,
+`isbn` and `favorite:true`. Status values: `unread`, `reading`, `finished`,
+`paused`, `abandoned`. Use `missing:status` for unassigned editions.
+See [organization validation](reports/organization-validation.md).
 
 ### Add, find and open books
 
@@ -544,7 +589,7 @@ literal text in titles and contributor names using Unicode case folding.
 
 `library.db` is authoritative. The [SQLite schema](apps/desktop/src/catalog/001.sql)
 stores relative names. Edits update the catalog and `metadata.json` without
-renaming or rewriting EPUBs. On restart, Hanni verifies pending publications
+renaming or rewriting book files. On restart, Hanni verifies pending publications
 and retries pending metadata writes. Conflicting files require review.
 
 See [backup and recovery](#back-up-restore-and-repair) before moving a library.

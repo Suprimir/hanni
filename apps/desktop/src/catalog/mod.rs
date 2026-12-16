@@ -5,6 +5,7 @@ mod decoder;
 mod fiction;
 pub mod literature;
 pub mod mobipocket;
+pub mod organizer;
 pub mod plates;
 pub mod proof;
 pub mod quality;
@@ -130,6 +131,8 @@ pub enum Error {
     Busy,
     #[error("The book is missing or the supplied metadata is invalid.")]
     Invalid,
+    #[error("{0}")]
+    Organization(String),
     #[error("Cannot read this file ({0:?}). Choose a TXT or unprotected EPUB or skip it.")]
     Preview(hanni_core::PreviewError),
     #[error("The destination is occupied or the file changed. Check the library copy and retry.")]
@@ -149,6 +152,8 @@ pub struct Book {
 /// One row of the library view.
 #[derive(Clone, Debug)]
 pub struct LibraryBook {
+    pub details: organizer::Details,
+    pub search_text: String,
     pub id: String,
     pub title: String,
     /// Authors in credit order, joined by ", "; empty when none are credited.
@@ -308,7 +313,7 @@ impl Catalog {
                     coalesce((SELECT a.format FROM asset a WHERE a.book_id=b.id
                               ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), ''),
                     coalesce((SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NULL ORDER BY added_at,id LIMIT 1),0)
-             FROM book b ORDER BY b.sort_title,b.id",
+             , b.details FROM book b ORDER BY b.sort_title,b.id",
         )?;
         // The legacy counterpart of the original (EPUB <-> AZW3), newest first, never the original.
         let mut kindle = self.db.prepare(
@@ -328,6 +333,8 @@ impl Catalog {
         )?;
         let rows = books.query_map([], |r| {
             Ok(LibraryBook {
+                search_text: String::new(),
+                details: organizer::decode(r.get::<_, String>(6)?)?,
                 id: r.get(0)?,
                 title: r.get(1)?,
                 author: String::new(),
@@ -378,6 +385,7 @@ impl Catalog {
                 .collect::<rusqlite::Result<Vec<_>>>()?;
             book.primary_author = names.first().cloned().unwrap_or_default();
             book.author = names.join(", ");
+            book.search_text = organizer::index(&book);
             out.push(book);
         }
         Ok(out)
@@ -469,6 +477,11 @@ impl Catalog {
         if title.is_empty() || tx.execute(
             "UPDATE book SET title=?2,sort_title=?3,updated_at=unixepoch(),sidecar_stale=1 WHERE id=?1",
             params![id,title,key(title)])?==0{return Err(Error::Invalid)}
+        Self::change_author(&tx, id, author)?;
+        tx.commit()?;
+        self.refresh(id)
+    }
+    fn change_author(tx: &Connection, id: &str, author: &str) -> Result<()> {
         let first: Option<(i64, String)> = tx
             .query_row(
                 "SELECT c.position,p.display_name FROM contribution c JOIN contributor p
@@ -496,10 +509,9 @@ impl Catalog {
                 )?;
             }
         } else if !author.is_empty() {
-            append_credit(&tx, id, &Uuid::new_v4().to_string(), Some(author), "author")?;
+            append_credit(tx, id, &Uuid::new_v4().to_string(), Some(author), "author")?;
         }
-        tx.commit()?;
-        self.refresh(id)
+        Ok(())
     }
     /// Create a separate identity, even when a namesake is already credited.
     pub fn add_contributor(&mut self, book: &str, name: &str, role: &str) -> Result<String> {

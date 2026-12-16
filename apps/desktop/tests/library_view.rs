@@ -109,7 +109,7 @@ fn version_one_catalog_migrates_and_keeps_its_books() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 9);
+    assert_eq!(version, 10);
     drop(db);
     let catalog = Catalog::open(&root).unwrap(); // already v2: reopening is a no-op
     assert!(catalog.library_books().unwrap()[0].favorite);
@@ -375,7 +375,12 @@ fn version_two_keeps_favorites_without_inventing_original_paths() {
 
     let conn = Connection::open(root.join("library.db")).unwrap();
     conn.execute_batch(
-        "ALTER TABLE asset DROP COLUMN conversion;
+        "DROP INDEX book_isbn;
+        ALTER TABLE book DROP COLUMN details;
+        DROP TABLE saved_search;
+        DROP TABLE edition_review;
+        DROP TABLE edit_history;
+        ALTER TABLE asset DROP COLUMN conversion;
         ALTER TABLE asset DROP COLUMN source_path;
         ALTER TABLE import_job DROP COLUMN source_path;
         PRAGMA user_version=2;",

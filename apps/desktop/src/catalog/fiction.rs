@@ -13,7 +13,7 @@ use std::{
 };
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-fn decode(data: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
+pub(super) fn decode(data: &[u8]) -> Result<std::borrow::Cow<'_, str>> {
     let (encoding, skip) = encoding_rs::Encoding::for_bom(data).unwrap_or_else(|| {
         let head = String::from_utf8_lossy(&data[..data.len().min(256)]).to_ascii_lowercase();
         let encoding = head

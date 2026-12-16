@@ -260,11 +260,20 @@ Goal: read local HTML/HTM, RTF and DOCX in the integrated reader.
 
 See [Linux validation and limits](reports/conversion-validation.md).
 
-## M6 — Advanced library organization
+## M6 — Advanced library organization (0.11.0-alpha.1)
 
-Prioritize bulk organization, metadata editing and duplicate detection.
-Evaluate further devices, optional sync and plugins separately. DRM removal
-is out of scope.
+- [x] 6.1 Migrate existing editions in place and persist extended details in recovery JSON.
+- [x] 6.2 Edit series, volume, publisher, publication year, language, ISBN and description.
+- [x] 6.3 Assign tags, collections, reading status, ratings and favorites; rename or combine groups.
+- [x] 6.4 Search with fields, ranges, exclusions and alternatives; save dynamic shelves and sort results.
+- [x] 6.5 Select multiple editions, review edits, commit atomically and undo after restart.
+- [x] 6.6 Compare file hashes, normalized ISBNs and title/author candidates; record reversible decisions.
+- [x] 6.7 Find missing details, propose local metadata and pass selected public fields into conversion.
+- [x] 6.8 Validate migration, accessible keyboard interaction, recovery, original hashes and scaling.
+
+See [organization validation](reports/organization-validation.md). Further
+device support, optional sync and plugins remain separate decisions.
+DRM removal is out of scope.
 
 ## Checks for every milestone
 

@@ -300,7 +300,7 @@ fn list(value: &Value, items: usize, each: usize) -> Result<Vec<String>> {
     Ok(out)
 }
 
-fn language(value: &Value) -> Result<String> {
+pub(in crate::catalog) fn language(value: &Value) -> Result<String> {
     let s = text(value, 35)?;
     let ok = s.is_empty()
         || (s.split('-').enumerate().all(|(i, p)| {
@@ -341,7 +341,7 @@ fn date(value: &Value) -> Result<String> {
     if ok { Ok(s) } else { bad() }
 }
 
-fn isbn(value: &Value) -> Result<String> {
+pub(in crate::catalog) fn isbn(value: &Value) -> Result<String> {
     let s = text(value, 20)?;
     if s.is_empty() {
         return Ok(s);
@@ -385,7 +385,7 @@ fn isbn(value: &Value) -> Result<String> {
     if valid { Ok(clean) } else { bad() }
 }
 
-fn volume(value: &Value) -> Result<String> {
+pub(in crate::catalog) fn volume(value: &Value) -> Result<String> {
     let s = match value {
         Value::Number(_) => show(number(value).map_or_else(bad, Ok)?),
         _ => text(value, 12)?,

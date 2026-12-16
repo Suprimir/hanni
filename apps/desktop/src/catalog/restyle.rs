@@ -7,7 +7,7 @@
 mod css;
 mod images;
 mod opf;
-mod options;
+pub(super) mod options;
 mod refs;
 
 use super::{Error, Result};

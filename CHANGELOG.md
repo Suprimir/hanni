@@ -6,6 +6,22 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.11.0-alpha.1] - 2026-12-16
+
+### Added
+
+- Native organizer (Ctrl+O), extended edition metadata, tags, collections,
+  reading status, ratings, compound library queries and smart shelves.
+- Batch previews with persistent undo, duplicate review and offline
+  suggestions for missing metadata. Existing editions remain independent.
+
+### Changed
+
+- Schema 10 adds edition details and organizer history. Back up the library
+  before opening it in this release; older builds cannot open schema 10.
+- Use library details can supply series, volume, language, publisher, year,
+  description, ISBN and tags when preparing conversions.
+
 ## [0.10.0-alpha.1] - 2026-12-16
 
 ### Added

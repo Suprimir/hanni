@@ -61,7 +61,7 @@ impl Catalog {
             .collect::<rusqlite::Result<Vec<Value>>>()?;
         let data = json!({
             "schema_version":1, "book_id":id, "title":title,
-            "favorite":favorite, "contributors":contributors, "files":files,
+            "details":self.details(id)?, "favorite":favorite, "contributors":contributors, "files":files,
         });
         let mut temp = NamedTempFile::new_in(&dir)?;
         writeln!(temp, "{data:#}")?;

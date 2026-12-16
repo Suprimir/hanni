@@ -335,6 +335,21 @@ impl Catalog {
                 "author",
             )?;
         }
+        let folder: String =
+            tx.query_row("SELECT folder FROM book WHERE id=?1", [&book], |r| r.get(0))?;
+        component(&folder)?;
+        component(&filename)?;
+        let dir = self.books.join(folder);
+        directory(&dir)?;
+        if let Some(details) = super::organizer::embedded::initial(&dir.join(&filename)) {
+            tx.execute(
+                "UPDATE book SET details=?2 WHERE id=?1",
+                params![
+                    book,
+                    serde_json::to_string(&details).map_err(|_| Error::Invalid)?
+                ],
+            )?;
+        }
         tx.execute("DELETE FROM import_job WHERE id=?1", [job])?;
         tx.commit()?;
         Ok(())

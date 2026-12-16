@@ -1,0 +1,318 @@
+//! Organization commands share the library's single catalog worker.
+use crate::{Filter, Job, Sort, State};
+use hanni_desktop::catalog::{
+    Catalog, Error,
+    organizer::{Group, Patch, Plan},
+};
+use rune::{AppHandle, LiveRegion, TextEdit, Tx};
+use std::collections::{HashMap, HashSet};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+#[derive(Default, PartialEq, Clone, Copy, Debug)]
+pub enum Page {
+    #[default]
+    Home,
+    Edit,
+    Pick,
+    Review,
+    Browse,
+    Search,
+    Duplicates,
+    Compare,
+    Quality,
+    Rename,
+}
+#[derive(Default)]
+pub struct Desk {
+    pub open: bool,
+    pub busy: bool,
+    pub cancel: Option<Arc<AtomicBool>>,
+    pub page: Page,
+    pub back: Vec<Page>,
+    pub offset: usize,
+    pub fields: HashMap<String, TextEdit>,
+    pub initial: Patch,
+    pub selected: HashSet<String>,
+    pub bulk: bool,
+    pub clear: HashSet<String>,
+    pub mode: String,
+    pub notice: String,
+    pub plan: Option<Plan>,
+    pub undo: bool,
+    pub groups: Vec<Group>,
+    pub group: usize,
+    pub reviewed: bool,
+    pub term: TextEdit,
+    pub name: TextEdit,
+    pub category: &'static str,
+    pub label: String,
+    pub replacement: TextEdit,
+    pub pick_search: TextEdit,
+}
+pub enum Work {
+    Groups,
+    Plan(Vec<(String, Patch)>),
+    Enrich(Vec<String>, Arc<AtomicBool>),
+    Apply(Plan),
+    Last,
+    Undo(Plan),
+    Save(String, Option<String>),
+    Decide(String, String),
+}
+impl State {
+    pub fn organize(&mut self, tx: &mut Tx) {
+        self.desk = Desk {
+            open: true,
+            term: TextEdit::new(self.search.text.clone()),
+            category: "collection",
+            ..Default::default()
+        };
+        self.desk_focus(tx);
+    }
+    pub fn enrich(&mut self, ids: Vec<String>, tx: &mut Tx) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.desk.cancel = Some(cancel.clone());
+        self.organize_work(Work::Enrich(ids, cancel), tx);
+        tx.focus("desk-back", true);
+    }
+    pub fn organize_work(&mut self, work: Work, tx: &mut Tx) {
+        if self.desk.busy {
+            return;
+        }
+        self.desk.busy = true;
+        self.desk.notice = "Checking library…".into();
+        self.send(Job::Organize(work));
+        tx.instant()
+    }
+    pub fn go(&mut self, page: Page, tx: &mut Tx) {
+        if page == Page::Pick {
+            self.desk.selected.clear();
+        }
+        self.desk.back.push(self.desk.page);
+        self.desk.page = page;
+        self.desk.notice.clear();
+        self.desk.offset = 0;
+        self.desk_focus(tx);
+    }
+    pub fn desk_focus(&self, tx: &mut Tx) {
+        tx.scroll_to("desk-scroll", 0., 0.);
+        tx.focus(
+            match self.desk.page {
+                Page::Home if self.current().is_some() => "edit-edition",
+                Page::Review => "apply-edits",
+                Page::Search => "query",
+                Page::Rename => "new-name",
+                Page::Edit if !self.desk.bulk => "edit-title",
+                Page::Edit => "edit-tags",
+                Page::Pick => "pick-search",
+                _ => "desk-back",
+            },
+            true,
+        );
+        tx.instant()
+    }
+    pub fn desk_back(&mut self, tx: &mut Tx) {
+        if let Some(flag) = &self.desk.cancel {
+            flag.store(true, Ordering::Relaxed);
+            self.desk.notice = "Cancelling…".into();
+            tx.instant();
+        }
+        if self.desk.busy {
+            return;
+        }
+        if let Some(page) = self.desk.back.pop() {
+            self.desk.page = page;
+            self.desk.notice.clear();
+            self.desk.plan = None;
+            self.desk.offset = 0;
+            self.desk_focus(tx)
+        } else {
+            self.desk = Desk::default();
+            tx.focus("search", true);
+            tx.instant()
+        }
+    }
+    pub fn use_query(&mut self, query: String, order: Sort, tx: &mut Tx) {
+        self.desk = Desk::default();
+        self.filter = Filter::All;
+        self.show_filters = false;
+        self.inspect = false;
+        self.order = order;
+        self.reverse = false;
+        self.search = TextEdit::new(query);
+        self.reset(tx);
+        tx.focus("search", true);
+        tx.announce(self.count_label(), LiveRegion::Polite);
+        tx.instant()
+    }
+    pub fn open_edits(&mut self, id: Option<String>, tx: &mut Tx) {
+        let mut fields = Patch::new();
+        self.desk.bulk = id.is_none();
+        if let Some(id) = id {
+            let Some(b) = self.books.iter().find(|b| b.id == id) else {
+                return;
+            };
+            fields = b.details.values();
+            fields.insert("title".into(), b.title.clone());
+            fields.insert("author".into(), b.primary_author.clone());
+            fields.insert("favorite".into(), b.favorite.to_string());
+            self.desk.selected = HashSet::from([id]);
+        }
+        self.desk.clear.clear();
+        self.desk.mode = "add".into();
+        self.desk.fields = fields
+            .iter()
+            .map(|(k, v)| (k.clone(), TextEdit::new(v.clone())))
+            .collect();
+        self.desk.initial = fields;
+        self.go(Page::Edit, tx)
+    }
+    pub fn review_edits(&mut self, tx: &mut Tx) {
+        let d = &self.desk;
+        let mut patch = Patch::new();
+        for (k, edit) in &d.fields {
+            if d.clear.contains(k)
+                || d.initial.get(k) == Some(&edit.text)
+                || d.bulk && edit.text.trim().is_empty()
+            {
+                continue;
+            }
+            let name = if d.bulk && matches!(k.as_str(), "tags" | "collections") && d.mode != "set"
+            {
+                format!("{}_{k}", d.mode)
+            } else {
+                k.clone()
+            };
+            patch.insert(name, edit.text.clone());
+        }
+        for k in &d.clear {
+            patch.insert(k.clone(), String::new());
+        }
+        let changes = self
+            .books
+            .iter()
+            .filter(|b| d.selected.contains(&b.id))
+            .map(|b| (b.id.clone(), patch.clone()))
+            .collect();
+        self.organize_work(Work::Plan(changes), tx)
+    }
+}
+pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
+    let mut plan = None;
+    let mut groups = None;
+    let mut saved = None;
+    let undo = matches!(work, Work::Last);
+    let writing = matches!(work, Work::Apply(_) | Work::Undo(_));
+    let result = (|| -> Result<String, Error> {
+        match work {
+            Work::Groups => {
+                groups = Some(db.duplicate_groups(&db.library_books()?)?);
+                return Ok(String::new());
+            }
+            Work::Save(name, q) => {
+                db.save_search(&name, q.as_deref())?;
+                saved = Some(db.saved_searches()?);
+                return Ok(if q.is_some() {
+                    "Smart shelf saved."
+                } else {
+                    "Smart shelf removed."
+                }
+                .into());
+            }
+            Work::Decide(key, decision) => {
+                db.review_group(&key, &decision)?;
+                groups = Some(db.duplicate_groups(&db.library_books()?)?);
+                return Ok("Review saved. All editions are preserved.".into());
+            }
+            Work::Plan(items) => plan = Some(db.plan_edits(&items)?),
+            Work::Enrich(ids, cancel) => {
+                let total = ids.len();
+                let mut last = std::time::Instant::now();
+                plan = Some(db.scan_metadata(&ids, |i| {
+                    if i == 0 || last.elapsed().as_millis() >= 150 {
+                        last = std::time::Instant::now();
+                        ui.update(move |s, tx| {
+                            s.desk.notice = format!("Checking metadata · {i} of {total}");
+                            tx.instant()
+                        });
+                    }
+                    !cancel.load(Ordering::Relaxed)
+                })?);
+            }
+            Work::Last => {
+                plan = Some(
+                    db.last_edit()?
+                        .ok_or_else(|| Error::Organization("No organizer edits to undo.".into()))?,
+                )
+            }
+            Work::Apply(p) => {
+                let n = db.commit_edits(p)?;
+                return Ok(format!(
+                    "Saved changes to {n} {}.",
+                    if n == 1 { "edition" } else { "editions" }
+                ));
+            }
+            Work::Undo(reviewed) => {
+                let n = db.undo_edits(reviewed)?;
+                return Ok(format!(
+                    "Restored {n} {}.",
+                    if n == 1 { "edition" } else { "editions" }
+                ));
+            }
+        }
+        Ok("Review changes before saving.".into())
+    })();
+    let books = writing.then(|| db.library_books());
+    ui.update(move |s, tx| {
+        let mut msg = result.unwrap_or_else(|e| e.to_string());
+        if let Some(list) = books {
+            match list {
+                Ok(books) => {
+                    s.replace_books(books);
+                    s.refresh()
+                }
+                Err(e) => msg = e.to_string(),
+            }
+        }
+        s.status.clear();
+        if let Some(flag) = s.desk.cancel.take()
+            && flag.load(Ordering::Relaxed)
+        {
+            plan = None;
+            msg = "Metadata scan cancelled.".into();
+        }
+        s.desk.busy = false;
+        if let Some(v) = saved {
+            s.shelves = v;
+        }
+        if let Some(v) = groups {
+            if s.desk.page == Page::Compare {
+                s.desk.back.pop();
+                s.desk.page = Page::Duplicates;
+            }
+            s.desk.groups = v;
+            s.desk.offset = 0;
+        }
+        if let Some(p) = plan {
+            s.desk.plan = Some(p);
+            s.desk.undo = undo;
+            s.go(Page::Review, tx)
+        }
+        if writing {
+            s.desk = Desk {
+                open: true,
+                category: "collection",
+                term: TextEdit::new(s.search.text.clone()),
+                ..Default::default()
+            };
+        }
+        if !msg.is_empty() {
+            tx.announce(msg.clone(), LiveRegion::Polite);
+        }
+        s.desk.notice = msg;
+        s.desk_focus(tx)
+    });
+}

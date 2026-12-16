@@ -183,6 +183,24 @@ impl Catalog {
                 .unwrap_or(&fallback)
                 .into();
         }
+        if opt["use_library"] == true {
+            let details = self.details(&r.book)?;
+            for (name, value) in details.values() {
+                let field = match name.as_str() {
+                    "year" => "date",
+                    "description" | "publisher" | "isbn" | "series" | "volume" | "language"
+                    | "tags" => &name,
+                    _ => continue,
+                };
+                if !value.is_empty() && opt["metadata"][field].is_null() {
+                    opt["metadata"][field] = if field == "tags" {
+                        json!(details.tags)
+                    } else {
+                        json!(value)
+                    };
+                }
+            }
+        }
         if let Some(l) = opt["metadata"]["language"].as_str() {
             opt["language"] = json!(l)
         }

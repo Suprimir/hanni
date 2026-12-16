@@ -1,6 +1,7 @@
 mod dictionary;
 #[cfg(target_os = "linux")]
 mod kindle;
+mod organize;
 mod publisher;
 mod reader;
 mod studio;
@@ -258,10 +259,17 @@ enum Sort {
     Title,
     Author,
     Added,
+    Series,
+    Year,
+    Rating,
+    Size,
 }
 
 #[derive(Default)]
 struct State {
+    desk: organize::Desk,
+    shelves: Vec<(String, String)>,
+    collections: Vec<(String, usize)>,
     studio: studio::Studio,
     jobs: Option<mpsc::Sender<Job>>,
     ready: bool,
@@ -355,8 +363,21 @@ impl State {
         }
         None
     }
+    fn replace_books(&mut self, books: Vec<LibraryBook>) {
+        let mut labels = std::collections::BTreeMap::new();
+        for b in &books {
+            for name in &b.details.collections {
+                labels
+                    .entry(hanni_desktop::catalog::organizer::fold(name))
+                    .or_insert_with(|| (name.clone(), 0))
+                    .1 += 1;
+            }
+        }
+        self.collections = labels.into_values().collect();
+        self.books = books;
+    }
     fn refresh(&mut self) {
-        let q = key(self.search.text.trim());
+        let q = hanni_desktop::catalog::organizer::Query::new(&self.search.text);
         let books = &self.books;
         let mut ids: Vec<_> = (0..books.len())
             .filter(|&i| match &self.filter {
@@ -369,11 +390,20 @@ impl State {
             ids.sort_by_key(|&i| std::cmp::Reverse(books[i].added_at));
             ids.truncate(20);
         }
-        if !q.is_empty() {
-            ids.retain(|&i| key(&books[i].title).contains(&q) || key(&books[i].author).contains(&q))
-        }
+        ids.retain(|&i| q.matches(&books[i]));
         match self.order {
             Sort::Title => ids.sort_unstable(),
+            Sort::Series => ids.sort_by_cached_key(|&i| {
+                let d = &books[i].details;
+                (
+                    d.series.is_empty(),
+                    key(&d.series),
+                    d.volume.parse::<f64>().unwrap_or_default().to_bits(),
+                )
+            }),
+            Sort::Year => ids.sort_by_key(|&i| std::cmp::Reverse(&books[i].details.year)),
+            Sort::Size => ids.sort_by_key(|&i| std::cmp::Reverse(books[i].source_size)),
+            Sort::Rating => ids.sort_by_key(|&i| std::cmp::Reverse(&books[i].details.rating)),
             Sort::Author => ids.sort_by_cached_key(|&i| key(&books[i].author)),
             Sort::Added => ids.sort_by_key(|&i| std::cmp::Reverse(books[i].added_at)),
         }
@@ -500,6 +530,13 @@ fn main() {
                 }
                 return false;
             }
+            if s.desk.open {
+                if e.key == Key::Escape {
+                    s.desk_back(tx);
+                    return true;
+                }
+                return false;
+            }
             if s.studio.open {
                 if e.key == Key::Escape {
                     s.studio_back(tx);
@@ -541,6 +578,10 @@ fn main() {
             #[cfg(target_os = "linux")]
             if e.is_command('k') {
                 s.open_batch(tx);
+                return true;
+            }
+            if e.is_command('o') && s.edit.is_none() {
+                s.organize(tx);
                 return true;
             }
             if e.is_command('g') && s.edit.is_none() {

@@ -2,6 +2,7 @@
 mod device;
 mod fixed;
 mod options;
+mod organize;
 mod reading;
 mod studio;
 mod tools;
@@ -154,11 +155,11 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
         )
     }
     let search = TextInput::new(&s.search)
-        .label("Search by title or author")
+        .label("Search books, authors, tags…")
         .placeholder(if w < 600. {
             "Search"
         } else {
-            "Search by title or author"
+            "Search books, authors, tags…"
         })
         .width(Some((w - rail - 224.).clamp(80., 470.)))
         .on_edit(|s: &mut State| &mut s.search)
@@ -191,7 +192,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
 fn filters(s: &State, p: Theme, width: f32) -> El {
     let mut body = col().w_full().padding(12.).gap(3.);
     let entry = |f: Filter, n: usize| {
-        let selected = s.filter == f;
+        let selected = s.filter == f && (f != Filter::All || s.search.text.is_empty());
         let name = f.name().to_owned();
         let mut item = row()
             .key(format!("filter-{name}"))
@@ -213,6 +214,9 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
                     Sort::Title
                 };
                 s.reverse = false;
+                if f == Filter::All {
+                    s.search = TextEdit::default();
+                }
                 s.filter = f.clone();
                 s.show_filters = false;
                 s.inspect = false;
@@ -244,6 +248,48 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         ),
     ] {
         body = body.child(entry(filter, n));
+    }
+    body = body.child(
+        action("organize", "Organize library…", p, State::organize)
+            .description("Organize library · Ctrl O")
+            .border(1., p.line),
+    );
+    for (kind, items) in [
+        (
+            "Smart shelves",
+            s.shelves.iter().take(6).cloned().collect::<Vec<_>>(),
+        ),
+        (
+            "Collections",
+            s.collections
+                .iter()
+                .take(6)
+                .map(|(name, n)| {
+                    (
+                        format!("{name}  ·  {n}"),
+                        organize::tag_term("collection", name),
+                    )
+                })
+                .collect(),
+        ),
+    ] {
+        if items.is_empty() {
+            continue;
+        }
+        body = body
+            .child(el().h(7.))
+            .child(label(kind, 13., p.soft).pl(10.));
+        for (i, (name, q)) in items.into_iter().enumerate() {
+            let on = s.search.text == q && s.filter == Filter::All;
+            body = body.child(
+                button("quick-shelf", &name, p, move |s, tx| {
+                    s.use_query(q.clone(), Sort::Title, tx)
+                })
+                .child(label(name, 14., p.ink).min_w(0.).shrink().grow(1.))
+                .key(format!("{kind}-{i}"))
+                .fill(if on { p.selected } else { p.rail }),
+            );
+        }
     }
     #[cfg(target_os = "linux")]
     {
@@ -316,6 +362,9 @@ fn author(b: &LibraryBook) -> &str {
     }
 }
 fn year(s: &State, b: &LibraryBook) -> String {
+    if !b.details.year.is_empty() {
+        return b.details.year.clone();
+    }
     s.years.get(&b.id).map_or("—".into(), u16::to_string)
 }
 fn details(s: &State, p: Theme, width: f32) -> El {
@@ -401,6 +450,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .wrap_anywhere()
                     .w_full(),
             );
+        body = organize::summary(body, b, p);
         if matches!(
             b.format.as_str(),
             "epub"
@@ -477,6 +527,11 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     }
                 })
                 .border(1., p.line),
+            )
+            .child(
+                action("organize-details", "Organize library…", p, State::organize)
+                    .description("Metadata and collections · Ctrl O")
+                    .border(1., p.line),
             )
             .child(
                 action("export", "Export to folder…", p, State::start_export).border(1., p.line),
@@ -585,8 +640,23 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .child(el().h(1.).fill(p.line))
 }
 fn center(s: &State, p: Theme, w: f32) -> El {
+    let caption = if s.filter == Filter::All && !s.search.text.is_empty() {
+        s.shelves
+            .iter()
+            .find(|(_, q)| q == &s.search.text)
+            .map(|(n, _)| n.as_str())
+            .or_else(|| {
+                s.collections
+                    .iter()
+                    .find(|(n, _)| organize::tag_term("collection", n) == s.search.text)
+                    .map(|(n, _)| n.as_str())
+            })
+            .unwrap_or("Search results")
+    } else {
+        s.filter.name()
+    };
     let mut head = row().h(65.).center_y().px(14.).gap(6.).child(
-        heading(s.filter.name(), if w < 500. { 21. } else { 26. }, p)
+        heading(caption, if w < 500. { 21. } else { 26. }, p)
             .truncate()
             .shrink()
             .min_w(0.),
@@ -1572,6 +1642,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     #[cfg(target_os = "linux")]
     if let Some(k) = &s.kindle {
         return kindle(s, k, p, width);
+    }
+    if s.desk.open {
+        return organize::workspace(s, p, width);
     }
     if s.studio.open {
         return studio::workspace(s, p, width, height);

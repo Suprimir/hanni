@@ -1,10 +1,10 @@
-//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v9).
+//! Catalog schema bootstrap: ownership checks and the atomic migrations (v1–v10).
 
 use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 
 /// "HANI": identifies a database as a Hanni catalog.
 const APPLICATION_ID: i32 = 0x4841_4E49;
-const SCHEMA_VERSION: i32 = 9;
+const SCHEMA_VERSION: i32 = 10;
 /// Algorithm that produced the stored `*_key` columns (see catalog_meta).
 const KEY_ALGORITHM: &str = "1";
 const MIGRATION_001: &str = include_str!("001.sql");
@@ -22,6 +22,7 @@ enum State {
     V6,
     V7,
     V8,
+    V9,
     Current,
 }
 
@@ -56,6 +57,7 @@ fn inspect(conn: &Connection) -> rusqlite::Result<State> {
                     6 => State::V6,
                     7 => State::V7,
                     8 => State::V8,
+                    9 => State::V9,
                     _ => State::Current,
                 })
             }
@@ -130,6 +132,10 @@ fn upgrade_v7(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 }
 fn upgrade_v8(tx: &Transaction<'_>) -> rusqlite::Result<()> {
     tx.execute_batch(include_str!("009.sql"))?;
+    upgrade_v9(tx)
+}
+fn upgrade_v9(tx: &Transaction<'_>) -> rusqlite::Result<()> {
+    tx.execute_batch(include_str!("010.sql"))?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)
 }
 
@@ -146,6 +152,7 @@ fn migrate(conn: &mut Connection, base: &str) -> rusqlite::Result<()> {
         State::V6 => upgrade_v6(&tx)?,
         State::V7 => upgrade_v7(&tx)?,
         State::V8 => upgrade_v8(&tx)?,
+        State::V9 => upgrade_v9(&tx)?,
         State::Current => {}
     }
     tx.commit() // dropping `tx` on any error above rolls everything back

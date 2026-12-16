@@ -266,7 +266,7 @@ const CONTENTS: &[Item] = &[
     Item::Flag(
         "use_library",
         "Use library details",
-        "Fill title and author from your library.",
+        "Use library metadata, including series, ISBN and tags. Explicit overrides take priority.",
     ),
     Item::Flag(
         "generate_cover",

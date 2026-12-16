@@ -521,7 +521,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     }
     ui.update(move |s, tx| {
         if let Some(books) = updated {
-            s.books = books;
+            s.replace_books(books);
             s.refresh()
         }
         let d = &mut s.device;
@@ -547,6 +547,8 @@ mod tests {
 
     fn book(id: &str, title: &str) -> LibraryBook {
         LibraryBook {
+            details: Default::default(),
+            search_text: String::new(),
             id: id.into(),
             title: title.into(),
             author: "Tester".into(),

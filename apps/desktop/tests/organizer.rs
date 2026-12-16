@@ -1,0 +1,319 @@
+//! M6: verify user-visible results across catalog transactions and restarts.
+use hanni_desktop::catalog::{
+    Catalog, ImportOutcome,
+    advanced::Request,
+    organizer::{Patch, Query},
+};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::{fs, path::Path, sync::atomic::AtomicBool};
+use tempfile::tempdir;
+
+fn import(db: &mut Catalog, path: &Path, bytes: &[u8]) -> String {
+    fs::write(path, bytes).unwrap();
+    let plan = db.plan_import(path).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!("unexpected duplicate")
+    };
+    id
+}
+fn patch(fields: &[(&str, &str)]) -> Patch {
+    fields
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+fn apply(db: &mut Catalog, id: &str, fields: &[(&str, &str)]) {
+    let p = db.plan_edits(&[(id.to_string(), patch(fields))]).unwrap();
+    assert_eq!(db.commit_edits(p).unwrap(), 1)
+}
+fn sidecar(db: &Catalog, id: &str) -> Value {
+    serde_json::from_slice(
+        &fs::read(db.asset_path(id).unwrap().with_file_name("metadata.json")).unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn review_is_atomic_stale_safe_and_undo_preserves_original_credits() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let a = import(&mut db, &dir.path().join("One.txt"), b"First work.");
+    let b = import(&mut db, &dir.path().join("Two.txt"), b"Second work.");
+    let person = db.add_contributor(&a, "A. River", "author").unwrap();
+    db.credit_existing(&b, &person, "author").unwrap();
+    db.add_contributor(&b, "Engineer", "editor").unwrap();
+    let before = sidecar(&db, &b);
+    let path = db.asset_path(&a).unwrap();
+    let p = patch(&[
+        ("author", "New author"),
+        ("tags", "Ocean, Sea, OCEAN"),
+        ("collections", "Reading club, Summer"),
+        ("series", "Coast"),
+        ("volume", "2.5"),
+        ("rating", "5"),
+        ("status", "reading"),
+        ("favorite", "true"),
+    ]);
+    let edits = [(a.clone(), p.clone()), (b.clone(), p)];
+    let plan = db.plan_edits(&edits).unwrap();
+    assert_eq!(plan.changes().len(), 2);
+    assert_eq!(sidecar(&db, &b), before);
+    db.rename(&b, "Changed").unwrap();
+    assert!(db.commit_edits(plan).is_err());
+    assert!(db.details(&a).unwrap().tags.is_empty());
+    assert!(db.last_edit().unwrap().is_none());
+    let plan = db.plan_edits(&edits).unwrap();
+    db.commit_edits(plan).unwrap();
+    assert_eq!(sidecar(&db, &b)["details"]["tags"], json!(["Ocean", "Sea"]));
+    assert_eq!(db.verified_path(&a).unwrap(), path);
+    assert_eq!(fs::read(&path).unwrap(), b"First work.");
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    assert_eq!(db.last_edit().unwrap().unwrap().changes().len(), 2);
+    assert_eq!(db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap(), 2);
+    assert_eq!(sidecar(&db, &b)["contributors"], before["contributors"]);
+    assert_eq!(sidecar(&db, &b)["title"], "Changed");
+    assert_eq!(
+        sidecar(&db, &a)["contributors"][0]["contributor_id"],
+        person
+    );
+    assert!(db.details(&a).unwrap().series.is_empty());
+    assert!(db.last_edit().unwrap().is_none());
+}
+
+#[test]
+fn queries_shelves_and_list_operations_follow_later_edits() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(
+        &mut db,
+        &dir.path().join("La bahía.txt"),
+        b"Title and prose.",
+    );
+    apply(
+        &mut db,
+        &id,
+        &[
+            ("author", "Muñoz"),
+            ("tags", "Luz, Río"),
+            ("collections", "Club de lectura"),
+            ("language", "es-MX"),
+            ("year", "1999"),
+            ("rating", "4"),
+            ("series", "Faros"),
+            ("volume", "10.5"),
+            ("description", "Libros del mar"),
+        ],
+    );
+    let q = "bahia author:munoz collection:\"Club de lectura\" tag:rio year:<2000 rating:>=4 -status:finished lang:es format:txt volume:>10";
+    db.save_search("Next", Some(q)).unwrap();
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    let b = &db.library_books().unwrap()[0];
+    assert!(Query::new(&db.saved_searches().unwrap()[0].1).matches(b));
+    assert!(Query::new("format:pdf | description:\"del mar\" missing:isbn").matches(b));
+    assert!(!Query::new("tag:ri").matches(b));
+    assert!(!Query::new("favorite:true | missing:author").matches(b));
+    apply(
+        &mut db,
+        &id,
+        &[
+            ("add_tags", "LUZ, Agüita"),
+            ("remove_tags", "RÍO"),
+            ("status", "finished"),
+        ],
+    );
+    let b = &db.library_books().unwrap()[0];
+    assert_eq!(b.details.tags, ["Luz", "Agüita"]);
+    assert!(!Query::new(q).matches(b));
+    db.save_search("next", None).unwrap();
+    assert!(db.saved_searches().unwrap().is_empty());
+    let previous = db.last_edit().unwrap().unwrap();
+    apply(&mut db, &id, &[("year", "2002")]);
+    assert!(db.undo_edits(previous).is_err());
+    assert_eq!(db.details(&id).unwrap().year, "2002");
+    db.rename(&id, "Later edit").unwrap();
+    assert!(db.undo_edits(db.last_edit().unwrap().unwrap()).is_err());
+    assert_eq!(db.details(&id).unwrap().status, "finished");
+}
+
+#[test]
+fn isbn_and_title_are_evidence_not_identity_and_review_is_reversible() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let a = import(&mut db, &dir.path().join("A.txt"), b"First edition.");
+    let b = import(&mut db, &dir.path().join("B.txt"), b"Second edition.");
+    let c = import(&mut db, &dir.path().join("C.txt"), b"Unrelated.");
+    apply(
+        &mut db,
+        &a,
+        &[
+            ("title", "El Río!"),
+            ("author", "Luis"),
+            ("isbn", "0-306-40615-2"),
+        ],
+    );
+    apply(
+        &mut db,
+        &b,
+        &[
+            ("title", "EL RIO"),
+            ("author", "Luís"),
+            ("isbn", "9780306406157"),
+        ],
+    );
+    apply(&mut db, &c, &[("title", "El río"), ("author", "Other")]);
+    assert_eq!(db.details(&a).unwrap().isbn, "9780306406157");
+    let groups = db.duplicate_groups(&db.library_books().unwrap()).unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].reasons.len(), 2);
+    assert!(!groups[0].ids.contains(&c));
+    let fingerprint = &groups[0].fingerprint;
+    db.review_group(fingerprint, "related").unwrap();
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    assert_eq!(
+        db.duplicate_groups(&db.library_books().unwrap()).unwrap()[0].decision,
+        "related"
+    );
+    db.review_group(fingerprint, "distinct").unwrap();
+    db.review_group(fingerprint, "").unwrap();
+    apply(&mut db, &b, &[("isbn", ""), ("title", "Something else")]);
+    assert!(
+        db.duplicate_groups(&db.library_books().unwrap())
+            .unwrap()
+            .is_empty()
+    );
+    assert!(db.review_group(fingerprint, "distinct").is_err());
+    for id in [a, b, c] {
+        db.verified_path(&id).unwrap();
+    }
+}
+
+#[test]
+fn invalid_values_cannot_partially_apply() {
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("lib")).unwrap();
+    let id = import(&mut db, &dir.path().join("Data.txt"), b"Some words");
+    for pair in [
+        ("rating", "6"),
+        ("year", "18000"),
+        ("volume", "1"),
+        ("language", "english"),
+        ("isbn", "9780306406158"),
+        ("status", "huh"),
+        ("title", " "),
+        ("bogus", "test"),
+    ] {
+        assert!(
+            db.plan_edits(&[(id.clone(), patch(&[("tags", "bad"), pair]))])
+                .is_err(),
+            "{pair:?}"
+        );
+    }
+    assert!(db.details(&id).unwrap().tags.is_empty());
+    assert!(db.last_edit().unwrap().is_none());
+}
+
+#[test]
+fn library_metadata_reaches_conversion_and_local_enrichment_respects_overrides() {
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("source")).unwrap();
+    let id = import(
+        &mut db,
+        &dir.path().join("Islands.txt"),
+        b"Chapter 1\n\nThe ship was back.",
+    );
+    apply(
+        &mut db,
+        &id,
+        &[
+            ("author", "Pilot"),
+            ("isbn", "0306406152"),
+            ("publisher", "River"),
+            ("language", "en"),
+            ("year", "2020"),
+            ("series", "The bay"),
+            ("volume", "2"),
+            ("tags", "Water, Sea"),
+            ("description", "A journey"),
+            ("collections", "Private shelf"),
+        ],
+    );
+    let r = Request {
+        book: id,
+        target: "epub".into(),
+        options: json!({"use_library":true}),
+        ..Default::default()
+    };
+    let out = db.prepare(&r, &AtomicBool::new(false)).unwrap();
+    let mut other = Catalog::open(&dir.path().join("destination")).unwrap();
+    let copy = import(&mut other, &dir.path().join("Book.epub"), out.bytes());
+    let d = other.details(&copy).unwrap();
+    assert_eq!(
+        (&d.isbn, &d.publisher, &d.year),
+        (
+            &"9780306406157".to_string(),
+            &"River".to_string(),
+            &"2020".to_string()
+        )
+    );
+    assert_eq!(d.series, "The bay");
+    assert_eq!(d.volume, "2");
+    assert_eq!(d.tags, ["Water", "Sea"]);
+    assert!(d.collections.is_empty());
+    apply(&mut other, &copy, &[("publisher", "Local"), ("isbn", "")]);
+    assert!(matches!(
+        other.scan_metadata(std::slice::from_ref(&copy), |n| n == 0),
+        Err(hanni_desktop::catalog::Error::Cancelled)
+    ));
+    assert!(other.details(&copy).unwrap().isbn.is_empty());
+    let plan = other.plan_enrichment(std::slice::from_ref(&copy)).unwrap();
+    assert_eq!(plan.changes()[0].differences().len(), 1);
+    other.commit_edits(plan).unwrap();
+    assert_eq!(other.details(&copy).unwrap().publisher, "Local");
+    assert_eq!(other.details(&copy).unwrap().isbn, "9780306406157");
+}
+
+#[test]
+fn v9_upgrade_duplicate_file_hash_and_sidecar_recovery() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let a = import(&mut db, &dir.path().join("A.txt"), b"Shared bytes");
+    let b = import(&mut db, &dir.path().join("B.txt"), b"Other bytes!");
+    let pa = db.verified_path(&a).unwrap();
+    let pb = db.verified_path(&b).unwrap();
+    drop(db);
+    fs::copy(&pa, &pb).unwrap();
+    let c = Connection::open(root.join("library.db")).unwrap();
+    c.execute_batch("DROP INDEX book_isbn; ALTER TABLE book DROP COLUMN details; DROP TABLE saved_search; DROP TABLE edition_review; DROP TABLE edit_history; PRAGMA user_version=9;").unwrap();
+    c.execute(
+        "UPDATE asset SET sha256=(SELECT sha256 FROM asset WHERE book_id=?1) WHERE book_id=?2",
+        [&a, &b],
+    )
+    .unwrap();
+    drop(c);
+    let mut db = Catalog::open(&root).unwrap();
+    let g = db.duplicate_groups(&db.library_books().unwrap()).unwrap();
+    assert!(g[0].reasons[0].contains("SHA-256"));
+    let file = pa.with_file_name("metadata.json");
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    let p = db
+        .plan_edits(&[(a.clone(), patch(&[("publisher", "Local")]))])
+        .unwrap();
+    assert!(db.commit_edits(p).is_err());
+    fs::remove_dir(&file).unwrap();
+    drop(db);
+    let db = Catalog::open(&root).unwrap();
+    assert_eq!(sidecar(&db, &a)["details"]["publisher"], "Local");
+    assert_eq!(
+        fs::read(db.verified_path(&b).unwrap()).unwrap(),
+        b"Shared bytes"
+    );
+}
