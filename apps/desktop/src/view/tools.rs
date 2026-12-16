@@ -1,0 +1,305 @@
+use super::*;
+use crate::{publisher::Layout, reader::Panel};
+
+fn prose(text_value: &str, p: Theme) -> El {
+    text(text_value.to_owned())
+        .w_full()
+        .font(TextStyle::new(16., 400.).lh(24.))
+        .wrap_anywhere()
+        .color(p.ink)
+}
+fn card(id: String, caption: &str, p: Theme, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    row()
+        .key(id)
+        .role("button")
+        .label(caption.to_owned())
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
+        .w_full()
+        .padding(12.)
+        .radius(6.)
+        .fill(p.pane)
+        .hover(p.selected)
+        .on_press(action)
+        .child(prose(caption, p))
+}
+fn menu(l: &Layout, p: Theme, w: f32) -> El {
+    let t = &l.tools;
+    let mut body = col()
+        .w(w)
+        .gap(12.)
+        .py(16.)
+        .child(heading("Reading tools", 25., p))
+        .child(
+            row()
+                .gap(6.)
+                .child(primary("tools-find", "Find", p, |s, tx| {
+                    s.reading_panel(Panel::Find, tx)
+                }))
+                .child(action("tools-dict", "Dictionary", p, |s, tx| {
+                    s.reading_panel(Panel::Dictionary, tx)
+                }))
+                .child(action("tools-note", "Add note", p, |s, tx| {
+                    s.edit_mark(None, tx)
+                })),
+        )
+        .child(
+            action(
+                "tools-bookmark",
+                if l.bookmark().is_some() {
+                    "Remove bookmark"
+                } else {
+                    "Bookmark this page"
+                },
+                p,
+                State::bookmark,
+            )
+            .border(1., p.line),
+        )
+        .child(prose(
+            "Drag to highlight, right-click a word or annotate a search result.",
+            p,
+        ))
+        .child(prose(
+            &format!(
+                "About {} min left in this section · {} min read · {} page turns",
+                t.minutes,
+                t.book.seconds / 60,
+                t.book.turns
+            ),
+            p,
+        ))
+        .child(el().h(1.).fill(p.line))
+        .child(heading(
+            &format!("Notebook · {}", t.book.marks.len()),
+            21.,
+            p,
+        ));
+    if t.undo.is_some() {
+        body = body.child(action("undo", "Undo removal", p, |s, tx| {
+            s.remove_mark(None, tx)
+        }))
+    }
+    if t.book.marks.is_empty() {
+        body = body.child(prose(
+            "Your bookmarks, highlights and notes will appear here.",
+            p,
+        ))
+    }
+    let mut indices: Vec<_> = (0..t.book.marks.len()).collect();
+    indices.sort_by_key(|i| {
+        let m = &t.book.marks[*i];
+        (m.section, m.start)
+    });
+    for i in indices {
+        let mark = &t.book.marks[i];
+        let Some(section) = l.sections.get(mark.section) else {
+            continue;
+        };
+        let kind = ["Bookmark", "Amber", "Green", "Blue", "Rose"]
+            .get(mark.color as usize)
+            .unwrap_or(&"Mark");
+        let mut caption = format!(
+            "{kind} · {}\n{}",
+            section.2,
+            mark.quote.chars().take(180).collect::<String>()
+        );
+        if !mark.note.is_empty() {
+            caption.push_str(&format!("\nNote: {}", mark.note));
+        }
+        body = body
+            .child(card(format!("mark-{i}"), &caption, p, move |s, tx| {
+                s.go_mark(i, false, tx)
+            }))
+            .child(
+                row()
+                    .gap(10.)
+                    .child(
+                        action("edit-mark", "Edit", p, move |s, tx| {
+                            s.edit_mark(Some(i), tx)
+                        })
+                        .key(format!("edit-mark-{i}")),
+                    )
+                    .child(
+                        action("delete-mark", "Remove", p, move |s, tx| {
+                            s.remove_mark(Some(i), tx)
+                        })
+                        .key(format!("delete-mark-{i}")),
+                    ),
+            );
+    }
+    body
+}
+fn find(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
+    let t = &l.tools;
+    let mut body = col()
+        .w(w)
+        .gap(12.)
+        .py(18.)
+        .child(heading("Find in book", 25., p))
+        .child(
+            TextInput::new(&t.query)
+                .label("Find in book")
+                .placeholder("Word or phrase")
+                .width(Some(w))
+                .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.query)
+                .on_change(|s: &mut State, _| {
+                    if let Some(l) = s.layout_mut() {
+                        l.tools.message.clear();
+                        l.tools.hits = Default::default()
+                    }
+                })
+                .on_submit(State::find_text)
+                .build(&Kit::neutral(dark))
+                .key("reader-find"),
+        )
+        .child(primary("search-book", "Find", p, State::find_text))
+        .child(prose(&t.message, p));
+    for (i, m) in t.hits.hits.iter().enumerate() {
+        body = body
+            .child(card(
+                format!("result-{i}"),
+                &format!("{} · {}\n{}", i + 1, l.sections[m.section].2, m.note),
+                p,
+                move |s, tx| s.go_mark(i, true, tx),
+            ))
+            .child(
+                action("highlight-hit", "Highlight or annotate", p, move |s, tx| {
+                    s.highlight_hit(i, tx)
+                })
+                .key(format!("hit-note-{i}")),
+            );
+    }
+    body
+}
+fn dictionary(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
+    col()
+        .w(w)
+        .gap(12.)
+        .py(18.)
+        .child(heading("English dictionary", 25., p))
+        .child(label("WordNet 3.0 · Offline", 14., p.soft))
+        .child(
+            TextInput::new(&l.tools.term)
+                .label("Dictionary word")
+                .placeholder("Word or short phrase")
+                .width(Some(w))
+                .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.term)
+                .on_change(|s: &mut State, _| {
+                    if let Some(l) = s.layout_mut() {
+                        l.tools.definition.clear()
+                    }
+                })
+                .on_submit(State::define)
+                .build(&Kit::neutral(dark))
+                .key("dictionary-word"),
+        )
+        .child(primary("lookup", "Look up", p, State::define))
+        .child(prose(&l.tools.definition, p))
+}
+fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
+    let Some(mark) = &l.tools.draft else {
+        return col();
+    };
+    let mut body = col()
+        .w(w)
+        .gap(14.)
+        .py(18.)
+        .child(heading(
+            if mark.color == 0 {
+                "Bookmark note"
+            } else {
+                "Highlight & note"
+            },
+            25.,
+            p,
+        ))
+        .child(prose(&mark.quote.chars().take(350).collect::<String>(), p));
+    if mark.color != 0 {
+        let mut colors = row().gap(4.);
+        for (i, (name, color)) in [
+            ("Amber", 0xffe184),
+            ("Green", 0x9fe1b6),
+            ("Blue", 0xa5d5ff),
+            ("Rose", 0xffb7ce),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let selected = mark.color as usize == i + 1;
+            colors = colors.child(
+                button(name, name, p, move |s, tx| {
+                    if let Some(m) = s.layout_mut().and_then(|l| l.tools.draft.as_mut()) {
+                        m.color = i as u8 + 1
+                    }
+                    tx.announce(name, rune::LiveRegion::Polite);
+                    tx.instant()
+                })
+                .child(label(name, 14., Color::srgb(0x202522)))
+                .fill(Color::srgb(color))
+                .border(
+                    if selected { 3. } else { 1. },
+                    if selected { p.accent } else { p.line },
+                )
+                .description(if selected {
+                    "Selected"
+                } else {
+                    "Highlight color"
+                }),
+            );
+        }
+        body = body.child(colors);
+    }
+    body = body
+        .child(
+            TextInput::new(&l.tools.note)
+                .label("Note")
+                .placeholder("Add an optional note")
+                .width(Some(w))
+                .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.note)
+                .on_submit(State::save_mark)
+                .build(&Kit::neutral(dark))
+                .key("mark-note"),
+        )
+        .child(
+            row()
+                .gap(10.)
+                .child(primary("save-mark", "Save", p, State::save_mark))
+                .child(action("cancel-mark", "Cancel", p, State::reading_back)),
+        );
+    if mark.color != 0 && mark.quote.len() <= 128 {
+        body = body.child(action(
+            "define-selection",
+            "Look up selection",
+            p,
+            |s, tx| {
+                let Some(l) = s.layout_mut() else { return };
+                l.tools.term = TextEdit::new(l.tools.draft.as_ref().unwrap().quote.clone());
+                s.reading_panel(Panel::Dictionary, tx);
+                s.define(tx);
+            },
+        ));
+    }
+    body
+}
+pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
+    let w = (width - 36.).min(660.);
+    let dark = l.pos[2] == 0 && l.pos[7] == 2;
+    let body = match panel {
+        Panel::Notebook => menu(l, p, w),
+        Panel::Find => find(l, p, w, dark),
+        Panel::Dictionary => dictionary(l, p, w, dark),
+        Panel::Note => note(l, p, w, dark),
+        _ => unreachable!(),
+    };
+    col()
+        .key(format!("reading-tools-{}", panel as u8))
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().child(body))
+}

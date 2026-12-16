@@ -6,6 +6,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.4] - 2026-12-15
+
+### Added
+
+- Bookmarks, highlights, notes and full-book XHTML search in the unified
+  Linux reader. Look up English words locally with WordNet 3.0 and see
+  estimated time remaining, reading time and page turns in Tools.
+
 ## [0.8.0-alpha.3] - 2026-12-15
 
 ### Changed

@@ -47,9 +47,9 @@ with TemporaryDirectory() as tmp:
 
 # Exercise the real framed transport, including a chapter with two TOC targets.
 def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
-             width=540, height=370, fragment="", quote="", theme=0):
+             width=540, height=370, fragment="", quote="", theme=0, marks=None, pick=None):
     request = dict(op=op, anchor=anchor, w=width, h=height, path="book.xhtml",
-                   fragment=fragment, quote=quote, delta=delta,
+                   fragment=fragment, quote=quote, delta=delta, marks=marks, pick=pick,
                    style=[original, pages, 20, 0, 1, theme, 1, 0])
     process.stdin.write(json.dumps(request).encode() + b"\n")
     process.stdin.flush()
@@ -81,6 +81,18 @@ def check_layout(binary):
         first, pixels = viewport(proc)
         assert first["links"][0][-1] == "s40"
         assert first["page"] == 1 and first["count"] > 2
+        x, y, right, bottom = first["links"][0][:4]
+        selected, _ = viewport(proc, "select", pick=[x+1, y+4, right-1, bottom-4])
+        a, b, quote = selected["selection"]
+        assert quote == "Go to second half", selected
+        for color, rgb in enumerate(["ffe184", "9fe1b6", "a5d5ff", "ffb7ce"], 1):
+            marked, image = viewport(proc, original=color % 2, pages=color // 3,
+                                     marks=[[a, b, color]])
+            assert bytes.fromhex(rgb + "ff") in image, color
+            assert quote in marked["text"]
+        _, clear = viewport(proc)
+        assert bytes.fromhex("ffb7ceff") not in clear
+        print("Selection, four persistent highlight colors and removal passed")
         second, next_pixels = viewport(proc, "turn", delta=1)
         assert second["page"] == 2 and pixels != next_pixels
         target = second["text"].split()[0]

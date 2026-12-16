@@ -78,3 +78,24 @@ the production frame protocol. Its 80-paragraph XHTML test exercises an
 internal link, two TOC targets, changes of viewport and design, a night
 background, scrolling, and access to the final line. The full engine has
 only been validated on Linux.
+
+## Reading tools — Linux, 0.8.0-alpha.4
+
+In a disposable Wayland session, Ctrl+B added a bookmark. Ctrl+F found
+109 occurrences of `computer` in the first reference EPUB. A separate
+ElementTree traversal of the XHTML bodies counted the same 109 matches.
+Tab and Enter opened the first result and highlighted it. Orca announced
+the count and WordNet's local definition of `computer`.
+
+Dragging across a sentence created an amber highlight with a note.
+Switching to publisher CSS and restarting preserved the selected phrase.
+Editing it to blue, changing the note, removing and undoing the removal
+restored the same range and note in SQLite. The record also retained the
+bookmark and two subsequent page turns. The managed EPUB hashes still
+matched both original files.
+
+The workspace suite passed 62 tests, including UTF-16 positions around
+emoji and inline markup, accent-insensitive matches, generated EPUB
+search, and notebook persistence and isolation. The Qt fixture checked
+all four highlight colors in rendered RGBA data, selection across a word
+boundary, removal, navigation and reflow. Formatting and Clippy passed.

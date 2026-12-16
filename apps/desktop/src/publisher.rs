@@ -16,8 +16,9 @@ use std::{
 use uuid::Uuid;
 
 pub struct Layout {
-    id: Uuid,
-    key: String,
+    pub id: Uuid,
+    pub key: String,
+    pub tools: crate::tools::Tools,
     send: mpsc::Sender<Value>,
     pub sections: Vec<Destination>,
     pub pos: Location,
@@ -44,6 +45,7 @@ impl Layout {
         let layout = Self {
             id,
             key: book.key.clone(),
+            tools: crate::tools::Tools::new(std::mem::take(&mut book.notebook)),
             send,
             sections: book.sections.clone(),
             pos: book.location,
@@ -113,7 +115,26 @@ impl Layout {
             .filter(|(_, s)| s.0 == *path && !s.1.is_empty())
             .map(|(i, s)| (i, &s.1))
             .collect();
-        let msg = json!({"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&self.pos[2..],"anchor":self.pos[1],
+        if matches!(op, "start" | "last" | "turn" | "scroll" | "link") {
+            self.tools.flash = None
+        }
+        let mut marks: Vec<_> = self
+            .tools
+            .book
+            .marks
+            .iter()
+            .filter(|m| m.color != 0 && self.sections.get(m.section).is_some_and(|s| s.0 == *path))
+            .map(|m| (m.start, m.end, m.color))
+            .collect();
+        if let Some((a, b)) = self.tools.flash {
+            marks.push((a, b, 5))
+        }
+        let pick = if op == "select" {
+            self.tools.pick.take()
+        } else {
+            None
+        };
+        let msg = json!({"marks":marks,"pick":pick,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&self.pos[2..],"anchor":self.pos[1],
             "legacy":self.legacy,"quote":self.quote,"op":op,"delta":delta,"section":self.section()});
         self.legacy = 0;
         self.quote.clear();
@@ -161,6 +182,7 @@ impl Layout {
     }
     pub fn back(&mut self) {
         if let Some((section, anchor)) = self.history.pop() {
+            self.tools.flash = None;
             self.pos[0] = section;
             self.pos[1] = anchor;
             self.request("layout", 0);
@@ -260,6 +282,45 @@ fn render(
                         l.count = info["count"].as_u64().unwrap_or(1) as usize;
                         l.links = info["links"].as_array().cloned().unwrap_or_default();
                         l.pixels = Some(pixels);
+                        l.tools.minutes =
+                            (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
+                        if msg["op"] == "select" && r.panel == Panel::Text {
+                            if let Some(sel) = info["selection"].as_array() {
+                                let mark = hanni_desktop::catalog::notebook::Mark {
+                                    section: l.section(),
+                                    start: sel[0].as_i64().unwrap_or(0) as i32,
+                                    end: sel[1].as_i64().unwrap_or(0) as i32,
+                                    quote: sel[2].as_str().unwrap_or_default().into(),
+                                    color: 1,
+                                    note: String::new(),
+                                };
+                                l.tools.edit(mark, None);
+                                l.tools.record();
+                                r.panel = Panel::Note;
+                                tx.focus("mark-note", true);
+                                tx.announce("Selection ready", LiveRegion::Polite);
+                            } else {
+                                tx.announce("Select up to 4096 characters", LiveRegion::Polite);
+                            }
+                        }
+                        if matches!(
+                            msg["op"].as_str(),
+                            Some("turn" | "start" | "last" | "scroll")
+                        ) && r.panel == Panel::Text
+                        {
+                            if msg["op"] != "scroll" {
+                                l.tools.book.turns = l.tools.book.turns.saturating_add(1);
+                            }
+                            if msg["op"] != "scroll" || l.tools.last.elapsed().as_secs() >= 15 {
+                                l.tools.record();
+                                if let Some(jobs) = &s.jobs {
+                                    let _ = jobs.send(Job::Read(Request::Notebook(
+                                        l.key.clone(),
+                                        l.tools.book.clone(),
+                                    )));
+                                }
+                            }
+                        }
                         l.text = info["text"].as_str().unwrap_or_default().into();
                         if l.pending.is_none() {
                             if let Some(jobs) = &s.jobs {

@@ -1,6 +1,7 @@
 #[cfg(target_os = "linux")]
 mod device;
 mod reading;
+mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
 use rune::{
     Color, Cx, El, Family, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,

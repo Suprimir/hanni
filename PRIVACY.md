@@ -1,7 +1,7 @@
 # Privacy in Hanni
 
-Hanni is designed to work without telemetry. It will not collect usage
-statistics or automatically send crash reports. Diagnostic logs will stay
+Hanni is designed to work without telemetry. It does not send usage
+statistics or automatic crash reports. Diagnostic logs will stay
 on your device.
 
 The library database includes titles, credits, favorites, file hashes and
@@ -18,6 +18,12 @@ On Linux, a private pipe sends verified EPUB entries to an offscreen
 Qt WebEngine process with an in-memory profile. Hanni's own isolated
 layout code returns the visible pixels, text for accessibility, link
 locations and a content offset. The book's own scripts are disabled.
+
+Bookmarks, highlighted excerpts, notes, estimated reading seconds and
+page-turn counts are kept in library.db, scoped to the edition and file
+hash. A backup of this database includes them. Search queries and
+dictionary lookups are not saved. English definitions come from the
+local WordNet archive.
 
 TXT conversion runs locally. The library database and recovery JSON store
 the source hash, converter version, language and text layout settings.

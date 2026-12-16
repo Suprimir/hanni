@@ -343,6 +343,27 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
     bar = bar.child(label(&r.title, 15., p.soft).grow(1.).shrink().min_w(0.));
     if r.panel == Panel::Text {
         if let Some(l) = &r.layout {
+            if width > 640. {
+                bar = bar.child(
+                    action(
+                        "bookmark",
+                        if l.bookmark().is_some() {
+                            "Saved ✓"
+                        } else {
+                            "Bookmark"
+                        },
+                        p,
+                        State::bookmark,
+                    )
+                    .description("Toggle bookmark · Ctrl B"),
+                );
+            }
+            bar = bar.child(
+                action("reader-tools", "Tools", p, |s, tx| {
+                    s.reading_panel(Panel::Notebook, tx)
+                })
+                .description("Notebook, search and dictionary · Ctrl L"),
+            );
             if !l.history.is_empty() {
                 bar = bar.child(action("history", "Back", p, |s, _| {
                     if let Some(l) = s.layout_mut() {
@@ -350,7 +371,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
                     }
                 }))
             }
-            if width > 620. {
+            if width > 790. {
                 bar = bar.child(
                     action(
                         "design",
@@ -400,6 +421,9 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
         root = root.child(label(error, 14., p.rust))
     }
     root.child(match r.panel {
+        panel @ (Panel::Notebook | Panel::Note | Panel::Find | Panel::Dictionary) => {
+            super::tools::view(r.layout.as_ref().unwrap(), p, width, panel)
+        }
         Panel::Contents => contents(r, p, width),
         Panel::Appearance => {
             if let Some(l) = &r.layout {
@@ -563,6 +587,20 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 l.advance(-e.dy.round() as i32, true);
             }
             true
+        })
+        .on_drag(|s: &mut State, d, _| {
+            if matches!(d.phase, rune::Phase::Up)
+                && !d.cancelled()
+                && d.dx.hypot(d.dy) > 5.
+                && let Some(l) = s.layout_mut()
+            {
+                l.select([d.start_x, d.start_y, d.x, d.y]);
+            }
+        })
+        .on_secondary_press_local(|s: &mut State, at, _| {
+            if let Some(l) = s.layout_mut() {
+                l.select([at.x, at.y, at.x, at.y])
+            }
         })
         .on_press(|s: &mut State, tx: &mut Tx| {
             if let Some(at) = tx.press_point()

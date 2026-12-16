@@ -6,6 +6,7 @@ use std::{collections::HashMap, io::Write, sync::Arc};
 pub type Location = [i32; 10]; // section, text offset, then eight style options
 pub type Destination = (String, String, String); // path, fragment, title
 pub struct Publisher {
+    pub notebook: super::notebook::Notebook,
     pub key: String,
     book: Arc<boko::Book>,
     pub sections: Vec<Destination>,
@@ -81,6 +82,7 @@ impl Catalog {
             *value = (*value).clamp(min, max);
         }
         Ok(Publisher {
+            notebook: self.notebook(&key)?,
             key,
             book,
             sections,

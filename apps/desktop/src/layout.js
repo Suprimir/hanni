@@ -15,6 +15,11 @@
   // source sets the wrapper to 100vh plus margins.
   const plate = document.images.length===1 && !body.textContent.trim();
   const css = `
+    ::highlight(hanni1){color:#272113;background-color:#ffe184}
+    ::highlight(hanni2){color:#11291a;background-color:#9fe1b6}
+    ::highlight(hanni3){color:#102439;background-color:#a5d5ff}
+    ::highlight(hanni4){color:#43182b;background-color:#ffb7ce}
+    ::highlight(hanni5){color:#fff;background-color:#276658}
     html {scroll-behavior:auto!important; scrollbar-width:none!important; overflow:hidden!important}
     body {box-sizing:border-box!important; margin:0!important; padding:18px ${inset}px!important;
           ${pages ? `height:${h}px!important;column-width:${w-2*inset}px!important;
@@ -119,6 +124,45 @@
       if(el && snap(axis(el.getBoundingClientRect()))<=pos+1)section=index;
     }
   }
-  return {links,section:section??0,anchor:q.op==='layout'&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
+  // CSS Highlights leave the publisher DOM, pagination and offsets intact.
+  const marked=[[],[],[],[],[],[]];
+  function span(start,end) {
+    const a=nodes.find(t=>t.start+t.node.length>start);
+    const b=nodes.find(t=>t.start+t.node.length>=end);
+    if(!a||!b||start<0||end<=start)return;
+    const r=document.createRange();
+    r.setStart(a.node,start-a.start);r.setEnd(b.node,end-b.start);
+    return r;
+  }
+  for(const [start,end,color] of q.marks||[]){
+    const r=span(start,end);
+    if(r && marked[color])marked[color].push(r);
+  }
+  let selection=null;
+  if(q.pick){
+    const caret=(x,y)=>{
+      const r=document.caretRangeFromPoint(x,y);
+      const part=nodes.find(t=>t.node===r?.startContainer);
+      return part?{offset:part.start+r.startOffset,lo:part.start,hi:part.start+part.node.length}:null;
+    };
+    const [x,y,u,v]=q.pick;
+    const a=caret(x,y),b=caret(u,v);
+    if(a!==null && b!==null){
+      const raw=body.textContent;
+      const [first,last]=a.offset<=b.offset?[a,b]:[b,a];
+      let lo=first.offset,hi=last.offset;
+      const letter=c=>!!c && /[\p{L}\p{M}\p{N}’'-]/u.test(c);
+      while(lo>first.lo && letter(raw[lo-1]))lo--;
+      while(hi<last.hi && letter(raw[hi]))hi++;
+      while(lo<hi && /\s/u.test(raw[lo]))lo++;
+      while(hi>lo && /\s/u.test(raw[hi-1]))hi--;
+      if(hi>lo && hi-lo<=4096)selection=[lo,hi,raw.slice(lo,hi)];
+    }
+  }
+  CSS.highlights.clear();
+  for(let i=1;i<marked.length;i++)if(marked[i].length)
+    CSS.highlights.set('hanni'+i,new Highlight(...marked[i]));
+  const remaining=body.textContent.slice(Math.max(0,anchor)).trim().split(/\s+/u).filter(Boolean).length;
+  return {selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
           page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
 })

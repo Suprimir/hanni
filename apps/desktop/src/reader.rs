@@ -11,6 +11,14 @@ use std::sync::{
 };
 
 pub enum Request {
+    Notebook(String, hanni_desktop::catalog::notebook::Notebook),
+    Find(
+        uuid::Uuid,
+        Images,
+        Vec<hanni_desktop::catalog::publisher::Destination>,
+        String,
+    ),
+    Define(uuid::Uuid, String),
     SaveLayout(String, hanni_desktop::catalog::publisher::Location),
     Open(String, Option<String>, String),
     Save(String, Position),
@@ -18,6 +26,64 @@ pub enum Request {
 }
 pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
     match request {
+        Request::Notebook(key, book) => {
+            if db.save_notebook(&key, &book).is_err() {
+                ui.update(move |s, tx| {
+                    let message = "Unable to save notebook. Check library storage.";
+                    if let Some(r) = &mut s.reader
+                        && r.layout.as_ref().is_some_and(|l| l.key == key)
+                    {
+                        r.error = Some(message)
+                    }
+                    s.status = message.into();
+                    tx.announce(message, LiveRegion::Assertive);
+                });
+            }
+        }
+        Request::Find(id, images, sections, query) => {
+            let ui = ui.clone();
+            std::thread::spawn(move || {
+                let found = hanni_desktop::catalog::notebook::find(&images, &sections, &query);
+                ui.update(move |s, tx| {
+                    if let Some(l) = s.layout_mut()
+                        && l.id == id
+                        && l.tools.query.text.trim() == query
+                    {
+                        let mut message = format!("{} matches", found.total);
+                        if found.total > 200 {
+                            message.push_str(" · Showing the first 200")
+                        }
+                        if found.skipped > 0 {
+                            message.push_str(&format!(" · {} documents skipped", found.skipped))
+                        }
+                        l.tools.hits = found;
+                        l.tools.message = message.clone();
+                        tx.announce(message, LiveRegion::Polite);
+                        tx.instant();
+                    }
+                });
+            });
+        }
+        Request::Define(id, word) => {
+            let ui = ui.clone();
+            std::thread::spawn(move || {
+                let result = crate::dictionary::define(&word);
+                ui.update(move |s, tx| {
+                    if let Some(l) = s.layout_mut()
+                        && l.id == id
+                        && l.tools.term.text.trim() == word
+                    {
+                        tx.announce(
+                            result.lines().next().unwrap_or_default().to_string(),
+                            LiveRegion::Polite,
+                        );
+                        l.tools.definition = result;
+                        tx.instant();
+                    }
+                });
+            });
+        }
+
         Request::SaveLayout(key, pos) => {
             if db.save_layout(&key, pos).is_err() {
                 ui.update(|s, tx| {
@@ -97,6 +163,10 @@ pub enum Panel {
     Text,
     Contents,
     Appearance,
+    Notebook,
+    Find,
+    Dictionary,
+    Note,
 }
 pub struct Reader {
     pub layout: Option<crate::publisher::Layout>,
@@ -209,8 +279,20 @@ impl State {
     }
     pub fn reading_panel(&mut self, panel: Panel, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
+        if let Some(l) = &mut r.layout {
+            if r.panel == Panel::Text {
+                l.tools.record()
+            }
+            if panel == Panel::Text {
+                l.tools.last = std::time::Instant::now()
+            }
+        }
         r.panel = panel;
         match panel {
+            Panel::Notebook => tx.focus("tools-find", true),
+            Panel::Find => tx.focus("reader-find", true),
+            Panel::Dictionary => tx.focus("dictionary-word", true),
+            Panel::Note => tx.focus("mark-note", true),
             Panel::Text => {
                 if r.layout.is_some() {
                     tx.focus("book-page", true);
@@ -243,11 +325,28 @@ impl State {
     }
     pub fn reading_back(&mut self, tx: &mut Tx) {
         if self.reader.as_ref().is_some_and(|r| r.panel != Panel::Text) {
-            self.reading_panel(Panel::Text, tx);
+            let panel = self.reader.as_ref().unwrap().panel;
+            let target = if panel == Panel::Dictionary
+                && self.layout_mut().is_some_and(|l| l.tools.draft.is_some())
+            {
+                Panel::Note
+            } else {
+                Panel::Text
+            };
+            if panel == Panel::Note
+                && let Some(l) = self.layout_mut()
+            {
+                l.tools.draft = None;
+            }
+            self.reading_panel(target, tx);
         } else {
             if self.layout_mut().is_some_and(|l| l.full) {
                 self.full_reading(tx);
                 return;
+            }
+            if let Some(l) = self.layout_mut() {
+                l.tools.record();
+                self.sync_notes();
             }
             self.save_reading();
             self.reader = None;
@@ -278,6 +377,14 @@ impl State {
         if let Some(l) = self.layout_mut() {
             match key {
                 Key::Escape => self.reading_back(tx),
+                _ if matches!(panel, Panel::Note | Panel::Dictionary | Panel::Find) => {
+                    return false;
+                }
+                Key::Command('b') => self.bookmark(tx),
+                Key::Command('l') => self.reading_panel(Panel::Notebook, tx),
+                Key::Command('f') => self.reading_panel(Panel::Find, tx),
+                Key::Command('n') => self.edit_mark(None, tx),
+                Key::Command('k') => self.reading_panel(Panel::Dictionary, tx),
                 Key::Command('j') => self.reading_panel(Panel::Appearance, tx),
                 Key::Command('t') => self.reading_panel(Panel::Contents, tx),
                 Key::Command('+' | '=') => l.set(4, (l.pos[4] + 2).min(36)),

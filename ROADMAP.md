@@ -189,10 +189,17 @@ and screen reader navigation and an unchanged book hash.
   letter spacing and page transitions with reduced motion support.
 - [x] Check navigation and reflow with the offscreen engine and Orca.
 
+## M4.2 — Reading tools
+
+- [x] Bookmarks and four highlight colors with editable notes and undo.
+- [x] Find inside the EPUB and navigate directly to matches.
+- [x] Offer English definitions without network access.
+- [x] Estimate remaining section time and record local reading totals.
+
 ## Beyond M4 — Expand the ecosystem
 
 Prioritize each addition against observed needs. Candidate areas include
-bulk organization, metadata enrichment, book editing, annotations, additional
+bulk organization, metadata enrichment, book editing, additional
 formats and devices, optional sync, and plugins. Evaluate PDF reflow and OCR
 separately from ordinary conversion. DRM removal is out of scope.
 

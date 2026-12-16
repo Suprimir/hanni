@@ -7,6 +7,7 @@ pub use destination::Destination;
 pub mod export;
 mod import;
 pub use import::ImportPlan;
+pub mod notebook;
 pub mod publisher;
 pub mod reading;
 mod schema;

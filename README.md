@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.8.0-alpha.3** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.8.0-alpha.4** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
@@ -135,6 +135,34 @@ resources are blocked. The input limits are 64 MiB, 256 MiB unpacked and
 10,000 ZIP entries. **Open externally** remains available. To test the
 layout engine run `python3 apps/desktop/tests/publisher.py` with fontconfig
 and DejaVu Serif.
+
+#### Reading tools (Linux, unified layout)
+
+Open **Tools** (Ctrl+L) for the notebook, dictionary, search and reading
+estimates. All are local to this edition and available offline.
+
+- Ctrl+B toggles a bookmark. Ctrl+N adds a note at the current position.
+  Select a notebook entry to return to it, or use Edit, Remove and Undo
+  removal. Undo is available for the last removal until the book closes.
+- Drag across text to select up to 4,096 UTF-16 units. Right-click a word
+  to select it. Pick Amber, Green, Blue or Rose, optionally enter a note,
+  then press Enter or Save. Highlights follow the text across reflow.
+- Ctrl+F searches the book. Enter a word or phrase, press Enter and Tab
+  through results. Activate a result to jump to it or choose Highlight
+  or annotate. Backspace returns to the previous location. Search ignores
+  case and accents, shows up to 200 matches and reports skipped documents.
+  It targets UTF-8 XHTML, not text inside illustrations.
+- Ctrl+K opens the offline English dictionary. You can also look up a
+  selection directly. The Linux preview includes WordNet 3.0 (see
+  `WORDNET-LICENSE.txt`). For source builds, put the unmodified
+  [WordNet archive](https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip)
+  beside the executable as `wordnet.zip`. SHA-256:
+  `cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59`.
+  The app never downloads it.
+- Remaining time estimates use 220 words per minute to the end of the
+  current spine document. Reading time counts intervals between reader
+  actions up to two minutes each, excluding tool panels. Page turns are
+  navigation actions, not a count of distinct printed pages.
 
 ### Convert a text book to EPUB 3
 

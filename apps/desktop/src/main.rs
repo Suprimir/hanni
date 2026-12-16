@@ -1,8 +1,10 @@
+mod dictionary;
 #[cfg(target_os = "linux")]
 mod kindle;
 mod publisher;
 mod reader;
 mod thumbnail;
+mod tools;
 mod view;
 mod worker;
 

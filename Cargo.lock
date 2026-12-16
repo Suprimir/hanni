@@ -1078,11 +1078,11 @@ dependencies = [
 
 [[package]]
 name = "hanni-core"
-version = "0.8.0-alpha.3"
+version = "0.8.0-alpha.4"
 
 [[package]]
 name = "hanni-desktop"
-version = "0.8.0-alpha.3"
+version = "0.8.0-alpha.4"
 dependencies = [
  "boko",
  "caseless",
@@ -1093,6 +1093,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",

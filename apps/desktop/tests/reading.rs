@@ -45,12 +45,30 @@ fn generated_epub_restores_passage_and_preferences_without_changing_files() {
     let publisher = db.layout(&book).unwrap();
     db.save_layout(&publisher.key, [1, 242, 1, 0, 22, 1, 1, 2, 1, 0])
         .unwrap();
+    use hanni_desktop::catalog::notebook::{Notebook, find};
+    let mut matches = find(&book.images, &publisher.sections, "DESTINATION");
+    assert_eq!(matches.total, 1);
+    let mut mark = matches.hits.pop().unwrap();
+    assert_eq!(mark.quote, "destination");
+    assert_eq!(publisher.sections[mark.section].2, "Chapter 2");
+    mark.color = 3;
+    mark.note = "Revisit this passage — río".into();
+    let notes = Notebook {
+        marks: vec![mark],
+        seconds: 67,
+        turns: 8,
+    };
+    db.save_notebook(&publisher.key, &notes).unwrap();
     drop(db);
     let db = Catalog::open(&root).unwrap();
     let resumed = db.open_reader(&id, Some(&asset)).unwrap();
     assert_eq!(resumed.position, position);
     let mut stream = Vec::new();
     let layout = db.layout(&resumed).unwrap();
+    assert_eq!(layout.notebook, notes);
+    assert!(db.notebook("layout:v1:other").unwrap().marks.is_empty());
+    db.save_notebook(&layout.key, &Notebook::default()).unwrap();
+    assert!(db.notebook(&layout.key).unwrap().marks.is_empty());
     assert_eq!(layout.location, [1, 242, 1, 0, 22, 1, 1, 2, 1, 0]);
     layout.stream(&mut stream).unwrap();
     let length = u32::from_be_bytes(stream[..4].try_into().unwrap()) as usize;
