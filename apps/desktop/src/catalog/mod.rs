@@ -7,6 +7,7 @@ pub use destination::Destination;
 pub mod export;
 mod import;
 pub use import::ImportPlan;
+pub mod reading;
 mod schema;
 mod sidecar;
 mod storage;
@@ -44,6 +45,10 @@ pub enum Error {
     Text,
     #[error("Could not preserve this EPUB as a Kindle book. Check its contents and cover.")]
     KindleFormat,
+    #[error(
+        "Could not read this EPUB. Choose a reflowable, unprotected EPUB up to 64 MiB or use an external reader."
+    )]
+    Reader,
     #[error(
         "Use an EPUB up to 64 MiB, 256 MiB unpacked and 10,000 entries. AZW3 output is limited to 64 MiB."
     )]

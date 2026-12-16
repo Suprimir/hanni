@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod kindle;
+mod reader;
 mod thumbnail;
 mod view;
 mod worker;
@@ -258,6 +259,8 @@ struct State {
     root: PathBuf,
     startup_error: bool,
     checking: bool,
+    reading_busy: bool,
+    reader: Option<reader::Reader>,
     show_check: bool,
     issues: Vec<String>,
     damaged: Vec<(String, Option<String>, String)>,
@@ -466,6 +469,12 @@ fn main() {
         });
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
+            if s.reading_busy {
+                return true;
+            }
+            if s.reader.is_some() {
+                return s.reading_key(&e.key, tx);
+            }
             #[cfg(target_os = "linux")]
             if s.device.open {
                 if e.key == Key::Escape {
@@ -516,6 +525,10 @@ fn main() {
             #[cfg(target_os = "linux")]
             if e.is_command('k') {
                 s.open_batch(tx);
+                return true;
+            }
+            if e.is_command('r') {
+                s.start_reading(tx);
                 return true;
             }
             if e.is_command('f') {

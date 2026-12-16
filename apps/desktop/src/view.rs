@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod device;
+mod reading;
 use crate::{Filter, Job, LibraryBook, Sort, State};
 use rune::{
     Color, Cx, El, Family, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
@@ -362,21 +363,27 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .color(p.soft)
                     .wrap_anywhere()
                     .w_full(),
-            )
-            .child(primary(
-                "open",
-                if b.format == "txt" {
-                    "Open TXT"
-                } else {
-                    "Open book"
-                },
-                p,
-                |s, _| {
-                    if let Some(id) = &s.selected {
-                        s.send(Job::Open(id.clone(), None))
-                    }
-                },
-            ));
+            );
+        if b.format == "epub" || (b.format == "txt" && b.generated.is_some()) {
+            body = body.child(
+                primary("read", "Read in Hanni", p, State::start_reading)
+                    .description("Open EPUB in Hanni · Ctrl R"),
+            );
+        }
+        body = body.child(action(
+            "open",
+            if b.format == "txt" {
+                "Open TXT"
+            } else {
+                "Open externally"
+            },
+            p,
+            |s, _| {
+                if let Some(id) = &s.selected {
+                    s.send(Job::Open(id.clone(), None))
+                }
+            },
+        ));
         if let Some(asset) = b.generated.clone() {
             body = body.child(
                 primary(
@@ -1408,8 +1415,19 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     if s.reduce_motion {
         cx.reduced_motion(true)
     }
-    let (width, _) = cx.window_size();
+    let (width, height) = cx.window_size();
     let p = palette(s.dark);
+    if s.reading_busy {
+        return col()
+            .w_full()
+            .h_full()
+            .fill(p.paper)
+            .center()
+            .child(heading("Opening EPUB…", 24., p));
+    }
+    if let Some(r) = &s.reader {
+        return reading::view(s, r, width, height);
+    }
     if s.startup_error {
         return col()
             .w_full()

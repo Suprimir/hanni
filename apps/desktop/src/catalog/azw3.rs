@@ -56,8 +56,8 @@ impl Catalog {
         self.verified_binary(id, Some(asset))
     }
 
-    fn kindle_source(&self, id: &str) -> Result<(Book, String)> {
-        let (bytes, hash) = self.verified_binary(id, None)?;
+    pub(super) fn epub_source(&self, id: &str, asset: Option<&str>) -> Result<(Book, String)> {
+        let (bytes, hash) = self.verified_binary(id, asset)?;
         let mut file = std::io::Cursor::new(&bytes);
         check_epub(&mut file)?;
         file.rewind()?;
@@ -82,7 +82,7 @@ impl Catalog {
     }
 
     pub(super) fn preview_azw3(&self, id: &str) -> Result<Preview> {
-        let (book, _) = self.kindle_source(id)?;
+        let (book, _) = self.epub_source(id, None)?;
         let entries = labels(book.toc());
         Ok(Preview {
             azw3: true,
@@ -99,7 +99,7 @@ impl Catalog {
 
     pub(super) fn convert_azw3(&mut self, id: &str, cancel: &AtomicBool) -> Result<String> {
         let path = self.conversion_path(id, "azw3")?;
-        let (book, hash) = self.kindle_source(id)?;
+        let (book, hash) = self.epub_source(id, None)?;
         super::conversion::check(cancel)?;
         preflight(&self.books, &path, self.expected(id, None)?.0)?;
         let mut tmp = NamedTempFile::new_in(&self.books)?;

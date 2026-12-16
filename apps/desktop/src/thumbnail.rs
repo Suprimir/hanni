@@ -125,6 +125,9 @@ fn cover_href(doc: &Document<'_>) -> Option<String> {
 }
 
 pub(crate) fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
+    resized(bytes, MAX_WIDTH, MAX_HEIGHT)
+}
+pub(crate) fn resized(bytes: &[u8], width: u32, height: u32) -> Option<image::RgbaImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -134,8 +137,8 @@ pub(crate) fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
     limits.max_alloc = Some(MAX_DECODE_ALLOC);
     reader.limits(limits);
     let image = reader.decode().ok()?;
-    let image = if image.width() > MAX_WIDTH || image.height() > MAX_HEIGHT {
-        image.resize(MAX_WIDTH, MAX_HEIGHT, FilterType::Lanczos3)
+    let image = if image.width() > width || image.height() > height {
+        image.resize(width, height, FilterType::Lanczos3)
     } else {
         image
     };

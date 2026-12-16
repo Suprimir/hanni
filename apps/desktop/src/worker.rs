@@ -5,6 +5,7 @@ use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
+    Read(crate::reader::Request),
     #[cfg(target_os = "linux")]
     Kindle(crate::kindle::Request),
     #[cfg(target_os = "linux")]
@@ -70,7 +71,8 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         }
         #[cfg(target_os = "linux")]
         Job::Device(_) | Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
-        Job::InspectDestination(_)
+        Job::Read(_)
+        | Job::InspectDestination(_)
         | Job::Export(..)
         | Job::Analyze(_)
         | Job::Convert(..)
@@ -134,6 +136,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     }
                     return;
                 }
+                Ok(Job::Read(request)) => crate::reader::execute(&db, request, &ui),
                 Ok(job @ (Job::Check | Job::Repair(..))) => {
                     let mut note = String::new();
                     if let Job::Repair(id, asset, source) = job {
