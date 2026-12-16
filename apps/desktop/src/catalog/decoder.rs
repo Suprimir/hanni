@@ -17,17 +17,14 @@ impl Decoder {
         header: &[u8],
         limit: u64,
     ) -> Result<Vec<u8>> {
-        let exe = std::env::current_exe()?;
         let (name, missing, invalid) = match self {
             Self::Kindle => ("hanni-kindle-book", Error::Decoder, Error::Mobipocket),
             Self::Document => ("hanni-document", Error::DocumentEngine, Error::Document),
         };
-        let binary = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-        let mut dir = exe.parent().ok_or(Error::Invalid)?;
-        if dir.ends_with("deps") && !dir.join(&binary).is_file() {
-            dir = dir.parent().ok_or(Error::Invalid)?;
-        }
-        let mut child = Command::new(dir.join(&binary))
+        let Some(binary) = super::helpers::executable(name, None) else {
+            return Err(missing);
+        };
+        let mut child = Command::new(binary)
             .arg(action)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -1,8 +1,26 @@
-//! Resolve packaged renderers on each platform, or a local Cargo build.
+//! Resolve packaged helpers on each platform, or a local Cargo build.
 //! Never search PATH or the book's directory.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-pub(super) fn renderer(name: &str, built: Option<&str>) -> Option<PathBuf> {
+fn profile_dir(dir: &Path) -> Option<&Path> {
+    if dir.ends_with("deps") {
+        return dir.parent();
+    }
+    // Cargo 1.100 puts tests in build/hanni-desktop/<hash>/out.
+    if dir.ends_with("out")
+        && let Some(hash) = dir.parent()
+        && let Some(id) = hash.file_name().and_then(|s| s.to_str())
+        && id.len() == 16
+        && id.bytes().all(|b| b.is_ascii_hexdigit())
+        && let Some(package) = hash.parent()
+        && package.ends_with("build/hanni-desktop")
+    {
+        return package.parent()?.parent();
+    }
+    Some(dir)
+}
+
+pub(super) fn executable(name: &str, built: Option<&str>) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
@@ -10,11 +28,7 @@ pub(super) fn renderer(name: &str, built: Option<&str>) -> Option<PathBuf> {
     if installed.is_file() {
         return Some(installed);
     }
-    let root = if dir.ends_with("deps") {
-        dir.parent()?
-    } else {
-        dir
-    };
+    let root = profile_dir(dir)?;
     let sibling = root.join(file);
     if sibling.is_file() {
         return Some(sibling);
@@ -25,5 +39,5 @@ pub(super) fn renderer(name: &str, built: Option<&str>) -> Option<PathBuf> {
 }
 
 pub fn layout() -> Option<PathBuf> {
-    renderer("hanni-layout", option_env!("HANNI_PUBLISHER_BUILD"))
+    executable("hanni-layout", option_env!("HANNI_PUBLISHER_BUILD"))
 }

@@ -134,7 +134,7 @@ jobs:
         run: |
           ./build/win/hanni-convert.exe --help
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          # Integration tests in deps/ also resolve helpers from the parent directory.
+          # Integration tests resolve the native helpers from the Cargo profile directory.
           Copy-Item build/win/* target/x86_64-pc-windows-msvc/release/ -Recurse -Force
           cargo test --release --locked --target x86_64-pc-windows-msvc -p hanni-desktop `
             --test catalog --test conversion --test export --test library_view --test organizer
