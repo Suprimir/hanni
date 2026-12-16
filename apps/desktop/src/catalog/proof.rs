@@ -225,26 +225,6 @@ fn center(src: &[u8], sw: u32, sh: u32, w: u32, h: u32) -> Vec<u8> {
 /// pages costs one document layout instead of a full recount.
 static COUNTS: Mutex<Option<(u64, Vec<usize>)>> = Mutex::new(None);
 
-fn layout_helper() -> Option<PathBuf> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let exe = std::env::current_exe().ok()?;
-    let installed = exe.with_file_name("hanni-layout");
-    if installed.is_file() {
-        return Some(installed);
-    }
-    let dir = exe.parent()?;
-    let root = if dir.ends_with("deps") {
-        dir.parent()?
-    } else {
-        dir
-    };
-    option_env!("HANNI_PUBLISHER_BUILD")
-        .map(PathBuf::from)
-        .filter(|p| p.starts_with(root.join("build")) && p.is_file())
-}
-
 fn open_epub(data: &[u8]) -> Option<boko::Book> {
     // Same zip-bomb guard as the Kindle importer, before the parser inflates anything.
     let mut zip = zip::ZipArchive::new(Cursor::new(data)).ok()?;
@@ -302,7 +282,7 @@ fn flow_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usiz
         return None;
     }
 
-    let mut s = Session::start(layout_helper()?, &[], true, FLOW_SECS)?;
+    let mut s = Session::start(super::helpers::layout()?, &[], true, FLOW_SECS)?;
     // The same stream the reader sends: header, then (name, bytes) for every asset.
     let files = book.list_assets();
     if files.len() > MAX_ASSETS {

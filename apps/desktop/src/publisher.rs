@@ -51,7 +51,7 @@ impl Layout {
         let path = if fixed {
             hanni_desktop::catalog::fixed::helper(comic)?
         } else {
-            helper()?
+            hanni_desktop::catalog::helpers::layout()?
         };
         let id = Uuid::new_v4();
         let (send, receive) = mpsc::channel();
@@ -337,19 +337,6 @@ impl Layout {
             );
         }
     }
-}
-fn helper() -> Option<PathBuf> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let exe = std::env::current_exe().ok()?;
-    let installed = exe.with_file_name("hanni-layout");
-    if installed.is_file() {
-        return Some(installed);
-    }
-    option_env!("HANNI_PUBLISHER_BUILD")
-        .map(PathBuf::from)
-        .filter(|p| p.starts_with(exe.with_file_name("build")) && p.is_file())
 }
 fn render(
     path: PathBuf,

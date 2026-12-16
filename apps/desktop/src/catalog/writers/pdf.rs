@@ -14,23 +14,7 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The helper beside the executable, or the one built by Cargo.
 pub fn helper() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let installed = exe.with_file_name("hanni-print");
-    if installed.is_file() {
-        return Some(installed);
-    }
-    let dir = exe.parent()?;
-    let root = if dir.ends_with("deps") {
-        dir.parent()?
-    } else {
-        dir
-    };
-    if root.join("hanni-print").is_file() {
-        return Some(root.join("hanni-print"));
-    }
-    option_env!("HANNI_PRINT_BUILD")
-        .map(PathBuf::from)
-        .filter(|p| p.starts_with(root.join("build")) && p.is_file())
+    crate::catalog::helpers::renderer("hanni-print", option_env!("HANNI_PRINT_BUILD"))
 }
 
 fn page(

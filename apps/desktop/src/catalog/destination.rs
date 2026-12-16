@@ -12,7 +12,28 @@ struct Identity {
     mount: u64,
     #[cfg(unix)]
     node: (u64, u64),
+    #[cfg(windows)]
+    node: (u32, u64),
     created: Option<std::time::SystemTime>,
+}
+
+/// NTFS can reuse a creation timestamp when a name is quickly replaced.
+/// Compare the volume and file index from the actual opened handle instead.
+#[cfg(windows)]
+pub(super) fn windows_id(file: &File) -> std::io::Result<(u32, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the borrowed file owns a live handle and info is writable for this call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((
+        info.dwVolumeSerialNumber,
+        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    ))
 }
 
 fn identify(file: &File) -> std::io::Result<Identity> {
@@ -33,6 +54,8 @@ fn identify(file: &File) -> std::io::Result<Identity> {
         },
         #[cfg(unix)]
         node: (meta.dev(), meta.ino()),
+        #[cfg(windows)]
+        node: windows_id(file)?,
         created: meta.created().ok(),
     })
 }

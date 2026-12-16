@@ -22,7 +22,8 @@
 #include <QtEndian>
 #include <algorithm>
 #include <cstdio>
-#include <unistd.h>
+#define HANNI_LAYOUT
+#include "helper_io.h"
 
 static bool local(const QUrl &url) {
     return url.scheme() == "hanni" && url.host() == "book" && url.userInfo().isEmpty() &&
@@ -120,15 +121,32 @@ class Page final : public QWebEnginePage {
 
 // Length-prefixed frames avoid temporary extraction, localhost servers
 // and passing book data or paths through command-line arguments.
+// Use the same descriptor API for both frames and live commands. Even
+// unbuffered fread can consume the next command's first byte on Windows.
+static bool readBytes(void *out, unsigned count) {
+#ifdef _WIN32
+    auto data = static_cast<char *>(out);
+    while (count) {
+        const int n = _read(_fileno(stdin), data, count);
+        if (n <= 0)
+            return false;
+        count -= n;
+        data += n;
+    }
+    return true;
+#else
+    return !count || fread(out, 1, count, stdin) == count;
+#endif
+}
 static bool frame(QByteArray &bytes, quint32 limit) {
     quint32 len;
-    if (fread(&len, sizeof len, 1, stdin) != 1)
+    if (!readBytes(&len, sizeof len))
         return false;
     len = qFromBigEndian(len);
     if (len > limit)
         return false;
     bytes.resize(len);
-    return !len || fread(bytes.data(), 1, len, stdin) == len;
+    return readBytes(bytes.data(), len);
 }
 static bool readBook(Archive &archive, QJsonObject &header) {
     QByteArray data;
@@ -155,7 +173,15 @@ static bool readBook(Archive &archive, QJsonObject &header) {
 // request; never allocate a bitmap as tall as the entire chapter.
 class Renderer : public QObject {
     QWebEngineView view;
+#ifdef _WIN32
+    // Win32 anonymous pipes aren't sockets. Check readiness on the Qt
+    // event loop so a pending reader command cannot block painting.
+    QTimer input;
+    void listen(bool on) { if (on) input.start(12); else input.stop(); }
+#else
     QSocketNotifier input{STDIN_FILENO, QSocketNotifier::Read};
+    void listen(bool on) { input.setEnabled(on); }
+#endif
     QJsonObject command;
     QByteArray pending;
     QString script;
@@ -187,7 +213,7 @@ class Renderer : public QObject {
                         return;
                     }
                     watchdog.stop();
-                    input.setEnabled(true);
+                    listen(true);
                     return;
                 }
                 // Let the compositor present the updated layout before capture.
@@ -205,13 +231,24 @@ class Renderer : public QObject {
                         return;
                     }
                     watchdog.stop();
-                    input.setEnabled(true);
+                    listen(true);
                 });
             });
     }
     void receive() {
         char buf[8192];
+#ifdef _WIN32
+        DWORD available = 0;
+        if (!PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &available, nullptr)) {
+            QCoreApplication::quit();
+            return;
+        }
+        if (!available)
+            return;
+        const auto n = _read(_fileno(stdin), buf, std::min<DWORD>(available, sizeof buf));
+#else
         const auto n = read(STDIN_FILENO, buf, sizeof buf);
+#endif
         if (n <= 0) {
             QCoreApplication::quit();
             return;
@@ -223,7 +260,7 @@ class Renderer : public QObject {
         }
         if (!pending.endsWith('\n'))
             return;
-        input.setEnabled(false);
+        listen(false);
         watchdog.start(15000);
         command = QJsonDocument::fromJson(pending).object();
         pending.clear();
@@ -249,7 +286,12 @@ class Renderer : public QObject {
         connect(&watchdog, &QTimer::timeout, this, [this] { fail(); });
         view.setPage(new Page(profile, archive, &view));
         view.show();
+#ifdef _WIN32
+        connect(&input, &QTimer::timeout, this, [this] { receive(); });
+        listen(true);
+#else
         connect(&input, &QSocketNotifier::activated, this, [this] { receive(); });
+#endif
         connect(&view, &QWebEngineView::loadFinished, this, [this](bool ok) {
             if (!loading)
                 return;
@@ -277,6 +319,10 @@ static void configure(QWebEngineProfile &profile, Offline &offline, Archive &arc
 }
 #ifndef HANNI_STYLE_TEST
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    if (!binaryPipes())
+        return 2;
+#endif
     setvbuf(stdin, nullptr, _IONBF, 0);
     registerOrigin();
     QApplication app(argc, argv);

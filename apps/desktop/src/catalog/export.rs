@@ -101,7 +101,23 @@ pub(super) fn check_epub(file: &mut (impl Read + Seek)) -> Result<()> {
     Ok(())
 }
 
-fn stamp(meta: &fs::Metadata) -> String {
+fn stamp(file: &File) -> io::Result<String> {
+    #[cfg(windows)]
+    {
+        let (volume, index) = super::destination::windows_id(file)?;
+        Ok(format!(
+            "{volume}:{index}:{:?}",
+            file.metadata()?.created().ok()
+        ))
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(metadata_stamp(&file.metadata()?))
+    }
+}
+
+#[cfg(not(windows))]
+fn metadata_stamp(meta: &fs::Metadata) -> String {
     #[cfg(unix)]
     let inode = {
         use std::os::unix::fs::MetadataExt;
@@ -110,6 +126,21 @@ fn stamp(meta: &fs::Metadata) -> String {
     #[cfg(not(unix))]
     let inode = 0;
     format!("{inode}:{:?}", meta.created().ok())
+}
+
+fn matches_stage(path: &Path, meta: &fs::Metadata, identity: &str) -> io::Result<bool> {
+    if !meta.is_file() {
+        return Ok(false);
+    }
+    #[cfg(windows)]
+    {
+        Ok(stamp(&File::open(path)?)? == identity)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Ok(metadata_stamp(meta) == identity)
+    }
 }
 
 impl Catalog {
@@ -132,7 +163,7 @@ impl Catalog {
         let token = Uuid::parse_str(token).map_err(|_| Error::Conflict)?;
         let path = folder.join(format!(".hanni-{token}.part"));
         match path.symlink_metadata() {
-            Ok(meta) if meta.is_file() && stamp(&meta) == identity => fs::remove_file(path)?,
+            Ok(meta) if matches_stage(&path, &meta, identity)? => fs::remove_file(path)?,
             Ok(_) => return Err(Error::Conflict),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -179,7 +210,7 @@ impl Catalog {
         // The same mount point can expose a different folder after removal.
         let mut hash = Sha256::new();
         hash.update(folder.as_os_str().as_encoded_bytes());
-        hash.update(stamp(&pin.metadata()?).as_bytes());
+        hash.update(stamp(&pin)?.as_bytes());
         let journal = format!(
             "export:{}",
             hash.finalize()
@@ -242,7 +273,7 @@ impl Catalog {
         }
         let mut output = options.open(&stage)?;
         let mut temp = tempfile::TempPath::try_from_path(&stage)?;
-        let identity = stamp(&output.metadata()?);
+        let identity = stamp(&output)?;
         let record = format!("{token}:{identity}");
         self.db.execute(
             "INSERT INTO catalog_meta(key,value) VALUES(?1,?2)",
@@ -277,7 +308,7 @@ impl Catalog {
                 return Err(Error::Conflict);
             }
             let mut copy = File::open(&stage)?;
-            if stamp(&copy.metadata()?) != identity {
+            if stamp(&copy)? != identity {
                 return Err(Error::Conflict);
             }
             let mut digest = Sha256::new();
@@ -311,8 +342,7 @@ impl Catalog {
             }
             destination.pin()?;
             let meta = stage.symlink_metadata()?;
-            if !meta.is_file()
-                || stamp(&meta) != identity
+            if !matches_stage(&stage, &meta, &identity)?
                 || meta.len() != size
                 || meta.modified()? != modified
             {

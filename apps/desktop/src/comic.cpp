@@ -17,8 +17,7 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
-#include <sys/resource.h>
-#include <unistd.h>
+#include "helper_io.h"
 
 using Object = QJsonObject;
 using Array = QJsonArray;
@@ -143,7 +142,7 @@ struct Comic {
     }
     if (status != ARCHIVE_EOF || pages.isEmpty())
       return false;
-    QCollator order(QLocale(QLocale::English));
+    QCollator order{QLocale(QLocale::English)};
     order.setNumericMode(true);
     order.setCaseSensitivity(Qt::CaseInsensitive);
     std::stable_sort(pages.begin(), pages.end(),
@@ -266,10 +265,9 @@ struct Comic {
 
 int main(int argc, char **argv) {
   QCoreApplication app(argc, argv);
-  rlimit limit{1536ULL << 20, 1536ULL << 20};
-  if (setrlimit(RLIMIT_AS, &limit))
+  if (!limitMemory(1536ULL << 20))
     return 1;
-  alarm(40);
+  deadline(40);
   QImageReader::setAllocationLimit(160);
   quint32 header;
   if (!std::cin.read(reinterpret_cast<char *>(&header), 4))
@@ -294,7 +292,7 @@ int main(int argc, char **argv) {
   if (mode == "raw") {
     // Stream the decoded-validated pages in reading order for conversion.
     // GIF is re-encoded as PNG so the converter only handles three codecs.
-    alarm(0);
+    deadline(0);
     if (!send({{"pages", int(comic.pages.size())},
                {"title", comic.title},
                {"author", comic.author},
@@ -335,11 +333,11 @@ int main(int argc, char **argv) {
     return 0;
   }
   while (true) {
-    alarm(0);
+    deadline(0);
     std::string line;
     if (!std::getline(std::cin, line) || line.size() > (4 << 20))
       return 0;
-    alarm(20);
+    deadline(20);
     if (!comic.paint(
             QJsonDocument::fromJson(QByteArray::fromStdString(line)).object()))
       return 4;

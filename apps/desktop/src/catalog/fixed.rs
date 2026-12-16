@@ -19,24 +19,11 @@ pub struct Document {
     pub author: Option<String>,
 }
 pub fn helper(comic: bool) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let installed = exe.with_file_name(if comic { "hanni-comic" } else { "hanni-pdf" });
-    if installed.is_file() {
-        return Some(installed);
+    if comic {
+        super::helpers::renderer("hanni-comic", option_env!("HANNI_COMIC_BUILD"))
+    } else {
+        super::helpers::renderer("hanni-pdf", option_env!("HANNI_PDF_BUILD"))
     }
-    let dir = exe.parent()?;
-    let root = if dir.ends_with("deps") {
-        dir.parent()?
-    } else {
-        dir
-    };
-    (if comic {
-        option_env!("HANNI_COMIC_BUILD")
-    } else {
-        option_env!("HANNI_PDF_BUILD")
-    })
-    .map(PathBuf::from)
-    .filter(|p| p.starts_with(root.join("build")) && p.is_file())
 }
 pub fn comic(path: &std::path::Path) -> bool {
     path.extension()

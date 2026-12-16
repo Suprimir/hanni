@@ -6,6 +6,12 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Resolve packaged Windows reader and print helpers, preserve binary pipe
+  framing and verify export folder and staging identities by handle.
+- Open the library lock for reading and writing on Windows.
+
 ## [0.11.0-alpha.1] - 2026-12-16
 
 ### Added

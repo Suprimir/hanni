@@ -19,8 +19,10 @@ outside the library core.
 | Target | Validation plan | Evidence so far |
 | --- | --- | --- |
 | Linux | Develop on Wayland and test the full workflow with keyboard and Orca. | Validated on nested Wayland with Orca and Okular. |
-| Windows | Use a VM to test launch, import, Unicode paths, restart, search, and opening a book. | Pending. |
+| Windows | Use a VM to test launch, import, Unicode paths, restart, search, and opening a book. | [Windows 10 VM](reports/platform-validation.md): native desktop, 40 integration tests and all 129 conversion routes passed. |
 | macOS | Build the desktop app and run non-graphical tests on a GitHub-hosted macOS runner. Arrange a hands-on Mac test with VoiceOver before claiming support. | Pending. |
+
+Before reorganizing the interface, see the [post-M6 validation record](reports/platform-validation.md).
 
 Once the Cargo workspace and GitHub remote are ready, run builds and core
 tests on all three systems. Track build results separately from hands-on

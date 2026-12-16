@@ -10,8 +10,7 @@
 #include <cmath>
 #include <iostream>
 #include <poppler-qt6.h>
-#include <sys/resource.h>
-#include <unistd.h>
+#include "helper_io.h"
 
 using namespace Poppler;
 using Array = QJsonArray;
@@ -330,9 +329,9 @@ struct View {
 };
 int main(int argc, char **argv) {
   QCoreApplication app(argc, argv);
-  rlimit limit{1536ULL << 20, 1536ULL << 20};
-  setrlimit(RLIMIT_AS, &limit);
-  alarm(25);
+  if (!limitMemory(1536ULL << 20))
+    return 1;
+  deadline(25);
   quint32 header;
   if (!std::cin.read(reinterpret_cast<char *>(&header), 4))
     return 1;
@@ -389,10 +388,10 @@ int main(int argc, char **argv) {
                {"author", doc->author().simplified().left(256)}}))
       return 3;
     while (true) {
-      alarm(0);
+      deadline(0);
       if (!std::getline(std::cin, command) || command.size() > 128)
         return 0;
-      alarm(40);
+      deadline(40);
       auto f = QString::fromStdString(command).split(' ');
       int i = f.value(1).toInt();
       if (i < 0 || i >= doc->numPages())
@@ -433,11 +432,11 @@ int main(int argc, char **argv) {
   }
   View view(*doc);
   while (true) {
-    alarm(0);
+    deadline(0);
     std::string line;
     if (!std::getline(std::cin, line) || line.size() > (4 << 20))
       return 0;
-    alarm(20);
+    deadline(20);
     if (!view.paint(
             QJsonDocument::fromJson(QByteArray::fromStdString(line)).object()))
       return 4;

@@ -14,8 +14,7 @@
 #include <QTextDocument>
 #include <QtEndian>
 #include <iostream>
-#include <sys/resource.h>
-#include <unistd.h>
+#include "helper_io.h"
 
 namespace {
 // Never load anything beyond the resources added from the request.
@@ -33,9 +32,9 @@ bool read(QByteArray &out, qint64 n) {
 
 int main(int argc, char **argv) {
   qputenv("QT_QPA_PLATFORM", "offscreen");
-  rlimit limit{3072ULL << 20, 3072ULL << 20};
-  setrlimit(RLIMIT_AS, &limit);
-  alarm(290);
+  if (!limitMemory(3072ULL << 20))
+    return 1;
+  deadline(290);
   QGuiApplication app(argc, argv);
 
   quint32 header;

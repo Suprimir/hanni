@@ -11,7 +11,8 @@ Hanni uses Rust with [Rune](https://github.com/anomalyco/rune) and
 for the desktop interface. The [modular architecture](reports/Hanni%20modular%20architecture.md)
 keeps library logic independent of the UI and file format engines.
 
-Hanni targets Linux, Windows, and macOS, starting with Linux. See the
+Linux is the primary platform. A [Windows test build](docs/windows.md) has been
+[validated in a Windows 10 VM](reports/platform-validation.md). macOS is pending. See the
 [platform validation plan](ROADMAP.md#desktop-platforms) and the
 [MVP roadmap](ROADMAP.md).
 
@@ -161,7 +162,7 @@ headers, precise pagination and drawings may change or be omitted.
 Keep the matching `hanni-document` executable beside `hanni-desktop`.
 No office suite or network service is required.
 
-### Read comics, manga and webtoons (Linux)
+### Read comics, manga and webtoons
 
 Add an unencrypted CBZ (ZIP) or CBR (RAR) and press **Ctrl+R**. Hanni
 sorts page paths in natural order (2 before 10), uses the first page as
@@ -219,7 +220,7 @@ Keep the matching `hanni-kindle-book` executable next to `hanni-desktop`.
 The build above produces both. Decoding runs locally without Calibre or
 an Amazon account. Protected books are rejected.
 
-### Read a PDF inside Hanni (Linux)
+### Read a PDF inside Hanni
 
 Add an unprotected PDF up to 256 MiB and 10,000 pages. Hanni uses the
 embedded title and author when available, otherwise the filename supplies
@@ -247,7 +248,7 @@ beside the desktop binary with the corresponding system libraries installed
 ### Read an EPUB inside Hanni
 
 Select **Read in Hanni** or press **Ctrl+R**. TXT editions use their
-generated EPUB when available and otherwise open directly. The Linux reader displays the book in
+generated EPUB when available and otherwise open directly. The reader displays the book in
 the library window. Switch between **Publisher** and **Personal** with
 the toolbar or **Ctrl+D**. Both designs share the same text position.
 The original EPUB is never rewritten.
@@ -276,7 +277,7 @@ C++20, pkg-config and Qt 6 WebEngine Widgets development files (tested
 with Qt 6.12). Keep the helper beside `hanni-desktop` for distribution and
 install the matching Qt WebEngine runtime including QtWebEngineProcess.
 The helper has no visible window. Without this engine Hanni falls back
-to the basic passage reader. The full layout is currently Linux-only.
+to the basic passage reader. Windows test builds use the bundled Qt helpers.
 
 The renderer targets reflowable EPUB screen styles, not print pagination
 or fixed spreads. Unsupported fonts and proprietary styles can differ.

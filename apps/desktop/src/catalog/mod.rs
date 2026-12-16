@@ -23,6 +23,7 @@ pub mod formats;
 mod import;
 pub use import::ImportPlan;
 pub mod fixed;
+pub mod helpers;
 pub mod notebook;
 pub mod publisher;
 pub mod reading;
@@ -257,7 +258,10 @@ impl Catalog {
         }
         let lock = File::options()
             .create(true)
-            .append(true)
+            // Windows cannot lock a file opened only for append.
+            .read(true)
+            .write(true)
+            .truncate(false)
             .open(root.join(".hanni.lock"))?;
         lock.try_lock().map_err(|e| match e {
             fs::TryLockError::WouldBlock => Error::Busy,

@@ -122,7 +122,9 @@ fn reconnect_after_interrupted_write_cleans_only_owned_stage() {
     let detached = d.path().join("detached");
     fs::create_dir(&folder).unwrap();
     let result = db.export_file(&id, None, &folder, "Copy", |p| {
-        if p > 0 {
+        // Windows prevents renaming the parent of an open file. Simulate
+        // detachment just after the read-back handle closes, before publication.
+        if p >= if cfg!(windows) { 100 } else { 1 } {
             fs::rename(&folder, &detached).unwrap();
             return false;
         }

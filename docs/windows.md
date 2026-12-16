@@ -1,0 +1,56 @@
+# Building the Windows test bundle
+
+This is a developer build for x86-64. Keep the bundle together. A Rust-only
+build is insufficient: the reader and conversion pipeline rely on sibling
+executables, platform plugins, codecs and Qt WebEngine data.
+
+## Assemble
+
+1. In a Visual Studio developer terminal with stable Rust and a Windows SDK,
+   build the workspace from the repository root. Use the MSVC Rust target.
+   The static CRT avoids depending on a separately installed VC runtime.
+
+   ```powershell
+   $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '-Ctarget-feature=+crt-static'
+   cargo build --locked --release --workspace --bins --target x86_64-pc-windows-msvc
+   New-Item -ItemType Directory -Path build\win
+   Copy-Item target\x86_64-pc-windows-msvc\release\hanni-*.exe build\win
+   ```
+
+2. In an MSYS2 UCRT64 shell, install the matching toolchain and libraries:
+
+   ```sh
+   pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,python,qt6-base,qt6-imageformats,qt6-webengine,poppler-qt6,libarchive}
+   python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
+   ```
+
+   Use one consistent prefix. The helpers communicate over binary pipes;
+   the Rust and C++ runtimes never share objects. To stage already compiled
+   helpers from another build host, add `--stage-only`. Use a fresh output
+   directory to avoid carrying stale DLLs from an earlier Qt installation.
+
+3. If using the offline dictionary, include `wordnet.zip` and its license
+   as described in the [README](../README.md). OCR separately needs a local
+   Tesseract executable and the chosen trained data. Direct libmtp access to
+   Kindle devices is Linux-specific.
+
+## Verify
+
+In PowerShell, use a folder of distinct, unprotected test files (one per
+format, no unrelated files). The script uses a fresh Unicode library path,
+checks conversion provenance and rehashes inputs and managed copies. It
+deletes only its own temporary library.
+
+```powershell
+.\apps\desktop\tests\routes.ps1 -Bin .\build\win -Samples .\samples -AllTargets
+.\build\win\hanni-desktop.exe "$env:TEMP\Hanni QA" .\samples\test.epub
+```
+
+Confirm the import, close the app, reopen the same library, search by title,
+read with Ctrl+R, turn a page, and return with Escape. Check Ctrl+O, then
+repeat with a PDF and comic. Record rendering separately from CLI results.
+For builds with precompiled Rust integration tests, put the test executables
+in the bundle so they resolve the same helpers as the application.
+
+See [platform validation](../reports/platform-validation.md) for the
+environment actually tested. A staging directory is not an installer.

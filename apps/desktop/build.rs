@@ -4,6 +4,7 @@ use std::{env, path::PathBuf, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=src/kindle.c");
+    println!("cargo:rerun-if-changed=src/helper_io.h");
     println!("cargo:rerun-if-env-changed=CC");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "linux" {
         return;

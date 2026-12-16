@@ -219,7 +219,7 @@ fn epub_to_kf8_preserves_navigation_source_and_verified_export() {
     let receipt = db
         .export_file(&id, Some(&kf), &out, "Test", |_| true)
         .unwrap();
-    assert_eq!(receipt.path, out.join("Test.azw3"));
+    assert_eq!(receipt.path, out.join("Test.azw3").canonicalize().unwrap());
     assert_eq!(fs::read(&copy).unwrap(), fs::read(receipt.path).unwrap());
     assert_eq!(db.verified_azw3(&id, &kf).unwrap().1, receipt.sha256);
     let mut imported = Catalog::open(&dir.path().join("kf8")).unwrap();
