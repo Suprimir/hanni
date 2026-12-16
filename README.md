@@ -194,8 +194,12 @@ session expires, check the connection again.
 The tested reader rejected renaming. Hanni creates the final file directly,
 so interruption may leave an incomplete file. Reconnect, choose **Check
 again** and retry the same name. Hanni verifies identical files without
-uploading twice. If the file differs, choose another name. Hanni does not
-delete files from the reader. Cancel before sending; an active upload
+uploading twice. For a retry within 24 hours on the same computer, Hanni
+checks the reader, destination, object handle, source hash and every
+byte of a nonempty partial against the source. If they match its pending
+upload, it deletes that partial and sends the entire book again. Otherwise
+it preserves the conflict; choose another name. This recovery path has
+been tested with simulated MTP. Cancel before sending; an active upload
 cannot be canceled safely.
 
 Keep `hanni-mtp` beside the packaged executable. Native Linux builds

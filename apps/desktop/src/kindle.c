@@ -1,5 +1,6 @@
 // Private Linux helper. One bounded MTP session per request. Keep libmtp's
 // diagnostics (which may include device identifiers) off the protocol pipe.
+#include <errno.h>
 #include <glib.h>
 #include <inttypes.h>
 #include <libmtp.h>
@@ -7,6 +8,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 enum result {
@@ -35,11 +38,11 @@ static char *key(const char *name) {
 struct entry {
     uint32_t id;
     uint64_t size;
-    bool folder;
+    bool folder, exact;
 };
 
 // Enumerate only the requested directory. An ambiguous listing is not an
-// empty directory. Never overwrite, rename or delete an existing object.
+// empty directory.
 static int lookup(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name, struct entry *out) {
     g_autofree char *wanted = key(name);
     if (!wanted)
@@ -56,7 +59,8 @@ static int lookup(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name, st
         else if (!strcmp(wanted, candidate)) {
             if (out->id || !f->item_id)
                 status = LIST;
-            *out = (struct entry){f->item_id, f->filesize, f->filetype == LIBMTP_FILETYPE_FOLDER};
+            *out = (struct entry){f->item_id, f->filesize, f->filetype == LIBMTP_FILETYPE_FOLDER,
+                                  !strcmp(name, f->filename)};
         }
         LIBMTP_destroy_file_t(f);
         f = next;
@@ -83,30 +87,105 @@ static uint16_t compare_chunk(void *params, void *opaque, uint32_t len, unsigned
     return LIBMTP_HANDLER_RETURN_OK;
 }
 
+// A handle alone is not a persistent identity. Require the same reader,
+// destination, source, recent create receipt and a complete prefix readback.
+static char *journal_path(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name) {
+    g_autofree char *serial = LIBMTP_Get_Serialnumber(dev);
+    if (!serial || strlen(serial) < 6 || strspn(serial, "0 ") == strlen(serial))
+        return NULL;
+    g_autofree char *identity =
+        g_strdup_printf("v1:%zu:%s:%u:%" PRIu64 ":%u:%s", strlen(serial), serial, dev->storage->id,
+                        dev->storage->MaxCapacity, parent, name);
+    g_autofree char *key = g_compute_checksum_for_string(G_CHECKSUM_SHA256, identity, -1);
+    g_autofree char *dir = g_build_filename(g_get_user_state_dir(), "hanni", "mtp", NULL);
+    if (g_mkdir_with_parents(dir, 0700))
+        return NULL;
+    return g_build_filename(dir, key, NULL);
+}
+
+struct upload {
+    LIBMTP_file_t *file;
+    const unsigned char *data;
+    size_t offset;
+    const char *path;
+    const char *digest;
+};
+
+static uint16_t supply(void *params, void *ctx, uint32_t requested, unsigned char *out,
+                       uint32_t *used) {
+    (void)params;
+    struct upload *u = ctx;
+    // libmtp assigns the new handle before requesting the first payload byte.
+    if (!u->offset && u->path && u->file->item_id && u->file->item_id != UINT32_MAX) {
+        g_autofree char *record = g_strdup_printf("%u:%s", u->file->item_id, u->digest);
+        // If state is unavailable the upload can still succeed, but a partial
+        // will be treated as a conflict on retry.
+        g_file_set_contents_full(u->path, record, -1,
+                                 G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE, 0600,
+                                 NULL);
+    }
+    *used = MIN(requested, u->file->filesize - u->offset);
+    memcpy(out, u->data + u->offset, *used);
+    u->offset += *used;
+    return LIBMTP_HANDLER_RETURN_OK;
+}
+
+static int clear_partial(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name,
+                         struct entry target, const unsigned char *data, size_t size,
+                         const char *path, const char *digest) {
+    if (!path || !target.exact || target.id == UINT32_MAX || !target.size || target.size >= size)
+        return NAME_TAKEN;
+    g_autofree char *expected = g_strdup_printf("%u:%s", target.id, digest);
+    g_autofree char *record = NULL;
+    struct stat st;
+    time_t now = time(NULL);
+    gsize length;
+    if (lstat(path, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+        st.st_size != (off_t)strlen(expected) || st.st_mtime > now || now - st.st_mtime > 86400 ||
+        !g_file_get_contents(path, &record, &length, NULL) || length != strlen(expected) ||
+        memcmp(record, expected, length))
+        return NAME_TAKEN;
+    if (dev->storage->FreeSpaceInBytes < size + 1048576)
+        return FULL;
+    struct compare c = {data, target.size, false};
+    if (LIBMTP_Get_File_To_Handler(dev, target.id, compare_chunk, &c, NULL, NULL) || c.left)
+        return UNCERTAIN;
+    if (c.different)
+        return NAME_TAKEN;
+    struct entry current;
+    if (lookup(dev, parent, name, &current) || current.id != target.id || current.folder ||
+        !current.exact || current.size != target.size)
+        return CHANGED;
+    if (LIBMTP_Delete_Object(dev, target.id) || lookup(dev, parent, name, &current) || current.id)
+        return UNCERTAIN;
+    return OK;
+}
+
 static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name,
-                        const unsigned char *data, size_t size, LIBMTP_filetype_t type) {
+                        const unsigned char *data, size_t size, LIBMTP_filetype_t type,
+                        const char *digest) {
     struct entry target;
     int rc = lookup(dev, parent, name, &target);
     if (rc)
         return rc;
+    g_autofree char *path = digest ? journal_path(dev, parent, name) : NULL;
     bool existing = target.id != 0;
-    if (existing && (target.folder || target.size != size))
+    if (existing && target.folder)
         return NAME_TAKEN;
+    if (existing && target.size != size) {
+        rc = clear_partial(dev, parent, name, target, data, size, path, digest);
+        if (rc)
+            return rc;
+        existing = false;
+    }
     if (!existing) {
         if (dev->storage->FreeSpaceInBytes < size + 1048576)
             return FULL;
-        FILE *stage = tmpfile();
-        if (!stage)
+        if (path && unlink(path) && errno != ENOENT)
             return INVALID_INPUT;
-        if (fwrite(data, 1, size, stage) != size || fflush(stage) || fseek(stage, 0, SEEK_SET)) {
-            fclose(stage);
-            return INVALID_INPUT;
-        }
         LIBMTP_file_t *file = LIBMTP_new_file_t();
-        if (!file) {
-            fclose(stage);
+        if (!file)
             return INVALID_INPUT;
-        }
         file->storage_id = dev->storage->id;
         file->parent_id = parent;
         file->filename = g_strdup(name);
@@ -114,10 +193,10 @@ static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *na
         file->filesize = size;
         // The tested Paperwhite rejects SetObjectPropValue (rename). Issue
         // one create, never a second upload to the same name after failure.
-        int sent = LIBMTP_Send_File_From_File_Descriptor(dev, fileno(stage), file, NULL, NULL);
+        struct upload u = {file, data, 0, path, digest};
+        int sent = LIBMTP_Send_File_From_Handler(dev, supply, &u, file, NULL, NULL);
         uint32_t created = file->item_id;
         LIBMTP_destroy_file_t(file);
-        fclose(stage);
         if (sent || !created || lookup(dev, parent, name, &target) || target.id != created ||
             target.folder || target.size != size)
             return UNCERTAIN;
@@ -127,6 +206,8 @@ static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *na
         return UNCERTAIN;
     if (c.different)
         return existing ? NAME_TAKEN : UNCERTAIN;
+    if (path)
+        unlink(path);
     return existing ? SAME : OK;
 }
 
@@ -172,7 +253,7 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
     if (strcmp(hash, actual))
         return INVALID_INPUT;
     int result = put_verified(dev, docs, name, data, size,
-                              azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT);
+                              azw3 ? LIBMTP_FILETYPE_UNKNOWN : LIBMTP_FILETYPE_TEXT, actual);
     if (result != OK && result != SAME)
         return result;
     fprintf(reply, "%s\n", actual);
@@ -184,7 +265,7 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
             system_dir.folder && !lookup(dev, system_dir.id, "thumbnails", &cache) &&
             cache.folder) {
             int status =
-                put_verified(dev, cache.id, filename, jpeg, jpeg_size, LIBMTP_FILETYPE_JPEG);
+                put_verified(dev, cache.id, filename, jpeg, jpeg_size, LIBMTP_FILETYPE_JPEG, NULL);
             if (status == OK || status == SAME) {
                 g_autofree char *digest =
                     g_compute_checksum_for_data(G_CHECKSUM_SHA256, jpeg, jpeg_size);
@@ -202,7 +283,7 @@ static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, bool s
     struct entry docs;
     if (lookup(dev, LIBMTP_FILES_AND_FOLDERS_ROOT, "documents", &docs) || !docs.id || !docs.folder)
         return LIST;
-    // A reconnection requires a fresh review. No serial number is requested.
+    // A reconnection requires a fresh review.
     char token[80];
     snprintf(token, sizeof token, "%u:%u:%u:%" PRIu64, bus, number, dev->storage->id,
              dev->storage->MaxCapacity);

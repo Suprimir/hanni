@@ -32,7 +32,7 @@ static LIBMTP_file_t *documents(void) {
         }
         LIBMTP_file_t *f = LIBMTP_new_file_t();
         f->filename = strdup(objects[i]);
-        f->item_id = 100 + i;
+        f->item_id = scenario("changed-id") ? 200 + i : 100 + i;
         f->filesize = st.st_size;
         f->filetype = LIBMTP_FILETYPE_UNKNOWN;
         f->next = head;
@@ -41,7 +41,19 @@ static LIBMTP_file_t *documents(void) {
     return head;
 }
 
-static int upload(int fd, LIBMTP_file_t *f) {
+char *LIBMTP_Get_Serialnumber(LIBMTP_mtpdevice_t *dev) {
+    if (!getenv("FAKE_READER") || scenario("no-serial"))
+        return NULL;
+    return strdup(scenario("other-reader") ? "reader-2" : "reader-1");
+}
+int LIBMTP_Delete_Object(LIBMTP_mtpdevice_t *dev, uint32_t id) {
+    if (scenario("delete-failed"))
+        return -1;
+    if (!getenv("FAKE_READER") || id != 100 || (!scenario("normal") && !scenario("disconnect")))
+        abort();
+    return unlink(objects[0]);
+}
+static int upload(MTPDataGetFunc get, void *ctx, LIBMTP_file_t *f) {
     size_t i = 0;
     while (i < OBJECTS && strcmp(objects[i], f->filename))
         i++;
@@ -57,8 +69,9 @@ static int upload(int fd, LIBMTP_file_t *f) {
     size_t left = f->filesize * percent / 100;
     while (left) {
         unsigned char chunk[16384];
-        ssize_t n = read(fd, chunk, left < sizeof chunk ? left : sizeof chunk);
-        if (n <= 0 || fwrite(chunk, 1, n, out) != (size_t)n)
+        uint32_t n = 0;
+        if (get(NULL, ctx, left < sizeof chunk ? left : sizeof chunk, chunk, &n) || !n ||
+            fwrite(chunk, 1, n, out) != (size_t)n)
             abort();
         left -= n;
     }
@@ -155,17 +168,21 @@ LIBMTP_file_t *LIBMTP_Get_Files_And_Folders(LIBMTP_mtpdevice_t *dev, uint32_t st
     }
     return f;
 }
-int LIBMTP_Send_File_From_File_Descriptor(LIBMTP_mtpdevice_t *dev, int fd, LIBMTP_file_t *f,
-                                          LIBMTP_progressfunc_t cb, const void *arg) {
+int LIBMTP_Send_File_From_Handler(LIBMTP_mtpdevice_t *dev, MTPDataGetFunc get, void *ctx,
+                                  LIBMTP_file_t *f, LIBMTP_progressfunc_t cb, const void *arg) {
     if (getenv("FAKE_READER"))
-        return upload(fd, f);
+        return upload(get, ctx, f);
     if (f->parent_id == 31) {
         if (!scenario("cover") || f->filetype != LIBMTP_FILETYPE_JPEG ||
             strcmp(f->filename, "thumbnail_123456ABCD_EBOK_portrait.jpg"))
             abort();
     } else if (filename || f->parent_id != 10 || f->storage_id != 3 || f->filesize > sizeof bytes)
         abort();
-    size = read(fd, bytes, sizeof bytes);
+    f->item_id = 20;
+    uint32_t got;
+    if (get(NULL, ctx, sizeof bytes, (unsigned char *)bytes, &got))
+        abort();
+    size = got;
     filename = strdup(f->filename);
     f->item_id = 20;
     if (scenario("corrupt"))

@@ -8,6 +8,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Recover matching interrupted Kindle book uploads when retrying the same
+  filename within 24 hours on Linux.
 - Use a stable per-source Kindle key for new AZW3 conversions and send a
   verified library thumbnail alongside the book when available.
 

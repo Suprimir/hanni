@@ -132,7 +132,8 @@ confirm the intended reading benefit.
 - [x] Verify desktop TXT upload and readback on the physical Paperwhite.
 - [x] Simulate interrupted MTP writes and retries with persistent storage
   at 10%, 25%, 50%, 75% and 99%. See [results](reports/export-validation.md#repeated-interruption-tests--simulated-mtp).
-- [ ] Recover incomplete MTP objects without deleting unrelated files.
+- [x] Recover matching partial books on same-name retry in simulated MTP.
+- [ ] Validate interrupted transfers and same-name retry on the Paperwhite.
 
 **Exit:** Exported hashes match the selected files. Test collisions, full
 storage, permission denial, cancellation, and interrupted writes. Require

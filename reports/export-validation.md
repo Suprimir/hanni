@@ -214,7 +214,7 @@ native EPUB support, formatting fidelity or on-device rendering.
 ### Repeated interruption tests — simulated MTP
 
 Run `python3 apps/desktop/tests/kindle.py` on Linux with a C compiler,
-pkg-config and the libmtp and GLib development files. The 18 baseline
+pkg-config and the libmtp and GLib development files. Before recovery was implemented, the 18 baseline
 cases and 15 persistent scenarios passed. The production helper is linked
 to a fake transport whose temporary files survive helper restarts. An
 openat/ioctl trace of the suite showed no USB device opens or USB ioctls.
@@ -233,3 +233,20 @@ Lost acknowledgement after writing all bytes and a readback interruption
 both allowed a fresh session to verify the complete object without a
 second upload. These cases do not establish how a physical reader handles
 interruption or simulate termination of the entire desktop.
+
+### Same-name recovery — simulated MTP
+
+The updated suite uses the libmtp data callback to interrupt transfers
+after creation. For all ten percentage cuts and mid-write ENOSPC, a fresh
+review and same-name retry replaced the matching prefix, verified all
+4,000,000 bytes and cleared the receipt. A second interruption during
+recovery also recovered. A further retry recognized the complete copy.
+The unrelated object stayed unchanged.
+
+Negative checks include a missing or expired receipt, different reader,
+missing serial, changed handle, changed source with the same prefix,
+empty or modified partial, insufficient space, failed readback and failed
+deletion. The helper did not publish a success receipt for these failures.
+MTP handles can change or be reused. Recovery requires a matching handle
+and prefix but cannot distinguish an identical replacement with a reused
+handle. The real Paperwhite's behavior after a cable pull remains untested.

@@ -34,7 +34,12 @@ On Linux, Send to Kindle starts a local helper to inspect USB devices,
 storage and the documents folder. The helper receives the chosen name and
 verified TXT or AZW3 through a local pipe, then compares the reader's copy
 with the source. Hanni does not save the device listing or serial number
-in the catalog or contact Amazon.
+in the catalog or contact Amazon. For interrupted book transfers, it uses
+a hash of the reader serial and destination as a local filename under
+`$XDG_STATE_HOME/hanni/mtp` (normally `~/.local/state/hanni/mtp`). The
+record contains an MTP object handle and source SHA-256. It is removed
+after verification. Abandoned records are ignored after 24 hours and
+can be deleted to disable recovery of those transfers.
 
 For new AZW3 conversions Hanni derives the Kindle identifier from the
 first ten hexadecimal characters of the source SHA-256. On USB transfer

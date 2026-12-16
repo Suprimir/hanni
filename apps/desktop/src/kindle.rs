@@ -109,7 +109,7 @@ impl State {
 
 const MISSING: &str =
     "Kindle support is unavailable. Install libmtp and GLib, and keep hanni-mtp beside Hanni.";
-const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and retry the same name to check for a completed copy. If a partial file remains, use another name.";
+const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and retry the same book and filename within 24 hours. Hanni checks for a complete copy or restarts a matching interrupted upload.";
 
 fn helper() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|_| MISSING)?;

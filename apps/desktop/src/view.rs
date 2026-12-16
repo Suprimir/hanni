@@ -673,7 +673,7 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                         .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
                         .build(&Kit::neutral(s.dark)).key("kindle-name").description(format!("{info}. {reason}")))
                     .child(line(format!("{dest}  ·  {} bytes",if ext=="azw3"{k.book.generated_size.unwrap_or_default()}else{k.book.source_size})))
-                    .child(line("Keep USB connected until verification finishes. An interrupted transfer may leave an incomplete file.".into()))
+                    .child(line("Keep USB connected until verification finishes. Retrying replaces a verified partial copy of this book.".into()))
                     .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
                     .child(action("kindle-close","Cancel",p,State::close_kindle));
             }

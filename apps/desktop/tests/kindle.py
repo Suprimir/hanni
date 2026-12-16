@@ -69,11 +69,11 @@ with tempfile.TemporaryDirectory() as tmp:
             original = root / "Other.azw3"
             original.write_bytes(b"unrelated")
             target = root / "Test.azw3"
-            env = dict(os.environ, FAKE_READER="1", SCENARIO="normal", CUT="100")
+            env = dict(os.environ, XDG_STATE_HOME=str(root/"state"), FAKE_READER="1", SCENARIO="normal", CUT="100")
 
             def send(status, fault="normal", percent=100, name=target.name,
-                     reviewed=token, body=data):
-                payload = b"\n".join([reviewed, name.encode(), checksum, body])
+                     reviewed=token, body=data, digest=checksum):
+                payload = b"\n".join([reviewed, name.encode(), digest, body])
                 result = subprocess.run(
                     [exe, "session"], cwd=root, input=payload, capture_output=True,
                     env=dict(env, SCENARIO=fault, CUT=str(percent)), timeout=15)
@@ -98,18 +98,45 @@ with tempfile.TemporaryDirectory() as tmp:
             fresh = subprocess.check_output([exe, "probe"], env=env, cwd=root).split()[0]
             assert fresh != token
             if 0 < expected < len(data):
-                send(7, reviewed=fresh)
-                assert target.read_bytes() == data[:expected]
-                retry = root / "Retry.azw3"
-                send(0, name=retry.name, reviewed=fresh)
-                outcome = "same name blocked; partial retained; new name verified"
+                retry = target
+                if case == "disconnect" and cut == 50:
+                    state = root / "state/hanni/mtp"
+                    receipt, = state.iterdir()
+                    record = receipt.read_bytes()
+                    assert checksum in record and b"reader" not in record
+                    for fault, status in (("other-reader", 7), ("no-serial", 7),
+                                          ("changed-id", 7), ("full", 8), ("read-loss", 9),
+                                          ("delete-failed", 9)):
+                        send(status, fault, reviewed=fresh)
+                        assert target.read_bytes() == data[:expected]
+                    changed = data[:-1] + bytes([data[-1] ^ 1])
+                    send(7, reviewed=fresh, body=changed,
+                         digest=hashlib.sha256(changed).hexdigest().encode())
+                    assert target.read_bytes() == data[:expected]
+                    receipt.unlink()
+                    send(7, reviewed=fresh)
+                    receipt.write_bytes(record)
+                    os.utime(receipt, (1, 1))
+                    send(7, reviewed=fresh)
+                    receipt.write_bytes(record)
+                    target.write_bytes(data[:expected-1] + bytes([data[expected-1] ^ 1]))
+                    send(7, reviewed=fresh)
+                    assert target.read_bytes() != data[:expected]
+                    target.write_bytes(b"")
+                    send(7, reviewed=fresh)
+                    target.write_bytes(data[:expected])
+                    send(9, "disconnect", 25, reviewed=fresh)
+                    assert target.read_bytes() == data[:len(data)//4]
+                send(0, reviewed=fresh)
+                outcome = "same name recovered and verified"
             else:
                 retry = target
                 send(11 if expected else 0, reviewed=fresh)
                 outcome = "complete copy recognized" if expected else "clean retry verified"
             send(11, name=retry.name, reviewed=fresh)
             assert hashlib.sha256(retry.read_bytes()).hexdigest().encode() == checksum
-            assert set(root.iterdir()) == {original, target, retry}
+            assert set(root.iterdir()) == {original, target, root/"state"}
+            assert not list((root/"state/hanni/mtp").iterdir())
             print(f"{case} {cut}%: {expected} bytes left; {outcome}")
 
     for point in (10, 25, 50, 75, 99):
