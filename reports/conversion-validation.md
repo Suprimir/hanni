@@ -85,7 +85,7 @@ and the receipt SHA-256 matched the folder export. The USB address
 remained unchanged through verification. The owner confirmed indexing,
 author, chapter navigation, images, formatting and adjustable font and
 size. The library thumbnail remained absent in airplane mode after sleep
-and wake. Offline reopening after restart has not been checked.
+and wake.
 
 The embedded cover and the library thumbnail are distinct. Hanni 0.6.0
 writes only the book. Calibre's [MTP driver](https://github.com/kovidgoyal/calibre/blob/master/src/calibre/devices/mtp/driver.py#L679-L756)
@@ -120,7 +120,10 @@ unchanged. The owner confirmed that the new cover appeared after the
 first disconnect, without reconnecting, and the earlier book retained
 its correct cover. The owner also confirmed navigation throughout the
 new book's contents and correct display of images and formatting.
-Reopening AZW3 after an offline restart remains to be tested.
+
+After restarting the Paperwhite 12 (firmware `5.18.5.0.1`) in airplane
+mode, the owner confirmed that both AZW3 books retained their respective
+library covers and reopened successfully.
 
 Run `cargo test --workspace --locked --offline` and
 `python3 apps/desktop/tests/kindle.py`. The tests include schema 4 to 5
