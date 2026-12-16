@@ -18,6 +18,8 @@ pub struct Tools {
     pub hits: Matches,
     pub message: String,
     pub definition: String,
+    pub preview: Vec<[f32; 4]>,
+    pub dragging: bool,
     pub pick: Option<[f32; 4]>,
     pub flash: Option<(i32, i32)>,
     pub minutes: usize,
@@ -36,6 +38,8 @@ impl Tools {
             hits: Matches::default(),
             message: String::new(),
             definition: String::new(),
+            preview: Vec::new(),
+            dragging: false,
             pick: None,
             flash: None,
             minutes: 0,
@@ -72,7 +76,21 @@ impl Layout {
             color: 0,
         }
     }
+    pub fn preview_selection(&mut self, points: [f32; 4]) {
+        self.tools.dragging = true;
+        self.tools.pick = Some(points);
+        self.request("preview", 0);
+    }
+    pub fn clear_selection(&mut self) {
+        self.tools.dragging = false;
+        self.tools.preview.clear();
+        self.tools.pick = None;
+        if matches!(self.pending, Some(("preview", _))) {
+            self.pending = None;
+        }
+    }
     pub fn select(&mut self, points: [f32; 4]) {
+        self.clear_selection();
         self.tools.pick = Some(points);
         self.request("select", 0);
     }

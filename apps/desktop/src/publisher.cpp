@@ -174,8 +174,24 @@ class Renderer : public QObject {
                     fail();
                     return;
                 }
+                auto bytes = report.toJson(QJsonDocument::Compact);
+                const auto size = qToBigEndian(quint32(bytes.size()));
+                if (fwrite(&size, 4, 1, stdout) != 1 ||
+                    fwrite(bytes.constData(), bytes.size(), 1, stdout) != 1) {
+                    fail();
+                    return;
+                }
+                if (command["op"] == "preview") {
+                    if (fflush(stdout)) {
+                        fail();
+                        return;
+                    }
+                    watchdog.stop();
+                    input.setEnabled(true);
+                    return;
+                }
                 // Let the compositor present the updated layout before capture.
-                QTimer::singleShot(fresh ? 125 : 35, this, [this, report] {
+                QTimer::singleShot(fresh ? 125 : 35, this, [this] {
                     fresh = false;
                     const auto image =
                         view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
@@ -183,11 +199,7 @@ class Renderer : public QObject {
                         fail();
                         return;
                     }
-                    auto bytes = report.toJson(QJsonDocument::Compact);
-                    const auto size = qToBigEndian(quint32(bytes.size()));
-                    if (fwrite(&size, 4, 1, stdout) != 1 ||
-                        fwrite(bytes.constData(), bytes.size(), 1, stdout) != 1 ||
-                        fwrite(image.constBits(), image.sizeInBytes(), 1, stdout) != 1 ||
+                    if (fwrite(image.constBits(), image.sizeInBytes(), 1, stdout) != 1 ||
                         fflush(stdout)) {
                         fail();
                         return;

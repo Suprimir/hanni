@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.8.0-alpha.4** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.8.0-alpha.5** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
@@ -144,7 +144,8 @@ estimates. All are local to this edition and available offline.
 - Ctrl+B toggles a bookmark. Ctrl+N adds a note at the current position.
   Select a notebook entry to return to it, or use Edit, Remove and Undo
   removal. Undo is available for the last removal until the book closes.
-- Drag across text to select up to 4,096 UTF-16 units. Right-click a word
+- Drag across text to select up to 4,096 UTF-16 units. The blue preview
+  follows the selected words. Release to review the full excerpt. Right-click a word
   to select it. Pick Amber, Green, Blue or Rose, optionally enter a note,
   then press Enter or Save. Highlights follow the text across reflow.
 - Ctrl+F searches the book. Enter a word or phrase, press Enter and Tab

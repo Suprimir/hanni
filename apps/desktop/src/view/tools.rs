@@ -215,7 +215,7 @@ fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
             25.,
             p,
         ))
-        .child(prose(&mark.quote.chars().take(350).collect::<String>(), p));
+        .child(prose(&mark.quote, p));
     if mark.color != 0 {
         let mut colors = row().gap(4.);
         for (i, (name, color)) in [

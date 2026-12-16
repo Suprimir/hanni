@@ -280,6 +280,7 @@ impl State {
     pub fn reading_panel(&mut self, panel: Panel, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
         if let Some(l) = &mut r.layout {
+            l.clear_selection();
             if r.panel == Panel::Text {
                 l.tools.record()
             }
@@ -376,6 +377,10 @@ impl State {
         let panel = r.panel;
         if let Some(l) = self.layout_mut() {
             match key {
+                Key::Escape if l.tools.dragging => {
+                    l.clear_selection();
+                    tx.cancel_pointer();
+                }
                 Key::Escape => self.reading_back(tx),
                 _ if matches!(panel, Panel::Note | Panel::Dictionary | Panel::Find) => {
                     return false;

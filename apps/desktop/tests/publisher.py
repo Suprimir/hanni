@@ -55,6 +55,8 @@ def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
     process.stdin.flush()
     length, = struct.unpack(">I", process.stdout.read(4))
     report = json.loads(process.stdout.read(length))
+    if op == "preview":
+        return report, None  # Geometry only, no RGBA transfer during a drag.
     image = process.stdout.read(4 * width * height)
     assert len(image) == 4 * width * height
     assert len(set(image[::4])) > 2, "Blank page"
@@ -82,7 +84,17 @@ def check_layout(binary):
         assert first["links"][0][-1] == "s40"
         assert first["page"] == 1 and first["count"] > 2
         x, y, right, bottom = first["links"][0][:4]
-        selected, _ = viewport(proc, "select", pick=[x+1, y+4, right-1, bottom-4])
+        points = [x+1, y+4, right-1, bottom-4]
+        short, _ = viewport(proc, "preview", pick=[x+1, y+4, x+12, y+4])
+        preview, _ = viewport(proc, "preview", pick=points)
+        reverse, _ = viewport(proc, "preview", pick=points[2:] + points[:2])
+        assert preview == reverse and preview["boxes"]
+        assert short["boxes"][0][2] < preview["boxes"][0][2]
+        multiline, _ = viewport(proc, "preview", pick=[x+1, y+4, right, bottom+60])
+        assert len(multiline["boxes"]) > 1
+        selected, _ = viewport(proc, "select", pick=points)
+        assert preview["selection"] == selected["selection"]
+        print("Drag preview: expanding, reverse, multiline and release ranges passed")
         a, b, quote = selected["selection"]
         assert quote == "Go to second half", selected
         for color, rgb in enumerate(["ffe184", "9fe1b6", "a5d5ff", "ffb7ce"], 1):

@@ -588,14 +588,17 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             }
             true
         })
-        .on_drag(|s: &mut State, d, _| {
-            if matches!(d.phase, rune::Phase::Up)
-                && !d.cancelled()
-                && d.dx.hypot(d.dy) > 5.
-                && let Some(l) = s.layout_mut()
-            {
-                l.select([d.start_x, d.start_y, d.x, d.y]);
+        .on_drag(|s: &mut State, d, tx| {
+            let Some(l) = s.layout_mut() else { return };
+            let points = [d.start_x, d.start_y, d.x, d.y];
+            if d.cancelled() || d.dx.hypot(d.dy) <= 5. {
+                l.clear_selection();
+            } else if matches!(d.phase, rune::Phase::Move) {
+                l.preview_selection(points);
+            } else if matches!(d.phase, rune::Phase::Up) {
+                l.select(points);
             }
+            tx.instant();
         })
         .on_secondary_press_local(|s: &mut State, at, _| {
             if let Some(l) = s.layout_mut() {
@@ -625,6 +628,14 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         surface = surface
             .center()
             .child(label("Preparing book…", 17., p.soft))
+    }
+    for (i, [x, y, w, h]) in l.tools.preview.iter().copied().enumerate() {
+        surface = surface.child(
+            el().key(format!("selection-{i}"))
+                .absolute(x, y)
+                .size(w, h)
+                .fill(Color::srgb(0x3789ef).alpha(0.40)),
+        );
     }
     if l.full {
         return surface;

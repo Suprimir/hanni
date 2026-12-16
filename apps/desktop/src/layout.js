@@ -3,6 +3,55 @@
 (q => {
   const root = document.documentElement, body = document.body;
   const w = innerWidth, h = innerHeight;
+  const nodes = [];
+  let length = 0;
+  const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node=walker.currentNode;
+    nodes.push({node,start:length});
+    length+=node.length;
+  }
+  function span(start,end) {
+    const a=nodes.find(t=>t.start+t.node.length>start);
+    const b=nodes.find(t=>t.start+t.node.length>=end);
+    if(!a||!b||start<0||end<=start)return;
+    const r=document.createRange();
+    r.setStart(a.node,start-a.start);r.setEnd(b.node,end-b.start);
+    return r;
+  }
+  let selection=null;
+  if(q.pick){
+    const caret=(x,y)=>{
+      const r=document.caretRangeFromPoint(Math.max(0,Math.min(w-1,x)),Math.max(0,Math.min(h-1,y)));
+      const part=nodes.find(t=>t.node===r?.startContainer);
+      return part?{offset:part.start+r.startOffset,lo:part.start,hi:part.start+part.node.length}:null;
+    };
+    const [x,y,u,v]=q.pick;
+    const a=caret(x,y),b=caret(u,v);
+    if(a!==null && b!==null){
+      const raw=body.textContent;
+      const [first,last]=a.offset<=b.offset?[a,b]:[b,a];
+      let lo=first.offset,hi=last.offset;
+      const letter=c=>!!c && /[\p{L}\p{M}\p{N}’'-]/u.test(c);
+      while(lo>first.lo && letter(raw[lo-1]))lo--;
+      while(hi<last.hi && letter(raw[hi]))hi++;
+      while(lo<hi && /\s/u.test(raw[lo]))lo++;
+      while(hi>lo && /\s/u.test(raw[hi-1]))hi--;
+      if(hi>lo && hi-lo<=4096)selection=[lo,hi,raw.slice(lo,hi)];
+    }
+  }
+  // Preview and release use exactly the same word boundaries. While dragging,
+  // return only the selected line boxes; the page itself does not change.
+  if(q.op==='preview'){
+    const boxes=[];
+    const selected=selection && span(selection[0],selection[1]);
+    if(selected)for(const rect of selected.getClientRects()){
+      const x=Math.max(0,rect.left),y=Math.max(0,rect.top);
+      const width=Math.min(w,rect.right)-x,height=Math.min(h,rect.bottom)-y;
+      if(width>0 && height>0)boxes.push([x,y,width,height]);
+    }
+    return {boxes,selection};
+  }
   const [original, pages, size, sans, margin, theme, leading, spacing] = q.style;
   const side = Math.min(w / 5, [16, 40, 76][margin]);
   const inset = Math.max(side, (w - [960, 760, 610][margin]) / 2);
@@ -46,14 +95,6 @@
   const axis = rect => pages ? rect.left + scrollX : rect.top + scrollY;
   const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : n;
   const range = document.createRange();
-  const nodes = [];
-  let length = 0;
-  const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const node=walker.currentNode;
-    nodes.push({node,start:length});
-    length+=node.length;
-  }
   function locate(offset) {
     const part=nodes.find(t=>t.start+t.node.length>offset);
     if (!part) return 0;
@@ -126,38 +167,9 @@
   }
   // CSS Highlights leave the publisher DOM, pagination and offsets intact.
   const marked=[[],[],[],[],[],[]];
-  function span(start,end) {
-    const a=nodes.find(t=>t.start+t.node.length>start);
-    const b=nodes.find(t=>t.start+t.node.length>=end);
-    if(!a||!b||start<0||end<=start)return;
-    const r=document.createRange();
-    r.setStart(a.node,start-a.start);r.setEnd(b.node,end-b.start);
-    return r;
-  }
   for(const [start,end,color] of q.marks||[]){
     const r=span(start,end);
     if(r && marked[color])marked[color].push(r);
-  }
-  let selection=null;
-  if(q.pick){
-    const caret=(x,y)=>{
-      const r=document.caretRangeFromPoint(x,y);
-      const part=nodes.find(t=>t.node===r?.startContainer);
-      return part?{offset:part.start+r.startOffset,lo:part.start,hi:part.start+part.node.length}:null;
-    };
-    const [x,y,u,v]=q.pick;
-    const a=caret(x,y),b=caret(u,v);
-    if(a!==null && b!==null){
-      const raw=body.textContent;
-      const [first,last]=a.offset<=b.offset?[a,b]:[b,a];
-      let lo=first.offset,hi=last.offset;
-      const letter=c=>!!c && /[\p{L}\p{M}\p{N}’'-]/u.test(c);
-      while(lo>first.lo && letter(raw[lo-1]))lo--;
-      while(hi<last.hi && letter(raw[hi]))hi++;
-      while(lo<hi && /\s/u.test(raw[lo]))lo++;
-      while(hi>lo && /\s/u.test(raw[hi-1]))hi--;
-      if(hi>lo && hi-lo<=4096)selection=[lo,hi,raw.slice(lo,hi)];
-    }
   }
   CSS.highlights.clear();
   for(let i=1;i<marked.length;i++)if(marked[i].length)

@@ -32,7 +32,7 @@ pub struct Layout {
     pub history: Vec<(i32, i32)>,
     size: [u32; 2],
     busy: bool,
-    pending: Option<(&'static str, i32)>,
+    pub(crate) pending: Option<(&'static str, i32)>,
     legacy: i32,
     quote: String,
     pub links: Vec<Value>,
@@ -98,8 +98,12 @@ impl Layout {
         if self.size[0] == 0 {
             return;
         }
+        if !matches!(op, "preview" | "select") {
+            self.clear_selection();
+        }
         if self.busy {
             match (&mut self.pending, op) {
+                (Some((other, _)), "preview") if *other != "preview" => {}
                 (Some(("scroll", old)), "scroll") => *old = old.saturating_add(delta),
                 (Some(("start" | "last" | "link", _)), "layout") => {}
                 _ => self.pending = Some((op, delta)),
@@ -108,6 +112,11 @@ impl Layout {
         }
         let (path, fragment, _) = &self.sections[self.section()];
         let [w, h] = self.size;
+        if op == "preview" {
+            let msg = json!({"op":op,"path":path,"w":w,"h":h,"pick":self.tools.pick});
+            self.busy = self.send.send(msg).is_ok();
+            return;
+        }
         let targets: Vec<_> = self
             .sections
             .iter()
@@ -256,6 +265,24 @@ fn render(
             let mut header = vec![0; len];
             output.read_exact(&mut header)?;
             let info: Value = serde_json::from_slice(&header)?;
+            if msg["op"] == "preview" {
+                let boxes = serde_json::from_value::<Vec<[f32; 4]>>(info["boxes"].clone())?;
+                ui.update(move |s, tx| {
+                    if let Some(l) = s.layout_mut()
+                        && l.id == id
+                    {
+                        l.busy = false;
+                        if l.tools.dragging {
+                            l.tools.preview = boxes;
+                        }
+                        if let Some((op, n)) = l.pending.take() {
+                            l.request(op, n)
+                        }
+                        tx.instant();
+                    }
+                });
+                continue;
+            }
             let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap() as u32);
             let mut rgba = vec![0; (w * h * 4) as usize];
             output.read_exact(&mut rgba)?;

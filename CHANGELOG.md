@@ -6,6 +6,13 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.5] - 2026-12-15
+
+### Fixed
+
+- Show a live selection overlay while dragging across words and lines.
+  Review the complete excerpt in the note editor before saving.
+
 ## [0.8.0-alpha.4] - 2026-12-15
 
 ### Added
