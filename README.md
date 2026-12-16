@@ -1,6 +1,6 @@
 # Hanni
 
-**Hanni 0.7.0-rc.1** is an offline desktop library for unprotected EPUB 2,
+**Hanni 0.8.0-alpha.1** is an offline desktop library for unprotected EPUB 2,
 EPUB 3 and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
@@ -47,8 +47,8 @@ and the library copy. Repeat with a keyboard alone and a screen reader.
 
 ## Run the desktop library
 
-On Linux, use a desktop session with a working file chooser portal and an
-EPUB reader registered for `application/epub+zip` (tested with Okular).
+On Linux, use a desktop session with a working file chooser portal. Only
+external opening needs an associated EPUB reader (tested with Okular).
 Build with stable Rust from the repository root:
 
 ```sh
@@ -89,10 +89,31 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 3. **Edit details** changes the title and primary author on that edition
    only. Clearing the author removes the primary credit. Additional credits
    stay in order. Neither edits nor favorites change or move the EPUB.
-4. **Open book** verifies the managed file before requesting the system
+4. **Open externally** verifies the managed file before requesting the system
    reader. **Show library copy** locates it in the file manager. **Show
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
+
+### Read an EPUB inside Hanni
+
+Select **Read in Hanni** or press **Ctrl+R** for the selected EPUB. A TXT
+edition can use its generated EPUB after conversion. Choose **Open externally**
+for the original EPUB or **Open EPUB** for an external view of a converted TXT.
+
+- Use **Contents** (Ctrl+T) to jump to a section. Left/Right moves between
+  passages. Ctrl+[ and Ctrl+] jump between sections. Home and End reach
+  the first and last passage. Scroll or use Page Up/Down within a long passage.
+- **Aa** (Ctrl+J) controls serif/sans serif, size, margins and Paper, Sepia
+  or Night. Ctrl++ and Ctrl+- adjust size while reading. Escape returns
+  from a panel to the text, then from the reader to the library.
+- Hanni saves the passage, scroll offset and appearance in the local catalog
+  for this edition and file hash. Passage numbers follow content boundaries,
+  not printed pages. Resizing can change line breaks.
+- This alpha renders reflowable prose, headings and embedded JPEG, PNG and
+  WebP illustrations. It uses the EPUB reading order and available navigation
+  labels. It does not reproduce publisher CSS, fixed layouts, inline links,
+  scripts or interactive media. Use an external reader for those features.
+  The input limit is 64 MiB, 256 MiB unpacked and 10,000 ZIP entries.
 
 ### Convert a text book to EPUB 3
 

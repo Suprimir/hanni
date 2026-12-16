@@ -7,8 +7,13 @@ on your device.
 The library database includes titles, credits, favorites, file hashes and
 the original path for new imports when it can be stored as Unicode. Paths
 can include your username. Original paths are not written to the recovery
-JSON. Backups include the database. Opening a book or revealing a file
+JSON. Backups include the database. Opening externally or revealing a file
 passes its path to your chosen desktop application.
+
+Read in Hanni processes the managed EPUB locally. The catalog stores the
+last passage, scroll position and display preferences per edition and file
+hash. These settings are included in library backups, not in book files.
+The reader does not request remote resources or send reading progress.
 
 TXT conversion runs locally. The library database and recovery JSON store
 the source hash, converter version, language and text layout settings.

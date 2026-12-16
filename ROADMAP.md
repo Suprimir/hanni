@@ -169,10 +169,12 @@ with a disposable copy and verify the original and other books remain intact.
 
 ## M4 — Read inside Hanni
 
-- [ ] Start with one format, preferably reflowable EPUB. Support chapter
+- [x] Read reflowable EPUB editions and generated copies. Support chapter
   navigation, text resizing, and local reading progress.
-- [ ] Keep external readers available and store reading state separately
+- [x] Keep external readers available and store reading state separately
   from book files.
+
+- [x] Check restart and keyboard navigation with Orca on Linux. See [reader results](reports/reader-validation.md).
 
 **Exit:** Open a book from the library, navigate to another chapter, resize
 text, and resume at the same passage after restarting offline. Verify keyboard

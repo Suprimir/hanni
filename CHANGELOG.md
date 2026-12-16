@@ -6,6 +6,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.8.0-alpha.1] - 2026-12-15
+
+### Added
+
+- Read original and generated EPUBs inside Hanni. Navigate through sections
+  and passages, change size, typeface, margins and theme, and resume locally.
+  Catalog schema 5 remains compatible.
+
 ## [0.7.0-rc.1] - 2026-12-15
 
 Catalog schema 5 is unchanged from 0.6.0.
