@@ -109,7 +109,7 @@ fn version_one_catalog_migrates_and_keeps_its_books() {
     let version: i64 = db
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
     drop(db);
     let catalog = Catalog::open(&root).unwrap(); // already v2: reopening is a no-op
     assert!(catalog.library_books().unwrap()[0].favorite);

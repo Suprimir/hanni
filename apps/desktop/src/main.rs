@@ -458,7 +458,7 @@ fn main() {
         .is_some_and(|arg| arg == "--help" || arg == "-h")
     {
         println!(
-            "Usage: hanni-desktop [LIBRARY [BOOK.epub|BOOK.pdf|BOOK.mobi|BOOK.azw3|BOOK.fb2|BOOK.fb2.zip|BOOK.kepub|BOOK.kepub.epub|BOOK.txt ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
+            "Usage: hanni-desktop [LIBRARY [BOOK.epub|BOOK.pdf|BOOK.cbz|BOOK.cbr|BOOK.mobi|BOOK.azw3|BOOK.fb2|BOOK.fb2.zip|BOOK.kepub|BOOK.kepub.epub|BOOK.txt ...]]\nDefault library: ~/Hanni Library\nSet HANNI_REDUCE_MOTION=1 to reduce motion."
         );
         return;
     }

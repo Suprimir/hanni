@@ -1,7 +1,7 @@
 # Hanni
 
-**Hanni 0.9.0-alpha.3** is an offline desktop library for unprotected EPUB 2,
-EPUB 3, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
+**Hanni 0.9.0-alpha.4** is an offline desktop library for unprotected EPUB 2,
+EPUB 3, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
@@ -58,7 +58,7 @@ cargo build --release --locked -p hanni-desktop
 
 The first build needs the dependencies in `Cargo.lock`. Once built, Hanni
 does not need a network connection. Run the executable directly or pass an
-explicit library folder and optional EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT files to review:
+explicit library folder and optional EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT files to review:
 
 ```sh
 ./target/release/hanni-desktop ./local/demo-library "path/to/book.epub"
@@ -70,13 +70,13 @@ can use it at a time. If opening fails, **Choose library folder** selects
 another root for the current session. Pass that path again on the next run.
 
 **Upgrading:** back up the entire folder before opening a development
-catalog. Versions 1–6 migrate to schema 7 automatically in a transaction.
+catalog. Versions 1–7 migrate to schema 8 automatically in a transaction.
 Older builds cannot open the upgraded catalog. To roll back, use the old
 build with the untouched backup. Imports from schemas 1 and 2 have no recorded source path.
 
 ### Add, find and open books
 
-1. Choose **Add books** and select one or more EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT files. Review the title,
+1. Choose **Add books** and select one or more EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
@@ -93,6 +93,34 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    reader. **Show library copy** locates it in the file manager. **Show
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
+
+### Read comics, manga and webtoons (Linux)
+
+Add an unencrypted CBZ (ZIP) or CBR (RAR) and press **Ctrl+R**. Hanni
+sorts page paths in natural order (2 before 10), uses the first page as
+the cover and reads title, writer and manga direction from ComicInfo.xml
+when available. The original archive is preserved and exported unchanged.
+
+- **View** (Ctrl+J) sets left-to-right or right-to-left reading. Manga mode
+  reverses the page order within spreads, clicks and left/right page turns.
+  Page Down always goes forward.
+- **Ctrl+D** switches between single and double pages. The cover stands
+  alone. **Ctrl+P** switches to a continuous strip with no page gaps.
+- **Ctrl++ / Ctrl+−** zoom relative to width. Pan with the arrow keys when
+  zoomed in. **Ctrl+0** returns to fitted pages.
+- **Pages** (Ctrl+T) offers thumbnails and page numbers. **Ctrl+B** saves
+  a bookmark and **Ctrl+N** attaches a note. **Ctrl+L** opens the notebook.
+  Page images have no text layer. The reader remembers direction, layout,
+  zoom and position per edition.
+
+Archives are limited to 256 MiB, 512 MiB unpacked and 10,000 image pages.
+Each image may use up to 64 MiB, 40 megapixels and 32,000 pixels per side.
+Supported images: JPEG, PNG, WebP and GIF (first frame). RAR features depend
+on libarchive; some solid or multipart archives may not open.
+
+Building `hanni-comic` requires C++20, pkg-config, Qt6Gui and libarchive.
+Keep it next to `hanni-desktop` and install Qt image format plugins
+(`qt6-imageformats` on Arch). No external archive application is needed.
 
 ### Read FictionBook and Kobo books
 

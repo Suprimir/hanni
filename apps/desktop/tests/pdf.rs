@@ -1,6 +1,6 @@
 //! Exercise the production PDF helper with a self-contained two-page file.
 #![cfg(target_os = "linux")]
-use hanni_desktop::catalog::{Catalog, Error, ImportOutcome, notebook, pdf, reading::Images};
+use hanni_desktop::catalog::{Catalog, Error, ImportOutcome, fixed, notebook, reading::Images};
 use serde_json::{Value, json};
 use std::{
     fmt::Write as _,
@@ -58,11 +58,11 @@ fn pdf_round_trip_and_verified_source() {
     );
     assert_eq!(db.library_books().unwrap()[0].format, "pdf");
     let book = db.open_reader(&id, None).unwrap();
-    let Images::Pdf(doc) = &book.images else {
+    let Images::Fixed(doc) = &book.images else {
         panic!()
     };
     assert_eq!(doc.thumbs(0).unwrap().len(), 2);
-    let cover = pdf::cover(original.as_bytes()).unwrap();
+    let cover = fixed::cover(original.as_bytes(), &src).unwrap();
     assert_eq!(cover.width(), 380);
     let mut layout = db.layout(&book).unwrap();
     let mut found = notebook::find(&book.images, &layout.sections, "WATER transport");
@@ -97,7 +97,7 @@ fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
     if option_env!("HANNI_PDF_BUILD").is_none() {
         return;
     }
-    let mut child = Command::new(pdf::helper().unwrap())
+    let mut child = Command::new(fixed::helper(false).unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

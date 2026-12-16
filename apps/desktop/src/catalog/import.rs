@@ -93,6 +93,10 @@ impl Catalog {
                 BookFormat::Mobi
             } else if ext.eq_ignore_ascii_case("azw3") {
                 BookFormat::Azw3
+            } else if ext.eq_ignore_ascii_case("cbz") {
+                BookFormat::Cbz
+            } else if ext.eq_ignore_ascii_case("cbr") {
+                BookFormat::Cbr
             } else if ext.eq_ignore_ascii_case("pdf") {
                 BookFormat::Pdf
             } else {
@@ -117,19 +121,19 @@ impl Catalog {
             self.literature_preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
             super::mobipocket::preview(&mut source, &path)?
-        } else if matches!(format, BookFormat::Pdf) {
-            let pdf = super::pdf::Pdf::open(super::pdf::bytes(&mut source)?)?;
+        } else if matches!(format, BookFormat::Pdf | BookFormat::Cbz | BookFormat::Cbr) {
+            let doc = super::fixed::Document::open(super::fixed::bytes(&mut source, &path)?)?;
             hanni_core::Preview {
-                title: if pdf.title.is_empty() {
+                title: if doc.title.is_empty() {
                     path.file_stem()
                         .unwrap_or_default()
                         .to_string_lossy()
                         .trim()
                         .to_string()
                 } else {
-                    pdf.title
+                    doc.title
                 },
-                author: pdf.author,
+                author: doc.author,
             }
         } else if matches!(format, BookFormat::Txt) {
             super::conversion::read_text(&mut source)?;
@@ -281,6 +285,8 @@ impl Catalog {
                     WHEN lower(substr(filename,-4))='.fb2' THEN 'fb2'
                     WHEN lower(substr(filename,-6))='.kepub' THEN 'kepub'
                     WHEN lower(substr(filename,-4))='.txt' THEN 'txt'
+                    WHEN lower(substr(filename,-4))='.cbz' THEN 'cbz'
+                    WHEN lower(substr(filename,-4))='.cbr' THEN 'cbr'
                     WHEN lower(substr(filename,-4))='.pdf' THEN 'pdf'
                     WHEN lower(substr(filename,-5))='.mobi' THEN 'mobi'
                     WHEN lower(substr(filename,-5))='.azw3' THEN 'azw3'
@@ -326,7 +332,8 @@ impl Catalog {
                 let dir = self.books.join(&folder);
                 if dir.is_symlink()
                     || ![
-                        ".epub", ".txt", ".pdf", ".mobi", ".azw3", ".fb2", ".fb2.zip", ".kepub",
+                        ".epub", ".txt", ".pdf", ".cbz", ".cbr", ".mobi", ".azw3", ".fb2",
+                        ".fb2.zip", ".kepub",
                     ]
                     .iter()
                     .any(|ext| filename.to_ascii_lowercase().ends_with(ext))

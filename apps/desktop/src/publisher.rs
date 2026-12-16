@@ -16,8 +16,9 @@ use std::{
 use uuid::Uuid;
 
 pub struct Layout {
-    pub pdf: bool,
-    pub pdf_zoom: i32,
+    pub fixed: bool,
+    pub comic: bool,
+    pub width_percent: i32,
     pub page_number: rune::TextEdit,
     pub thumb_start: usize,
     pub thumbs: Vec<Pixels>,
@@ -44,17 +45,20 @@ pub struct Layout {
 }
 impl Layout {
     pub fn start(mut book: Publisher, ui: AppHandle<State>) -> Option<Self> {
-        let pdf = matches!(book.book, hanni_desktop::catalog::reading::Images::Pdf(_));
-        let path = if pdf {
-            hanni_desktop::catalog::pdf::helper()?
+        let fixed = matches!(book.book, hanni_desktop::catalog::reading::Images::Fixed(_));
+        let comic =
+            matches!(&book.book,hanni_desktop::catalog::reading::Images::Fixed(doc) if doc.comic);
+        let path = if fixed {
+            hanni_desktop::catalog::fixed::helper(comic)?
         } else {
             helper()?
         };
         let id = Uuid::new_v4();
         let (send, receive) = mpsc::channel();
         let layout = Self {
-            pdf,
-            pdf_zoom: 100,
+            fixed,
+            comic,
+            width_percent: 100,
             page_number: Default::default(),
             thumb_start: 0,
             thumbs: vec![],
@@ -88,11 +92,14 @@ impl Layout {
                         if r.layout.take().unwrap().full {
                             tx.set_full_screen(false)
                         }
-                        if pdf {
+                        if fixed {
                             s.reader = None;
-                            s.status =
+                            s.status = if comic {
+                                "Comic page unavailable. Check the archive and image codecs."
+                            } else {
                                 "PDF page unavailable. Check the file and Poppler installation."
-                                    .into();
+                            }
+                            .into();
                             tx.announce(s.status.clone(), LiveRegion::Assertive);
                             tx.focus("read", true);
                             return;
@@ -105,9 +112,37 @@ impl Layout {
         });
         Some(layout)
     }
+    pub fn rtl(&self) -> bool {
+        self.comic && self.pos[6] == 1
+    }
+    pub fn spread_start(&self, index: usize) -> usize {
+        if self.spread() && index > 0 {
+            (index - 1) / 2 * 2 + 1
+        } else {
+            index
+        }
+    }
+    pub fn spread(&self) -> bool {
+        self.comic && self.pos[3] == 1 && self.pos[7] == 1
+    }
+    pub fn last_displayed(&self) -> usize {
+        if self.spread() && self.section() > 0 {
+            (self.section() + 1).min(self.sections.len() - 1)
+        } else {
+            self.section()
+        }
+    }
     pub fn page_label(&self) -> String {
+        if self.last_displayed() > self.section() {
+            return format!(
+                "Pages {}–{} of {}",
+                self.section() + 1,
+                self.last_displayed() + 1,
+                self.sections.len()
+            );
+        }
         let page = format!("Page {} of {}", self.page, self.count);
-        if self.pdf {
+        if self.fixed {
             page
         } else {
             format!("{} · {page}", self.sections[self.section()].2)
@@ -167,7 +202,7 @@ impl Layout {
             .iter()
             .filter(|m| {
                 m.color != 0
-                    && (self.pdf || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
+                    && (self.fixed || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
             })
             .map(|m| (m.start, m.end, m.color, m.section))
             .collect();
@@ -189,7 +224,7 @@ impl Layout {
         if index >= self.sections.len() {
             return;
         }
-        self.pos[0] = index as i32;
+        self.pos[0] = self.spread_start(index) as i32;
         self.pos[1] = -1;
         self.request(if last { "last" } else { "start" }, 0);
     }
@@ -198,8 +233,17 @@ impl Layout {
             return;
         }
         let direction = delta.signum();
-        if self.pdf {
-            if scroll && self.pos[3] == 0 {
+        if self.fixed {
+            if self.spread() {
+                let page = if direction > 0 {
+                    self.last_displayed() + 1
+                } else {
+                    self.section().saturating_sub(2)
+                };
+                self.visit(page, false)
+            } else if self.comic && self.pos[3] == 0 && !scroll {
+                self.request("scroll", direction * (self.size[1] as i32 * 9 / 10))
+            } else if scroll && self.pos[3] == 0 {
                 self.request("scroll", delta)
             } else if let Some(page) = self.section().checked_add_signed(direction as isize) {
                 self.visit(page, false)
@@ -226,9 +270,14 @@ impl Layout {
             self.request("turn", direction)
         }
     }
+    pub fn comic_pages(&mut self, double: bool) {
+        self.pos[7] = i32::from(double);
+        self.set(3, 1);
+    }
     pub fn set(&mut self, index: usize, value: i32) {
-        if self.pdf {
+        if self.fixed {
             match index {
+                6 if self.comic => self.pos[index] = value.clamp(0, 1),
                 4 => {
                     self.pos[3] = 0;
                     self.pos[4] = value.clamp(10, 300);
@@ -236,9 +285,11 @@ impl Layout {
                 3 => {
                     self.pos[3] = value;
                     self.pos[4] = 100;
+                    self.pos[5] = 0;
                 }
                 _ => return,
             }
+            self.pos[0] = self.spread_start(self.section()) as i32;
             self.request("layout", 0);
             return;
         }
@@ -251,7 +302,7 @@ impl Layout {
     pub fn back(&mut self) {
         if let Some((section, anchor)) = self.history.pop() {
             self.tools.flash = None;
-            self.pos[0] = section;
+            self.pos[0] = self.spread_start(section as usize) as i32;
             self.pos[1] = anchor;
             self.request("layout", 0);
         }
@@ -276,7 +327,14 @@ impl Layout {
             }
         }
         if self.full || self.pos[3] == 1 {
-            self.advance(if x < self.size[0] as f32 * 0.4 { -1 } else { 1 }, false);
+            self.advance(
+                if (x < self.size[0] as f32 * if self.comic { 0.5 } else { 0.4 }) ^ self.rtl() {
+                    -1
+                } else {
+                    1
+                },
+                false,
+            );
         }
     }
 }
@@ -308,10 +366,10 @@ fn render(
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
-        let pdf = matches!(book.book, hanni_desktop::catalog::reading::Images::Pdf(_));
+        let fixed = matches!(book.book, hanni_desktop::catalog::reading::Images::Fixed(_));
         book.stream(&mut input)?;
         drop(book);
-        if !pdf {
+        if !fixed {
             let js = include_bytes!("layout.js");
             input.write_all(&(js.len() as u32).to_be_bytes())?;
             input.write_all(js)?;
@@ -360,13 +418,13 @@ fn render(
                     {
                         if let Some(section) = info["section"].as_u64().map(|v| v as usize)
                             && section < l.sections.len()
-                            && (l.pdf || l.sections[section].0 == l.sections[l.section()].0)
+                            && (l.fixed || l.sections[section].0 == l.sections[l.section()].0)
                         {
                             l.pos[0] = section as i32;
                         }
                         l.pos[1] = info["anchor"].as_i64().unwrap_or(0) as i32;
-                        if l.pdf {
-                            l.pdf_zoom = info["widthPercent"].as_i64().unwrap_or(100) as i32;
+                        if l.fixed {
+                            l.width_percent = info["widthPercent"].as_i64().unwrap_or(100) as i32;
                             l.pos[5] = info["pan"].as_i64().unwrap_or(0) as i32;
                         }
                         l.top = info["top"] == true;
@@ -414,7 +472,7 @@ fn render(
                                 if let Some(i) =
                                     l.tools.visible.iter().position(|(a, b, _, page)| {
                                         (*a, *b) == (mark.start, mark.end)
-                                            && (!l.pdf || *page == mark.section)
+                                            && (!l.fixed || *page == mark.section)
                                     })
                                 {
                                     l.open_visible(i, tx);

@@ -1,6 +1,6 @@
 #[cfg(target_os = "linux")]
 mod device;
-mod pdf;
+mod fixed;
 mod reading;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
@@ -94,10 +94,12 @@ fn add(_: &mut State, tx: &mut Tx) {
         FileDialogOptions {
             title: "Add books".into(),
             filters: vec![(
-                "EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB and TXT books".into(),
+                "EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB and TXT books".into(),
                 vec![
                     "epub".into(),
                     "pdf".into(),
+                    "cbz".into(),
+                    "cbr".into(),
                     "mobi".into(),
                     "azw3".into(),
                     "fb2".into(),
@@ -377,7 +379,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
             );
         if matches!(
             b.format.as_str(),
-            "epub" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
+            "epub" | "cbz" | "cbr" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
         ) || (b.format == "txt" && b.generated.is_some())
         {
             body = body.child(
@@ -649,7 +651,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
         let msg = if !s.ready {
             &s.status
         } else if s.books.is_empty() {
-            "Add EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT books to start your library."
+            "Add EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT books to start your library."
         } else {
             "No matching books."
         };
@@ -894,6 +896,8 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                 "Copy the original book without changing it."
             } else if ext == "azw3" {
                 "AZW3 is the converted copy for Kindle."
+            } else if matches!(ext, "cbz" | "cbr") {
+                "Copy the original comic archive with all pages intact."
             } else if ext == "pdf" {
                 "PDF keeps its original page layout."
             } else if ext == "epub" {

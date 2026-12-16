@@ -11,7 +11,7 @@ use std::sync::{
 };
 
 pub enum Request {
-    Thumbs(uuid::Uuid, hanni_desktop::catalog::pdf::Pdf, usize),
+    Thumbs(uuid::Uuid, hanni_desktop::catalog::fixed::Document, usize),
     Notebook(String, hanni_desktop::catalog::notebook::Notebook),
     Find(
         uuid::Uuid,
@@ -27,8 +27,8 @@ pub enum Request {
 }
 pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
     match request {
-        Request::Thumbs(id, pdf, start) => {
-            let thumbs = pdf
+        Request::Thumbs(id, doc, start) => {
+            let thumbs = doc
                 .thumbs(start)
                 .unwrap_or_default()
                 .into_iter()
@@ -124,9 +124,18 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
             if layout.is_none()
                 && result
                     .as_ref()
-                    .is_ok_and(|b| matches!(b.images, Images::Pdf(_)))
+                    .is_ok_and(|b| matches!(b.images, Images::Fixed(_)))
             {
-                result = Err(hanni_desktop::catalog::Error::PdfEngine);
+                result = Err(
+                    if result
+                        .as_ref()
+                        .is_ok_and(|b| matches!(&b.images,Images::Fixed(doc) if doc.comic))
+                    {
+                        hanni_desktop::catalog::Error::ComicEngine
+                    } else {
+                        hanni_desktop::catalog::Error::PdfEngine
+                    },
+                );
             }
             ui.update(move |s, tx| {
                 s.reading_busy = false;
@@ -238,7 +247,7 @@ impl State {
         }
         let Some(book) = self.current() else { return };
         let asset = match book.format.as_str() {
-            "epub" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub" => None,
+            "epub" | "cbz" | "cbr" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub" => None,
             "txt" if book.generated.is_some() => book.generated.clone(),
             _ => return,
         };
@@ -306,7 +315,7 @@ impl State {
             self.jump(i, tx)
         }
     }
-    pub fn pdf_jump(&mut self, tx: &mut Tx) {
+    pub fn fixed_jump(&mut self, tx: &mut Tx) {
         let Some(l) = self.layout_mut() else { return };
         if let Ok(page) = l.page_number.text.trim().parse::<usize>()
             && (1..=l.sections.len()).contains(&page)
@@ -321,21 +330,21 @@ impl State {
             tx.focus("page-number", true);
         }
     }
-    pub fn pdf_pages(&mut self, start: usize, tx: &mut Tx) {
+    pub fn fixed_pages(&mut self, start: usize, tx: &mut Tx) {
         let Some(r) = self.reader.as_mut() else {
             return;
         };
         let Some(l) = r.layout.as_mut() else { return };
-        let Images::Pdf(pdf) = &r.book.images else {
+        let Images::Fixed(doc) = &r.book.images else {
             return;
         };
-        if start >= pdf.pages {
+        if start >= doc.pages {
             return;
         }
         l.thumb_start = start;
         l.thumbs.clear();
         if let Some(jobs) = &self.jobs {
-            let _ = jobs.send(Job::Read(Request::Thumbs(l.id, pdf.clone(), start)));
+            let _ = jobs.send(Job::Read(Request::Thumbs(l.id, doc.clone(), start)));
         }
         tx.focus(format!("toc-{start}"), true);
         tx.instant();
@@ -354,7 +363,14 @@ impl State {
         }
         r.panel = panel;
         match panel {
-            Panel::Notebook => tx.focus("tools-find", true),
+            Panel::Notebook => tx.focus(
+                if r.layout.as_ref().is_some_and(|l| l.comic) {
+                    "tools-bookmark"
+                } else {
+                    "tools-find"
+                },
+                true,
+            ),
             Panel::Find => tx.focus("reader-find", true),
             Panel::Dictionary => tx.focus("dictionary-word", true),
             Panel::Note => tx.focus("mark-note", true),
@@ -369,10 +385,10 @@ impl State {
             }
             Panel::Contents => {
                 if let Some(l) = &r.layout
-                    && l.pdf
+                    && l.fixed
                 {
                     let first = l.section() / 6 * 6;
-                    self.pdf_pages(first, tx);
+                    self.fixed_pages(first, tx);
                     return;
                 }
                 let target = format!(
@@ -385,7 +401,7 @@ impl State {
                 tx.scroll_center_in_instant("reading-contents", target);
             }
             Panel::Appearance => tx.focus(
-                if r.layout.as_ref().is_some_and(|l| l.pdf) {
+                if r.layout.as_ref().is_some_and(|l| l.fixed) {
                     "fit-page"
                 } else if r.layout.is_some() {
                     "original"
@@ -473,28 +489,34 @@ impl State {
                 }
                 Key::Command('b') => self.bookmark(tx),
                 Key::Command('l') => self.reading_panel(Panel::Notebook, tx),
+                Key::Command('f' | 'k') if l.comic => return false,
                 Key::Command('f') => self.reading_panel(Panel::Find, tx),
                 Key::Command('n') => self.edit_mark(None, tx),
                 Key::Command('k') => self.reading_panel(Panel::Dictionary, tx),
                 Key::Command('j') => self.reading_panel(Panel::Appearance, tx),
                 Key::Command('t') => self.reading_panel(Panel::Contents, tx),
-                Key::Command('+' | '=') if l.pdf => l.set(4, l.pdf_zoom + 25),
-                Key::Command('-') if l.pdf => l.set(4, l.pdf_zoom - 25),
-                Key::Command('0') if l.pdf => l.set(3, 1),
+                Key::Command('+' | '=') if l.fixed => l.set(4, l.width_percent + 25),
+                Key::Command('-') if l.fixed => l.set(4, l.width_percent - 25),
+                Key::Command('0') if l.fixed => l.set(3, 1),
                 Key::Command('+' | '=') => l.set(4, (l.pos[4] + 2).min(36)),
                 Key::Command('-') => l.set(4, (l.pos[4] - 2).max(14)),
+                Key::Command('d') if l.comic => {
+                    l.comic_pages(!l.spread());
+                }
                 Key::Command('d') => l.set(2, 1 - l.pos[2]),
                 Key::Command('p') => l.set(3, 1 - l.pos[3]),
                 _ if panel != Panel::Text => return false,
                 Key::Function(11) => self.full_reading(tx),
-                Key::Left if l.pdf && l.pos[4] > 100 => l.request("pan", -140),
-                Key::Right if l.pdf && l.pos[4] > 100 => l.request("pan", 140),
+                Key::Left if l.fixed && l.pos[4] > 100 => l.request("pan", -140),
+                Key::Right if l.fixed && l.pos[4] > 100 => l.request("pan", 140),
+                Key::Left if l.rtl() => l.advance(1, false),
+                Key::Right if l.rtl() => l.advance(-1, false),
                 Key::Right | Key::PageDown => l.advance(1, false),
                 Key::Left | Key::PageUp => l.advance(-1, false),
                 Key::Down => l.advance(68, true),
                 Key::Up => l.advance(-68, true),
                 Key::Backspace => l.back(),
-                Key::Command(']') => l.visit(l.section() + 1, false),
+                Key::Command(']') => l.visit(l.last_displayed() + 1, false),
                 Key::Command('[') => l.visit(l.section().saturating_sub(1), false),
                 Key::Home => l.visit(0, false),
                 Key::End => l.visit(l.sections.len() - 1, true),

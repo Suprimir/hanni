@@ -10,7 +10,7 @@ can include your username. Original paths are not written to the recovery
 JSON. Backups include the database. Opening externally or revealing a file
 passes its path to your chosen desktop application.
 
-Read in Hanni processes the managed EPUB or PDF locally. The catalog stores the
+Read in Hanni processes the managed book locally. The catalog stores the
 reading position and display preferences per edition and file
 hash. These settings are included in library backups, not in book files.
 The reader does not request remote resources or send reading progress.
@@ -23,6 +23,10 @@ On Linux, the PDF helper reads document bytes through private pipes.
 Poppler renders pages and extracts text locally. Hanni never executes
 PDF actions, submits forms or follows embedded links. Page thumbnails
 and extracted search text are held in memory.
+
+On Linux, the comic helper receives archive bytes through private pipes.
+It reads image entries and ComicInfo.xml in memory without extracting
+files to disk. Page notes may include the image name in the archive.
 
 Bookmarks, highlighted excerpts, notes, estimated reading seconds and
 page-turn counts are kept in library.db, scoped to the edition and file

@@ -28,6 +28,8 @@ pub fn suggested_name(title: &str) -> String {
         .filter(|(_, ext)| {
             ext.eq_ignore_ascii_case("epub")
                 || ext.eq_ignore_ascii_case("pdf")
+                || ext.eq_ignore_ascii_case("cbz")
+                || ext.eq_ignore_ascii_case("cbr")
                 || ext.eq_ignore_ascii_case("txt")
                 || ext.eq_ignore_ascii_case("azw3")
                 || ext.eq_ignore_ascii_case("mobi")
@@ -204,6 +206,8 @@ impl Catalog {
             }
             Some("txt") => "txt",
             Some("pdf") => "pdf",
+            Some("cbz") => "cbz",
+            Some("cbr") => "cbr",
             Some("azw3") => "azw3",
             Some("mobi") => "mobi",
             Some("fb2") => "fb2",

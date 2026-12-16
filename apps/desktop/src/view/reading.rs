@@ -5,9 +5,9 @@ use std::sync::atomic::Ordering;
 
 fn contents(r: &Reader, p: Theme, width: f32) -> El {
     if let Some(l) = &r.layout
-        && l.pdf
+        && l.fixed
     {
-        return super::pdf::pages(l, p, width);
+        return super::fixed::pages(l, p, width);
     }
     let mut body = col()
         .w((width - 32.).min(670.))
@@ -367,7 +367,11 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
                 action("reader-tools", "Tools", p, |s, tx| {
                     s.reading_panel(Panel::Notebook, tx)
                 })
-                .description("Notebook, search and dictionary · Ctrl L"),
+                .description(if l.comic {
+                    "Page notes and bookmarks · Ctrl L"
+                } else {
+                    "Notebook, search and dictionary · Ctrl L"
+                }),
             );
             if !l.history.is_empty() {
                 bar = bar.child(action("history", "Back", p, |s, _| {
@@ -376,10 +380,10 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
                     }
                 }))
             }
-            if l.pdf && width > 790. {
-                bar = bar.child(super::pdf::controls(l, p));
+            if l.fixed && width > 790. {
+                bar = bar.child(super::fixed::controls(l, p));
             }
-            if !l.pdf && width > 790. {
+            if !l.fixed && width > 790. {
                 bar = bar.child(
                     action(
                         "design",
@@ -411,7 +415,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
         bar = bar
             .child(action(
                 "reader-toc",
-                if r.layout.as_ref().is_some_and(|l| l.pdf) {
+                if r.layout.as_ref().is_some_and(|l| l.fixed) {
                     "Pages"
                 } else {
                     "Contents"
@@ -424,7 +428,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
                     s.reading_panel(Panel::Appearance, tx)
                 })
                 .child(heading(
-                    if r.layout.as_ref().is_some_and(|l| l.pdf) {
+                    if r.layout.as_ref().is_some_and(|l| l.fixed) {
                         "View"
                     } else {
                         "Aa"
@@ -466,8 +470,8 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
 }
 
 fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
-    if l.pdf {
-        return super::pdf::settings(l, p, width);
+    if l.fixed {
+        return super::fixed::settings(l, p, width);
     }
     let mut body = col()
         .w((width - 28.).min(480.))
@@ -629,6 +633,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         })
         .on_drag(|s: &mut State, d, tx| {
             let Some(l) = s.layout_mut() else { return };
+            if l.comic {
+                return;
+            }
             let points = [d.start_x, d.start_y, d.x, d.y];
             if l.tools.popup && d.dx.hypot(d.dy) <= 5. {
                 return;
@@ -643,7 +650,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             tx.instant();
         })
         .on_secondary_press_local(|s: &mut State, at, _| {
-            if let Some(l) = s.layout_mut() {
+            if let Some(l) = s.layout_mut()
+                && !l.comic
+            {
                 l.select([at.x, at.y, at.x, at.y])
             }
         })
@@ -711,20 +720,39 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         return surface;
     }
     let mut footer = row().w_full().h(50.).px(12.).center_y().gap(6.);
-    if l.section() > 0 && l.pdf
-        || !l.pdf && (l.sections[l.section()].0 != l.sections[0].0 || !l.top)
-    {
-        footer = footer.child(action("previous-page", "← Previous", p, |s, tx| {
-            s.turn(-1, tx)
-        }));
+    let vertical = l.comic && l.pos[3] == 0;
+    let at_end = if vertical {
+        l.bottom
+    } else if l.fixed {
+        l.last_displayed() + 1 == l.sections.len()
+    } else {
+        l.sections[l.section()].0 == l.sections.last().unwrap().0 && l.bottom
+    };
+    let has_previous = l.section() > 0 && l.fixed
+        || vertical && !l.top
+        || !l.fixed && (l.sections[l.section()].0 != l.sections[0].0 || !l.top);
+    if l.rtl() && !vertical && !at_end {
+        footer = footer.child(action("next-page", "← Next", p, |s, tx| s.turn(1, tx)))
     }
-    let fraction = if l.pdf {
-        l.page as f32 / l.count as f32
+    if has_previous && (!l.rtl() || vertical) {
+        footer = footer.child(action(
+            "previous-page",
+            if vertical {
+                "↑ Previous"
+            } else {
+                "← Previous"
+            },
+            p,
+            |s, tx| s.turn(-1, tx),
+        ));
+    }
+    let fraction = if l.fixed {
+        (l.last_displayed() + 1) as f32 / l.sections.len() as f32
     } else {
         (l.section() as f32 + l.page as f32 / l.count as f32) / l.sections.len() as f32
     };
-    let caption = if l.pdf {
-        format!("Page {} of {}", l.page, l.count)
+    let caption = if l.fixed {
+        l.page_label()
     } else if width > 540. {
         format!(
             "{}    ·    {} / {}    ·    {:.1}%",
@@ -736,10 +764,14 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
     } else {
         format!("{} / {}", l.page, l.count)
     };
-    if l.pdf && width > 670. {
+    if l.fixed && width > 670. {
         footer = footer.child(action(
             "pdf-mode",
-            if l.pos[3] == 1 {
+            if l.comic && l.pos[3] == 1 {
+                "Vertical"
+            } else if l.comic {
+                "Pages"
+            } else if l.pos[3] == 1 {
                 "Fit width"
             } else {
                 "Fit page"
@@ -772,10 +804,20 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             .center()
             .child(label(caption, 14., p.soft).min_w(0.).shrink()),
     );
-    if l.sections[l.section()].0 == l.sections.last().unwrap().0 && (l.bottom || l.pdf) {
+    if at_end {
         footer = footer.child(primary("finish-reading", "Done", p, State::reading_back));
-    } else {
-        footer = footer.child(action("next-page", "Next →", p, |s, tx| s.turn(1, tx)))
+    } else if !l.rtl() || vertical {
+        footer = footer.child(action(
+            "next-page",
+            if vertical { "Next ↓" } else { "Next →" },
+            p,
+            |s, tx| s.turn(1, tx),
+        ))
+    }
+    if l.rtl() && !vertical && has_previous {
+        footer = footer.child(action("previous-page", "Previous →", p, |s, tx| {
+            s.turn(-1, tx)
+        }))
     }
     col()
         .grow(1.)

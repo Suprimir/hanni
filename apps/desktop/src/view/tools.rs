@@ -31,7 +31,11 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
         .gap(12.)
         .py(16.)
         .child(heading("Reading tools", 25., p))
-        .child(
+        .child(if l.comic {
+            primary("tools-note", "Add page note", p, |s, tx| {
+                s.edit_mark(None, tx)
+            })
+        } else {
             row()
                 .gap(6.)
                 .child(primary("tools-find", "Find", p, |s, tx| {
@@ -42,8 +46,8 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
                 }))
                 .child(action("tools-note", "Add note", p, |s, tx| {
                     s.edit_mark(None, tx)
-                })),
-        )
+                }))
+        })
         .child(
             action(
                 "tools-bookmark",
@@ -58,11 +62,15 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
             .border(1., p.line),
         )
         .child(prose(
-            "Drag to highlight, right-click a word or annotate a search result.",
+            if l.comic {
+                "Notes and bookmarks stay with this page."
+            } else {
+                "Drag to highlight, right-click a word or annotate a search result."
+            },
             p,
         ))
         .child(prose(
-            &if l.pdf {
+            &if l.fixed {
                 format!(
                     "{} min read · {} page turns",
                     t.book.seconds / 60,
@@ -91,7 +99,11 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
     }
     if t.book.marks.is_empty() {
         body = body.child(prose(
-            "Your bookmarks, highlights and notes will appear here.",
+            if l.comic {
+                "Your page notes and bookmarks will appear here."
+            } else {
+                "Your bookmarks, highlights and notes will appear here."
+            },
             p,
         ))
     }

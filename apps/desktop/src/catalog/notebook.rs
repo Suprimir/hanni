@@ -183,9 +183,12 @@ pub fn find(images: &Images, sections: &[Destination], query: &str) -> Matches {
     if needle.is_empty() {
         return found;
     }
-    if let Images::Pdf(pdf) = images {
+    if let Images::Fixed(doc) = images {
+        if doc.comic {
+            return found;
+        }
         let mut processed = 0;
-        let _ = pdf.text(|i, text| {
+        let _ = doc.text(|i, text| {
             if scan_text(
                 std::iter::once((None, Some(text), false)),
                 &[(i, "")],
@@ -197,7 +200,7 @@ pub fn find(images: &Images, sections: &[Destination], query: &str) -> Matches {
                 processed += 1
             }
         });
-        found.skipped = pdf.pages - processed;
+        found.skipped = doc.pages - processed;
         return found;
     }
     let mut index = 0;

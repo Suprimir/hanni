@@ -227,8 +227,11 @@ See [reader validation](reports/reader-validation.md).
 
 ## M5.3.2 — Comics and manga
 
-- [ ] Evaluate CBZ and CBR import, reading direction, single and double pages,
-  vertical scrolling and image zoom in the integrated reader.
+- [x] Import and export CBZ and CBR, preserving originals and natural page order.
+- [x] Add single and double pages, manga direction, vertical strips and zoom.
+- [x] Reuse thumbnails, page jumps, notes, bookmarks and local resume.
+- [x] Check offline image decoding and keyboard navigation on Linux.
+  See [reader validation](reports/reader-validation.md).
 
 ## M5.3.3 — Documents
 

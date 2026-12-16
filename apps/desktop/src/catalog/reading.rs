@@ -31,7 +31,7 @@ pub struct Publication {
 #[derive(Clone)]
 pub enum Images {
     Epub(Arc<Book>),
-    Pdf(super::pdf::Pdf),
+    Fixed(super::fixed::Document),
 }
 impl Images {
     pub fn load(&self, path: &str) -> Option<Vec<u8>> {
@@ -128,26 +128,29 @@ impl Catalog {
         })
     }
     pub fn open_reader(&self, id: &str, asset: Option<&str>) -> Result<Publication> {
-        if self
-            .file_for(id, asset)?
-            .extension()
-            .is_some_and(|x| x == "pdf")
-        {
-            let (bytes, hash) = self.verified_binary(id, asset, super::pdf::MAX, Error::Pdf)?;
-            let pdf = super::pdf::Pdf::open(bytes)?;
-            let sections = (0..pdf.pages)
+        let path = self.file_for(id, asset)?;
+        let comic = super::fixed::comic(&path);
+        if comic || path.extension().is_some_and(|x| x == "pdf") {
+            let (bytes, hash) = self.verified_binary(
+                id,
+                asset,
+                super::fixed::MAX,
+                if comic { Error::Comic } else { Error::Pdf },
+            )?;
+            let doc = super::fixed::Document::open(bytes)?;
+            let sections = (0..doc.pages)
                 .map(|start| Section {
                     start,
                     title: format!("Page {}", start + 1),
                 })
                 .collect();
-            let passages = (0..pdf.pages).map(|_| Passage::default()).collect();
+            let passages = (0..doc.pages).map(|_| Passage::default()).collect();
             return Ok(Publication {
                 key: format!("reader:v1:{id}:{hash}"),
                 sections,
                 passages,
                 position: Position::default(),
-                images: Images::Pdf(pdf),
+                images: Images::Fixed(doc),
             });
         }
         let (book, hash) = self.reader_source(id, asset)?;

@@ -26,8 +26,8 @@ pub fn read(path: &Path) -> Option<image::RgbaImage> {
     if hanni_desktop::catalog::mobipocket::supported(path) {
         return thumbnail(&hanni_desktop::catalog::mobipocket::cover(path).ok()?);
     }
-    if path.extension().is_some_and(|x| x == "pdf") {
-        return hanni_desktop::catalog::pdf::cover(File::open(path).ok()?).ok();
+    if path.extension().is_some_and(|x| x == "pdf") || hanni_desktop::catalog::fixed::comic(path) {
+        return hanni_desktop::catalog::fixed::cover(File::open(path).ok()?, path).ok();
     }
     let mut archive = ZipArchive::new(File::open(path).ok()?).ok()?;
     let (opf_path, doc_text) = opf(&mut archive)?;

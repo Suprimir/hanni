@@ -2,10 +2,12 @@ use super::*;
 use crate::publisher::Layout;
 
 fn zoom(l: &mut Layout, by: i32) {
-    l.set(4, l.pdf_zoom + by)
+    l.set(4, l.width_percent + by)
 }
 pub(super) fn controls(l: &Layout, p: Theme) -> El {
-    let mode = if l.pos[3] == 1 {
+    let mode = if l.spread() {
+        "Double".into()
+    } else if l.pos[3] == 1 {
         "Fit page".to_string()
     } else {
         format!("{}%", l.pos[4])
@@ -36,24 +38,92 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32) -> El {
         .w((width - 32.).min(480.))
         .gap(14.)
         .py(24.)
-        .child(heading("PDF view", 24., p))
+        .child(heading(
+            if l.comic { "Comic view" } else { "PDF view" },
+            24.,
+            p,
+        ))
         .child(controls(l, p));
+    if l.comic {
+        list = list.child(label("Reading direction", 15., p.soft));
+        for (key, name, rtl) in [
+            ("left-first", "Left to right", 0),
+            ("right-first", "Right to left · Manga", 1),
+        ] {
+            list = list.child(
+                action(key, name, p, move |s, tx| {
+                    if let Some(l) = s.layout_mut() {
+                        l.set(6, rtl)
+                    }
+                    tx.announce(name, rune::LiveRegion::Polite);
+                })
+                .description(if l.pos[6] == rtl {
+                    "Selected"
+                } else {
+                    "Choose reading direction"
+                })
+                .fill(if l.pos[6] == rtl { p.selected } else { p.pane }),
+            );
+        }
+        list = list.child(label("Page layout", 15., p.soft));
+    }
     for (key, name, mode) in [
-        ("fit-page", "Fit page", 1),
-        ("fit-width", "Fit width · Continuous scroll", 0),
+        (
+            "fit-page",
+            if l.comic { "Single page" } else { "Fit page" },
+            1,
+        ),
+        ("spread", "Double page · Cover alone", 2),
+        (
+            "fit-width",
+            if l.comic {
+                "Vertical scroll · Webtoon"
+            } else {
+                "Fit width · Continuous scroll"
+            },
+            0,
+        ),
     ] {
+        if mode == 2 && !l.comic {
+            continue;
+        }
+        let selected = if l.spread() {
+            mode == 2
+        } else {
+            l.pos[3] == mode
+        };
         list = list.child(
             action(key, name, p, move |s, tx| {
                 if let Some(l) = s.layout_mut() {
-                    l.set(3, mode)
+                    if l.comic && mode != 0 {
+                        l.comic_pages(mode == 2)
+                    } else {
+                        l.set(3, mode)
+                    }
                 }
                 s.reading_panel(crate::reader::Panel::Text, tx);
             })
-            .fill(if l.pos[3] == mode { p.selected } else { p.pane }),
+            .description(if selected {
+                "Selected"
+            } else {
+                "Choose page layout"
+            })
+            .fill(if selected { p.selected } else { p.pane }),
         );
     }
-    list=list.child(text("Ctrl + / − adjusts zoom relative to page width. Use the arrow keys to pan and Page Up / Down to change pages. Ctrl+0 fits the whole page.").wrap_anywhere().w_full().color(p.soft))
-        .child(primary("resume-reading","Return to book",p,State::reading_back));
+    let help = if l.comic {
+        "Ctrl+D switches single and double pages. Ctrl+P toggles vertical scrolling. Use Ctrl + / − to zoom and arrow keys to pan. Page Down always moves forward."
+    } else {
+        "Ctrl + / − adjusts zoom relative to page width. Use the arrow keys to pan and Page Up / Down to change pages. Ctrl+0 fits the whole page."
+    };
+    list = list
+        .child(text(help).wrap_anywhere().w_full().color(p.soft))
+        .child(primary(
+            "resume-reading",
+            "Return to book",
+            p,
+            State::reading_back,
+        ));
     col()
         .grow(1.)
         .min_h(0.)
@@ -69,7 +139,7 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
     let mut bar = row().gap(6.).center_y();
     if first > 0 {
         bar = bar.child(action("earlier-pages", "‹ Earlier", p, move |s, tx| {
-            s.pdf_pages(first.saturating_sub(6), tx)
+            s.fixed_pages(first.saturating_sub(6), tx)
         }))
     }
     bar = bar.child(label(
@@ -79,7 +149,7 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
     ));
     if end < l.sections.len() {
         bar = bar.child(action("later-pages", "Later ›", p, move |s, tx| {
-            s.pdf_pages(end, tx)
+            s.fixed_pages(end, tx)
         }))
     }
     let input = TextInput::new(&l.page_number)
@@ -87,7 +157,7 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
         .placeholder("Page number")
         .width(Some(150.))
         .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().page_number)
-        .on_submit(State::pdf_jump)
+        .on_submit(State::fixed_jump)
         .build(&Kit::neutral(false))
         .key("page-number");
     let mut body = col()
@@ -98,7 +168,7 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
             "go-page",
             "Go",
             p,
-            State::pdf_jump,
+            State::fixed_jump,
         )))
         .child(bar);
     let cols = if width >= 580. {
@@ -127,8 +197,16 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
                 .fill(p.pane)
                 .hover(p.selected)
                 .border(
-                    if l.section() == n { 2. } else { 1. },
-                    if l.section() == n { p.accent } else { p.line },
+                    if (l.section()..=l.last_displayed()).contains(&n) {
+                        2.
+                    } else {
+                        1.
+                    },
+                    if (l.section()..=l.last_displayed()).contains(&n) {
+                        p.accent
+                    } else {
+                        p.line
+                    },
                 )
                 .on_press(move |s: &mut State, tx: &mut Tx| s.jump(n, tx));
             if let Some(img) = l.thumbs.get(n - first) {

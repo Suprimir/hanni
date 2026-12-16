@@ -21,7 +21,7 @@ impl Catalog {
         let book = publication.images.clone();
         let sections = match &book {
             Images::Epub(b) => destinations(b)?,
-            Images::Pdf(_) => publication
+            Images::Fixed(_) => publication
                 .sections
                 .iter()
                 .map(|s| (s.start.to_string(), String::new(), s.title.clone()))
@@ -35,15 +35,17 @@ impl Catalog {
                 })
                 .optional()
         };
-        if matches!(book, Images::Pdf(_)) {
+        if let Images::Fixed(doc) = &book {
             let mut location = read(&key)?
                 .and_then(|v| serde_json::from_str::<Location>(&v).ok())
-                .unwrap_or([0, 0, 1, 1, 100, 0, 0, 0, 0, 0]);
+                .unwrap_or([0, 0, 1, 1, 100, 0, i32::from(doc.rtl), 0, 0, 0]);
             location[0] = location[0].clamp(0, sections.len() as i32 - 1);
             location[1] = location[1].clamp(0, 1_001_000_000);
             location[3] = location[3].clamp(0, 1);
             location[4] = location[4].clamp(10, 300);
-            location[5] = location[5].clamp(0, 12288);
+            location[5] = location[5].clamp(if doc.comic { -12288 } else { 0 }, 12288);
+            location[6] = location[6].clamp(0, 1);
+            location[7] = location[7].clamp(0, 1);
             return Ok(Publisher {
                 notebook: self.notebook(&key)?,
                 key,
@@ -180,7 +182,7 @@ impl Publisher {
     pub fn stream(&self, out: &mut impl Write) -> Result<()> {
         let book = match &self.book {
             Images::Epub(book) => book,
-            Images::Pdf(pdf) => return frame(out, &pdf.bytes, 256 << 20),
+            Images::Fixed(doc) => return frame(out, &doc.bytes, 256 << 20),
         };
         let files = book.list_assets();
         let header = serde_json::json!({"sections":self.sections,"count":files.len()});

@@ -14,6 +14,7 @@ fn main() {
         "hanni-layout",
         "HANNI_PUBLISHER_BUILD",
     );
+    renderer("comic", "libarchive", "hanni-comic", "HANNI_COMIC_BUILD");
     renderer("pdf", "poppler-qt6", "hanni-pdf", "HANNI_PDF_BUILD");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-mtp");
     let flags = Command::new("pkg-config")

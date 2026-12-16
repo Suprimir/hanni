@@ -6,6 +6,16 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.9.0-alpha.4] - 2026-12-15
+
+### Added
+
+- Linux CBZ and CBR support, first-page covers, natural page ordering,
+  ComicInfo.xml metadata and verified original export.
+- Comic view with single pages, two-page spreads, manga direction,
+  continuous strips, zoom, thumbnails, page notes and resume.
+- Schema 8 preserves existing assets while adding comic archives.
+
 ## [0.9.0-alpha.3] - 2026-12-15
 
 ### Added

@@ -10,8 +10,8 @@ pub use destination::Destination;
 pub mod export;
 mod import;
 pub use import::ImportPlan;
+pub mod fixed;
 pub mod notebook;
-pub mod pdf;
 pub mod publisher;
 pub mod reading;
 mod schema;
@@ -46,13 +46,19 @@ pub enum Error {
     #[error("Export cancelled. No final copy was created.")]
     ExportCancelled,
     #[error(
-        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or UTF-8 TXT."
+        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or UTF-8 TXT."
     )]
     UnsupportedExport,
     #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
     Pdf,
     #[error("PDF support requires hanni-pdf and Poppler Qt 6.")]
     PdfEngine,
+    #[error(
+        "Choose a readable, unencrypted CBZ or CBR up to 256 MiB with JPEG, PNG, WebP or GIF pages."
+    )]
+    Comic,
+    #[error("Comics require hanni-comic, Qt 6 image codecs and libarchive.")]
+    ComicEngine,
     #[error("Choose non-empty UTF-8 prose up to 8 MiB without binary or invalid XML characters.")]
     Text,
     #[error("Could not preserve this EPUB as a Kindle book. Check its contents and cover.")]
@@ -325,7 +331,7 @@ impl Catalog {
         component(&filename)?;
         if !matches!(
             format.as_str(),
-            "epub" | "pdf" | "txt" | "azw3" | "mobi" | "fb2" | "fb2.zip" | "kepub"
+            "epub" | "cbz" | "cbr" | "pdf" | "txt" | "azw3" | "mobi" | "fb2" | "fb2.zip" | "kepub"
         ) || !filename
             .to_ascii_lowercase()
             .ends_with(&format!(".{format}"))

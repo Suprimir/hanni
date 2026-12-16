@@ -177,3 +177,28 @@ Kepubify is only a fixture generator. The desktop application does not use it.
   after yielded identical results. SQLite integrity and foreign keys passed.
 - 71 workspace tests passed. Formatting, Clippy, JavaScript syntax and
   the Qt publisher suite passed. Local screenshots: `local/native/m531/`.
+
+## M5.3.2 — Comics and manga (Linux, 2026-12-15)
+
+Two nine-page original test books, *Luz de mar* in color (deflated CBZ)
+and grayscale (stored RAR 4 CBR), mixed JPEG, PNG and WebP. Input order
+was deliberately shuffled. With a private network namespace and seccomp
+blocking IPv4/IPv6 sockets, the release helper read both covers and all
+pages in natural order (1–8, 10). It honored ComicInfo.xml direction and
+rejected an AES-encrypted ZIP. Both library copies matched input SHA-256.
+Compressed RAR variants and multipart archives were not validated.
+
+Wayland and Orca: the cover stood alone, then pages 2–3 and 4–5 advanced
+with Left in manga mode. The release build resumed page 4 in vertical
+mode, returned to spreads, and accepted a left-to-right override. The CBZ
+saved a page note, zoomed and reached pages 8–9. Local evidence is under
+`local/native/m532/`.
+
+The three comic integration tests ran without networking. Pixel checks
+verified spread direction, a seamless page boundary and a viewport ending
+exactly on a non-final page. Additional checks covered original export,
+tampering, invalid containers, traversal, thumbnails and saved preferences.
+A schema 7 library copy migrated to schema 8 with identical asset rows,
+layout positions and notebook values. SQLite integrity and foreign keys
+passed. All 74 workspace tests, Clippy, formatting, JavaScript syntax and
+the Qt publisher suite passed.

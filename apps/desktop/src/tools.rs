@@ -120,7 +120,7 @@ impl Layout {
             .filter(|_| self.tools.popup)
             .and_then(|m| {
                 self.tools.visible.iter().position(|(a, b, _, page)| {
-                    (*a, *b) == (m.start, m.end) && (!self.pdf || *page == m.section)
+                    (*a, *b) == (m.start, m.end) && (!self.fixed || *page == m.section)
                 })
             })
             .map(|i| (i + 1) % n)
@@ -130,7 +130,7 @@ impl Layout {
     }
     pub fn bookmark(&self) -> Option<usize> {
         self.tools.book.marks.iter().position(|m| {
-            m.color == 0 && m.section == self.section() && (self.pdf || m.start == self.pos[1])
+            m.color == 0 && m.section == self.section() && (self.fixed || m.start == self.pos[1])
         })
     }
     pub fn here(&self) -> Mark {
@@ -263,7 +263,16 @@ impl State {
         l.request("refresh", 0);
         self.sync_notes();
         let reading = self.reader.as_ref().is_some_and(|r| r.panel == Panel::Text);
-        tx.focus(if reading { "book-page" } else { "tools-find" }, true);
+        tx.focus(
+            if reading {
+                "book-page"
+            } else if self.layout_mut().is_some_and(|l| l.comic) {
+                "tools-bookmark"
+            } else {
+                "tools-find"
+            },
+            true,
+        );
         tx.announce(
             if index.is_some() {
                 "Removed. Ctrl Z to undo."
@@ -285,7 +294,7 @@ impl State {
             return;
         }
         l.history.push((l.pos[0], l.pos[1]));
-        l.pos[0] = mark.section as i32;
+        l.pos[0] = l.spread_start(mark.section) as i32;
         l.pos[1] = mark.start;
         l.tools.flash = hit.then_some((mark.start, mark.end));
         l.request("layout", 0);
