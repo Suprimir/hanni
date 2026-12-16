@@ -1,7 +1,7 @@
 # Hanni
 
-**Hanni 0.9.0-alpha.4** is an offline desktop library for unprotected EPUB 2,
-EPUB 3, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
+**Hanni 0.9.0-alpha.5** is an offline desktop library for unprotected EPUB 2,
+EPUB 3, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX and UTF-8 TXT books. Convert prose to a navigable EPUB, keep the
 original text, or convert EPUB to a separate Kindle AZW3 copy.
 
 See the [approved desktop design](apps/desktop/assets/README.md) for the
@@ -58,7 +58,7 @@ cargo build --release --locked -p hanni-desktop
 
 The first build needs the dependencies in `Cargo.lock`. Once built, Hanni
 does not need a network connection. Run the executable directly or pass an
-explicit library folder and optional EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT files to review:
+explicit library folder and optional EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or TXT files to review:
 
 ```sh
 ./target/release/hanni-desktop ./local/demo-library "path/to/book.epub"
@@ -70,13 +70,13 @@ can use it at a time. If opening fails, **Choose library folder** selects
 another root for the current session. Pass that path again on the next run.
 
 **Upgrading:** back up the entire folder before opening a development
-catalog. Versions 1–7 migrate to schema 8 automatically in a transaction.
+catalog. Versions 1–8 migrate to schema 9 automatically in a transaction.
 Older builds cannot open the upgraded catalog. To roll back, use the old
 build with the untouched backup. Imports from schemas 1 and 2 have no recorded source path.
 
 ### Add, find and open books
 
-1. Choose **Add books** and select one or more EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or TXT files. Review the title,
+1. Choose **Add books** and select one or more EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
@@ -93,6 +93,29 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    reader. **Show library copy** locates it in the file manager. **Show
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
+
+### Read local documents
+
+Add an HTML or HTM file (up to 16 MiB), RTF or DOCX (up to 64 MiB).
+Choose **Read in Hanni** (Ctrl+R). The reader adapts the text to your
+window, with headings in **Contents** (Ctrl+T), search (Ctrl+F), notes
+and bookmarks. **Convert to EPUB…** saves a separate EPUB 3 after review.
+**Export to folder…** can also copy the verified original unchanged.
+
+- HTML uses the page title, author metadata, semantic formatting, internal
+  links and embedded raster images. Adjacent files, remote resources,
+  scripts and author CSS are excluded. Use self-contained HTML for images.
+- RTF supports Unicode, common code pages, emphasis, basic tables, heading
+  styles and supported embedded pictures.
+- DOCX includes the main text, heading styles, basic lists, tables and
+  embedded raster images. Password-protected files, macro-enabled documents
+  and legacy binary DOC files are unsupported. Word parts are limited to
+  16 MiB each and 256 MiB in total.
+
+This is a reflowable reading view. Complex layouts, fields, footnotes,
+headers, precise pagination and drawings may change or be omitted.
+Keep the matching `hanni-document` executable beside `hanni-desktop`.
+No office suite or network service is required.
 
 ### Read comics, manga and webtoons (Linux)
 

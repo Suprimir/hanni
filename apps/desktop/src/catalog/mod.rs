@@ -1,5 +1,6 @@
 //! Blocking SQLite adapter for a local, single-writer managed library.
 mod azw3;
+mod decoder;
 mod fiction;
 pub mod literature;
 pub mod mobipocket;
@@ -46,7 +47,7 @@ pub enum Error {
     #[error("Export cancelled. No final copy was created.")]
     ExportCancelled,
     #[error(
-        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB or UTF-8 TXT."
+        "This format or protection is unsupported. Choose an unprotected EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or UTF-8 TXT."
     )]
     UnsupportedExport,
     #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
@@ -67,6 +68,12 @@ pub enum Error {
     Mobipocket,
     #[error("Choose a valid DRM-free FB2, single-book FB2.ZIP or KEPUB up to 64 MiB.")]
     Literature,
+    #[error(
+        "Cannot read this document. Choose an unprotected HTML or HTM up to 16 MiB, or RTF or DOCX up to 64 MiB."
+    )]
+    Document,
+    #[error("Document support requires hanni-document beside hanni-desktop.")]
+    DocumentEngine,
     #[error("Kindle book support requires hanni-kindle-book beside hanni-desktop.")]
     Decoder,
     #[error(
@@ -331,7 +338,20 @@ impl Catalog {
         component(&filename)?;
         if !matches!(
             format.as_str(),
-            "epub" | "cbz" | "cbr" | "pdf" | "txt" | "azw3" | "mobi" | "fb2" | "fb2.zip" | "kepub"
+            "epub"
+                | "cbz"
+                | "cbr"
+                | "pdf"
+                | "txt"
+                | "azw3"
+                | "mobi"
+                | "fb2"
+                | "fb2.zip"
+                | "kepub"
+                | "html"
+                | "htm"
+                | "rtf"
+                | "docx"
         ) || !filename
             .to_ascii_lowercase()
             .ends_with(&format!(".{format}"))

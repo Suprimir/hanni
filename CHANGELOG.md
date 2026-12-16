@@ -6,6 +6,16 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.9.0-alpha.5] - 2026-12-16
+
+### Added
+
+- Local HTML, HTM, RTF and DOCX import, reflowable reading and optional
+  EPUB 3 conversion through a separate offline document helper.
+- Heading navigation, embedded raster images, simple tables and text
+  formatting with the existing search, notebook and resume tools.
+- Schema 9 and verified export of original documents.
+
 ## [0.9.0-alpha.4] - 2026-12-15
 
 ### Added

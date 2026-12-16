@@ -202,3 +202,25 @@ A schema 7 library copy migrated to schema 8 with identical asset rows,
 layout positions and notebook values. SQLite integrity and foreign keys
 passed. All 74 workspace tests, Clippy, formatting, JavaScript syntax and
 the Qt publisher suite passed.
+
+## M5.3.3 — Local documents (Linux, 2026-12-16)
+
+Four versions of *Diario del faro* (HTML, HTM, DOCX and a LibreOffice
+RTF export) opened in the integrated reader. With Wayland, keyboard and
+Orca, Page Down advanced and a search for “niebla” announced one match
+in each format. The release DOCX reader exposed three headings, saved a
+page-two bookmark and created an EPUB. Orca announced “DOCX + EPUB”.
+Local screenshots: `local/native/m533/`.
+
+The release decoder ran in a private network namespace with IPv4 and
+IPv6 sockets blocked by seccomp. Each reading copy had three correct
+Spanish headings, one embedded PNG and a table. A separate smoke check
+decoded 13 local DOCX files; it did not compare their exact layout.
+
+Integration tests checked search across cell boundaries, notes and
+position after reopening, EPUB conversion, byte-identical original
+export, ignored active content, malformed RTF and rejected macro parts.
+A disposable schema 8 library migrated to schema 9 with unchanged asset
+rows, position and notebook values. SQLite integrity and foreign keys
+passed. All 76 workspace tests, offline literature tests, formatting,
+Clippy, JavaScript syntax and Qt publisher tests passed.

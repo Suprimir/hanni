@@ -235,7 +235,12 @@ See [reader validation](reports/reader-validation.md).
 
 ## M5.3.3 — Documents
 
-- [ ] Evaluate local HTML/HTM, RTF and DOCX reading and EPUB conversion.
+Goal: read local HTML/HTM, RTF and DOCX in the integrated reader.
+
+- [x] Preserve and export the original with verified hashes.
+- [x] Read headings, tables, text formatting and embedded images offline.
+- [x] Create an optional EPUB and keep notes and progress with the edition.
+- [x] Validate malformed input, active content, accessibility and migration.
 
 ## Beyond M5.3 — Expand the ecosystem
 

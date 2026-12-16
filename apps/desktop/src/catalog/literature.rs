@@ -21,7 +21,15 @@ const MAX: u64 = 64 << 20;
 
 pub(super) fn format(path: &Path) -> Option<BookFormat> {
     let name = path.file_name()?.to_string_lossy().to_ascii_lowercase();
-    if name.ends_with(".fb2.zip") {
+    if name.ends_with(".html") {
+        Some(BookFormat::Html)
+    } else if name.ends_with(".htm") {
+        Some(BookFormat::Htm)
+    } else if name.ends_with(".rtf") {
+        Some(BookFormat::Rtf)
+    } else if name.ends_with(".docx") {
+        Some(BookFormat::Docx)
+    } else if name.ends_with(".fb2.zip") {
         Some(BookFormat::FictionZip)
     } else if name.ends_with(".fb2") {
         Some(BookFormat::FictionBook)
@@ -30,6 +38,20 @@ pub(super) fn format(path: &Path) -> Option<BookFormat> {
     } else {
         None
     }
+}
+
+pub fn document(path: &Path) -> bool {
+    matches!(
+        format(path),
+        Some(BookFormat::Html | BookFormat::Htm | BookFormat::Rtf | BookFormat::Docx)
+    )
+}
+fn document_epub(data: &[u8], path: &Path, modified: &str) -> Result<Vec<u8>> {
+    let extension = format(path).ok_or(Error::Document)?.extension();
+    let fallback = path.file_stem().unwrap_or_default().to_string_lossy();
+    let mut header = serde_json::to_vec(&(fallback, modified)).map_err(|_| Error::Document)?;
+    header.push(b'\n');
+    super::decoder::Decoder::Document.decode(data, extension, &header, MAX)
 }
 
 pub fn fiction(path: &Path) -> bool {
@@ -99,8 +121,10 @@ impl Catalog {
         input: &mut File,
         path: &Path,
     ) -> Result<hanni_core::Preview> {
-        let data = bounded(input)?;
-        let book = if fiction(path) {
+        let data = bounded(input).map_err(|e| if document(path) { Error::Document } else { e })?;
+        let book = if document(path) {
+            document_epub(&data, path, &self.modification_time()?)?
+        } else if fiction(path) {
             fiction::epub(
                 &xml(data, path)?,
                 &AtomicBool::new(false),
@@ -112,7 +136,13 @@ impl Catalog {
         if book.len() as u64 > MAX {
             return Err(Error::Literature);
         }
-        parse_epub(&book).map_err(|_| Error::Literature)?;
+        parse_epub(&book).map_err(|_| {
+            if document(path) {
+                Error::Document
+            } else {
+                Error::Literature
+            }
+        })?;
         hanni_core::preview(
             &crate::metadata_reader(),
             &mut Cursor::new(book),
@@ -203,8 +233,19 @@ impl Catalog {
         asset: Option<&str>,
     ) -> Result<(boko::Book, String)> {
         let path = self.file_for(id, asset)?;
-        let (data, hash) = self.verified_binary(id, asset, MAX, Error::Literature)?;
-        let epub = if fiction(&path) {
+        let (data, hash) = self.verified_binary(
+            id,
+            asset,
+            MAX,
+            if document(&path) {
+                Error::Document
+            } else {
+                Error::Literature
+            },
+        )?;
+        let epub = if document(&path) {
+            document_epub(&data, &path, &self.modification_time()?)?
+        } else if fiction(&path) {
             fiction::epub(
                 &xml(data, &path)?,
                 &AtomicBool::new(false),
@@ -237,7 +278,9 @@ impl Catalog {
         let path = self.conversion_path(id, "epub")?;
         let source = self.asset_path(id)?;
         let (data, hash) = self.verified_binary(id, None, MAX, Error::Literature)?;
-        let epub = if fiction(&source) {
+        let epub = if document(&source) {
+            document_epub(&data, &source, &self.modification_time()?)?
+        } else if fiction(&source) {
             fiction::epub(&xml(data, &source)?, cancel, &self.modification_time()?)?
         } else {
             kepub(&data, cancel)?

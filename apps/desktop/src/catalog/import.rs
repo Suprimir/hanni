@@ -116,7 +116,13 @@ impl Catalog {
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
         let book = if matches!(
             format,
-            BookFormat::FictionBook | BookFormat::FictionZip | BookFormat::Kepub
+            BookFormat::FictionBook
+                | BookFormat::FictionZip
+                | BookFormat::Kepub
+                | BookFormat::Html
+                | BookFormat::Htm
+                | BookFormat::Rtf
+                | BookFormat::Docx
         ) {
             self.literature_preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
@@ -284,6 +290,10 @@ impl Catalog {
                     WHEN lower(substr(filename,-8))='.fb2.zip' THEN 'fb2.zip'
                     WHEN lower(substr(filename,-4))='.fb2' THEN 'fb2'
                     WHEN lower(substr(filename,-6))='.kepub' THEN 'kepub'
+                    WHEN lower(substr(filename,-5))='.html' THEN 'html'
+                    WHEN lower(substr(filename,-4))='.htm' THEN 'htm'
+                    WHEN lower(substr(filename,-4))='.rtf' THEN 'rtf'
+                    WHEN lower(substr(filename,-5))='.docx' THEN 'docx'
                     WHEN lower(substr(filename,-4))='.txt' THEN 'txt'
                     WHEN lower(substr(filename,-4))='.cbz' THEN 'cbz'
                     WHEN lower(substr(filename,-4))='.cbr' THEN 'cbr'
@@ -333,7 +343,7 @@ impl Catalog {
                 if dir.is_symlink()
                     || ![
                         ".epub", ".txt", ".pdf", ".cbz", ".cbr", ".mobi", ".azw3", ".fb2",
-                        ".fb2.zip", ".kepub",
+                        ".fb2.zip", ".kepub", ".html", ".htm", ".rtf", ".docx",
                     ]
                     .iter()
                     .any(|ext| filename.to_ascii_lowercase().ends_with(ext))

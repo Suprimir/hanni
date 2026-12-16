@@ -16,6 +16,10 @@ pub enum BookFormat {
     FictionBook,
     FictionZip,
     Kepub,
+    Html,
+    Htm,
+    Rtf,
+    Docx,
 }
 
 impl BookFormat {
@@ -31,6 +35,10 @@ impl BookFormat {
             Self::FictionBook => "fb2",
             Self::FictionZip => "fb2.zip",
             Self::Kepub => "kepub",
+            Self::Html => "html",
+            Self::Htm => "htm",
+            Self::Rtf => "rtf",
+            Self::Docx => "docx",
         }
     }
 }

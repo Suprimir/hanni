@@ -10,7 +10,6 @@ use std::{
     fs::File,
     io::{Read, Write},
     path::Path,
-    process::{Command, Stdio},
     sync::atomic::AtomicBool,
 };
 use tempfile::NamedTempFile;
@@ -32,41 +31,7 @@ pub fn supported(path: &Path) -> bool {
 }
 
 fn decode(bytes: &[u8], action: &str, limit: u64) -> Result<Vec<u8>> {
-    let exe = std::env::current_exe()?;
-    let binary = format!("hanni-kindle-book{}", std::env::consts::EXE_SUFFIX);
-    let mut dir = exe.parent().ok_or(Error::Decoder)?;
-    if dir.ends_with("deps") && !dir.join(&binary).is_file() {
-        dir = dir.parent().ok_or(Error::Decoder)?;
-    }
-    let mut child = Command::new(dir.join(&binary))
-        .arg(action)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| Error::Decoder)?;
-    let mut result = Vec::new();
-    let transfer = (|| -> std::io::Result<()> {
-        child.stdin.take().unwrap().write_all(bytes)?;
-        child
-            .stdout
-            .take()
-            .unwrap()
-            .take(limit + 1)
-            .read_to_end(&mut result)?;
-        Ok(())
-    })();
-    if transfer.is_err() || result.len() as u64 > limit {
-        let _ = child.kill();
-    }
-    if !child.wait()?.success()
-        || transfer.is_err()
-        || result.is_empty()
-        || result.len() as u64 > limit
-    {
-        return Err(Error::Mobipocket);
-    }
-    Ok(result)
+    super::decoder::Decoder::Kindle.decode(bytes, action, &[], limit)
 }
 fn read(input: &mut File) -> Result<Vec<u8>> {
     if input.metadata()?.len() > MAX {

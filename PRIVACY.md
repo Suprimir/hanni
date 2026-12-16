@@ -19,6 +19,11 @@ Qt WebEngine process with an in-memory profile. Hanni's own isolated
 layout code returns the visible pixels, text for accessibility, link
 locations and a content offset. The book's own scripts are disabled.
 
+For HTML, HTM, RTF and DOCX, a separate local helper receives the file
+bytes, a fallback title and modification time through a pipe. It creates
+a reading copy in memory. It does not request linked files, run macros
+or evaluate field instructions. Only explicit conversion saves an EPUB.
+
 On Linux, the PDF helper reads document bytes through private pipes.
 Poppler renders pages and extracts text locally. Hanni never executes
 PDF actions, submits forms or follows embedded links. Page thumbnails

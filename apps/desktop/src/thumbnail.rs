@@ -20,6 +20,9 @@ const MAX_DECODE_ALLOC: u64 = 256 * 1024 * 1024;
 
 /// Returns the cover resized to fit within 380x570 as RGBA pixels.
 pub fn read(path: &Path) -> Option<image::RgbaImage> {
+    if hanni_desktop::catalog::literature::document(path) {
+        return None;
+    }
     if hanni_desktop::catalog::literature::fiction(path) {
         return thumbnail(&hanni_desktop::catalog::literature::cover(path).ok()?);
     }
@@ -40,6 +43,9 @@ pub fn read(path: &Path) -> Option<image::RgbaImage> {
 
 /// Returns the publication year from the first parseable `dc:date`.
 pub fn year(path: &Path) -> Option<u16> {
+    if hanni_desktop::catalog::literature::document(path) {
+        return None;
+    }
     if hanni_desktop::catalog::literature::fiction(path) {
         return hanni_desktop::catalog::literature::publication_year(path);
     }

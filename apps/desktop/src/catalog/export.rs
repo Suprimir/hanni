@@ -35,6 +35,10 @@ pub fn suggested_name(title: &str) -> String {
                 || ext.eq_ignore_ascii_case("mobi")
                 || ext.eq_ignore_ascii_case("fb2")
                 || ext.eq_ignore_ascii_case("kepub")
+                || matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "html" | "htm" | "rtf" | "docx"
+                )
         })
         .map_or(title, |(base, _)| base);
     portable(base, 160)
@@ -213,6 +217,7 @@ impl Catalog {
             Some("fb2") => "fb2",
             Some("zip") if source.to_string_lossy().ends_with(".fb2.zip") => "fb2.zip",
             Some("kepub") => "kepub.epub",
+            Some(ext @ ("html" | "htm" | "rtf" | "docx")) => ext,
             _ => return Err(Error::UnsupportedExport),
         };
         let path = pinned.join(format!("{stem}.{ext}"));
