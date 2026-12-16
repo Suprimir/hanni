@@ -1,0 +1,158 @@
+name: CI and builds
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup override set stable
+          rustc -vV
+
+      - name: Check formatting
+        if: runner.os == 'Linux'
+        run: cargo fmt --all -- --check
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install Linux desktop and renderer dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
+            qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
+            libqt6webenginecore6-bin libpoppler-qt6-dev libarchive-dev \
+            fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
+          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6 libarchive libmtp glib-2.0
+
+      - name: Check examples and lint all targets
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --workspace --examples --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test workspace and native helpers
+        if: runner.os == 'Linux'
+        env:
+          HANNI_REQUIRE_PRINT: '1'
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
+        run: |
+          cargo test --workspace --locked
+          python3 apps/desktop/tests/publisher.py
+          python3 apps/desktop/tests/kindle.py
+
+      - name: Build and stage Linux binaries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # Select this build's OUT_DIR, even when Cargo restored older builds.
+          helpers=$(cargo build --release --workspace --bins --locked --message-format=json-render-diagnostics |
+            jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
+          mkdir -p build/hanni
+          cp target/release/hanni-{desktop,convert,document,kindle-book} \
+            "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+          build/hanni/hanni-convert --help
+          tar -C build -czf hanni-linux-x86_64.tar.gz hanni
+
+      - name: Test core
+        if: runner.os != 'Linux'
+        run: cargo test --locked -p hanni-core
+
+      - name: Compile macOS desktop and CLI
+        if: runner.os == 'macOS'
+        run: cargo build --locked --workspace --bins
+
+      - name: Build Windows binaries with the static MSVC runtime
+        if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+        run: |
+          cargo build --release --workspace --bins --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path build/win
+          Copy-Item target/x86_64-pc-windows-msvc/release/hanni-*.exe build/win
+          Copy-Item LICENSE build/win
+
+      - name: Install Windows helper toolchain
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-binutils
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-qt6-base
+            mingw-w64-ucrt-x86_64-qt6-imageformats
+            mingw-w64-ucrt-x86_64-qt6-webengine
+            mingw-w64-ucrt-x86_64-poppler-qt6
+            mingw-w64-ucrt-x86_64-libarchive
+
+      - name: Build and stage Windows renderers, plugins and DLLs
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
+
+      - name: Test Windows integrations beside the packaged helpers
+        if: runner.os == 'Windows'
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+        run: |
+          ./build/win/hanni-convert.exe --help
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Integration tests in deps/ also resolve helpers from the parent directory.
+          Copy-Item build/win/* target/x86_64-pc-windows-msvc/release/ -Recurse -Force
+          cargo test --release --locked --target x86_64-pc-windows-msvc -p hanni-desktop `
+            --test catalog --test conversion --test export --test library_view --test organizer
+
+      - name: Upload Linux test bundle
+        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: hanni-linux-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Windows test bundle
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hanni-windows-x86_64
+          path: build/win/
+          if-no-files-found: error
+          retention-days: 7
