@@ -298,7 +298,11 @@ and Orca. A separate test executable linked the production helper against
   stale handles, changed same-size content, path and case mismatches,
   reserved handles, failed reads/deletes, cover retry and final counts.
 
-**Physical acceptance pending:** connect an unlocked Paperwhite in MTP
+**Physical feedback (2026-12-15):** The owner reported that the manual
+test of 0.7.0-rc.1 worked correctly on the Paperwhite. This was an overall
+result; the owner did not report individual scenarios separately.
+
+**Physical test procedure:** connect an unlocked Paperwhite in MTP
 mode. Use a disposable TXT and an EPUB with a cover. Check one existing
 copy and one conflicting name. Confirm the review, retry after interruption,
 compare the final count and inspect the covers after disconnect. Reconnect,
