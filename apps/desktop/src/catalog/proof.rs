@@ -13,7 +13,7 @@ use std::{
     hash::{Hash, Hasher},
     io::{Cursor, Read, Write},
     path::PathBuf,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Stdio},
     sync::{
         Arc, Mutex,
         mpsc::{self, RecvTimeoutError},
@@ -87,7 +87,7 @@ struct Session {
 }
 impl Session {
     fn start(path: PathBuf, args: &[&str], layout: bool, secs: u64) -> Option<Self> {
-        let mut cmd = Command::new(path);
+        let mut cmd = crate::helper_command(path);
         cmd.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

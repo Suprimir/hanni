@@ -5,7 +5,7 @@ use super::{Block, Book, Error, Options, Result, check, inline, xml};
 use std::{
     io::{Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::atomic::AtomicBool,
     time::{Duration, Instant},
 };
@@ -126,7 +126,7 @@ pub(super) fn write(book: &Book, o: &Options, cancel: &AtomicBool) -> Result<Vec
     }
     check(cancel)?;
 
-    let mut child = Command::new(helper)
+    let mut child = crate::helper_command(helper)
         .env_clear()
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("LANG", "C.UTF-8")

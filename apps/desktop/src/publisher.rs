@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::mpsc,
 };
 use uuid::Uuid;
@@ -364,7 +364,7 @@ fn render(
     id: Uuid,
     ui: &AppHandle<State>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut child=Command::new(path).env("QT_QPA_PLATFORM","offscreen")
+    let mut child=hanni_desktop::helper_command(path).env("QT_QPA_PLATFORM","offscreen")
         .env("QT_SCALE_FACTOR","1").env_remove("QT_SCREEN_SCALE_FACTORS")
         .env_remove("QTWEBENGINE_REMOTE_DEBUGGING").env_remove("QTWEBENGINE_DISABLE_SANDBOX")
         .env("QTWEBENGINE_CHROMIUM_FLAGS","--disable-gpu --disable-background-networking --disable-component-update --disable-breakpad")

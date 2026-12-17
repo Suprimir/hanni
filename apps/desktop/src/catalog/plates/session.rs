@@ -5,7 +5,7 @@ use super::{options::Options, raster::Raster, text::Word};
 use serde_json::Value;
 use std::{
     io::{BufReader, Read, Write},
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Stdio},
 };
 
 const FRAME: usize = 32 << 20;
@@ -26,7 +26,7 @@ impl Helper {
                 Error::PdfEngine
             }
         };
-        let mut child = Command::new(fixed::helper(comic).ok_or_else(missing)?)
+        let mut child = crate::helper_command(fixed::helper(comic).ok_or_else(missing)?)
             .arg(mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
