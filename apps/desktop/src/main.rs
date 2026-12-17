@@ -521,6 +521,8 @@ fn main() {
     {
         use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 
+        // Match the icon group in hanni.rc before Rune creates the first window.
+        rune::set_app_icon_resource(1);
         let id: Vec<u16> = app_id().encode_utf16().chain([0]).collect();
         // SAFETY: id is NUL-terminated UTF-16 and stays alive throughout the call.
         let result = unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };

@@ -3,6 +3,13 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
+    if env::var_os("CARGO_CFG_WINDOWS").is_some() {
+        println!("cargo:rerun-if-changed=hanni.rc");
+        println!("cargo:rerun-if-changed=assets/hanni.ico");
+        embed_resource::compile_for("hanni.rc", ["hanni-desktop"], embed_resource::NONE)
+            .manifest_required()
+            .expect("compile Hanni's Windows icon");
+    }
     println!("cargo:rerun-if-changed=src/kindle.c");
     println!("cargo:rerun-if-changed=src/helper_io.h");
     println!("cargo:rerun-if-env-changed=CC");
