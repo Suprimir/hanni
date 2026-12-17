@@ -371,7 +371,7 @@ mod tests {
         };
         let bytes = epub(&[page(3, false)], &meta).unwrap();
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(zip.by_index(0).unwrap().name(), "mimetype");
+        assert_eq!(zip.by_index(0).unwrap().name().unwrap(), "mimetype");
         let mut opf = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("OEBPS/content.opf").unwrap(), &mut opf)
             .unwrap();
@@ -394,7 +394,7 @@ mod tests {
         };
         let bytes = cbz(&[page(3, false), page(3, false)], &meta).unwrap();
         let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(zip.by_index(0).unwrap().name(), "0001.jpg");
+        assert_eq!(zip.by_index(0).unwrap().name().unwrap(), "0001.jpg");
         let mut info = String::new();
         std::io::Read::read_to_string(&mut zip.by_name("ComicInfo.xml").unwrap(), &mut info)
             .unwrap();

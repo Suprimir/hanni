@@ -35,7 +35,7 @@ impl<'a> Archive<'a> {
         let (mut names, mut index, mut total) = (Vec::new(), HashMap::new(), 0u64);
         for i in 0..zip.len() {
             let file = zip.by_index_raw(i).map_err(|_| Error::Reader)?;
-            let name = file.name().to_owned();
+            let name = file.name().map_err(|_| Error::Reader)?.into_owned();
             if file.encrypted() || !safe(&name) || index.insert(name.clone(), i).is_some() {
                 return Err(Error::Reader);
             }

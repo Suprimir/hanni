@@ -115,7 +115,7 @@ fn parts(data: &[u8]) -> HashMap<String, Vec<u8>> {
             let mut f = zip.by_index(i).unwrap();
             let mut v = Vec::new();
             f.read_to_end(&mut v).unwrap();
-            (f.name().to_owned(), v)
+            (f.name().unwrap().into_owned(), v)
         })
         .collect()
 }
@@ -385,7 +385,7 @@ fn kepub_is_an_epub_with_kobo_spans() {
     let mut zip = ZipArchive::new(Cursor::new(&out)).unwrap();
     {
         let first = zip.by_index(0).unwrap();
-        assert_eq!(first.name(), "mimetype");
+        assert_eq!(first.name().unwrap(), "mimetype");
         assert_eq!(first.compression(), zip::CompressionMethod::Stored);
     }
     let p = parts(&out);

@@ -295,7 +295,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Document> {
             || file.enclosed_name().is_none()
             || file.is_symlink()
             || total > 256 << 20
-            || file.name().to_lowercase().ends_with("vbaproject.bin")
+            || file.name()?.to_lowercase().ends_with("vbaproject.bin")
         {
             return Err("unsupported package".into());
         }

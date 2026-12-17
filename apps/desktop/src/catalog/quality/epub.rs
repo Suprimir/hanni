@@ -38,7 +38,7 @@ impl<'a> Pack<'a> {
                 return None;
             }
             if !entry.is_dir() {
-                names.insert(entry.name().to_owned(), i);
+                names.insert(entry.name().ok()?.into_owned(), i);
             }
         }
         Some(Self { zip, names })

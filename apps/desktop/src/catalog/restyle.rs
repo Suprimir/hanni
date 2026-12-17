@@ -70,7 +70,7 @@ impl Archive {
             if file.is_dir() {
                 continue;
             }
-            let name = file.name().to_string();
+            let name = file.name().map_err(|_| Error::Reader)?.into_owned();
             let unsafe_name = name.is_empty()
                 || name.starts_with('/')
                 || name.contains(['\\', '\0'])

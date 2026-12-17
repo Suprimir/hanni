@@ -101,7 +101,7 @@ fn read(data: &[u8]) -> BTreeMap<String, Vec<u8>> {
             let mut f = zip.by_index(i).unwrap();
             let mut buf = Vec::new();
             f.read_to_end(&mut buf).unwrap();
-            (f.name().to_string(), buf)
+            (f.name().unwrap().into_owned(), buf)
         })
         .collect()
 }
@@ -124,7 +124,8 @@ fn assert_consistent(data: &[u8]) {
             .unwrap()
             .by_index(0)
             .unwrap()
-            .name(),
+            .name()
+            .unwrap(),
         "mimetype"
     );
     let opf = text(&files, "OEBPS/content.opf");
