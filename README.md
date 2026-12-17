@@ -69,6 +69,8 @@ Use visible labels, predictable keyboard navigation and screen reader announceme
 
 ## Documentation and development
 
+- [Releases](https://github.com/Suprimir/hanni/releases) · [Versioning and release checklist](docs/releases.md)
+
 - [User guide](docs/user-guide.md) · [Conversion CLI](docs/conversion-cli.md) · [Backup and recovery](docs/user-guide.md#back-up-restore-and-repair)
 - [Architecture](reports/Hanni%20modular%20architecture.md) · [Catalog examples](docs/catalog.md) · [Validation reports](reports/)
 - [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Coding style](CODE_STYLE.md) · [Security](SECURITY.md) · [Authors](AUTHORS.md)

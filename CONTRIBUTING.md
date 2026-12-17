@@ -103,7 +103,7 @@ from the repository root.
 ## GitHub Actions
 
 [CI and builds](.github/workflows/ci.yml) runs on pull requests, pushes to
-`main`, tags matching `v*` and manual runs. Each platform reports separately:
+`main` and manual runs. Each platform reports separately:
 
 - Linux checks formatting, examples and Clippy, runs the workspace tests
   with PDF printing required, and exercises Qt WebEngine and simulated Kindle transfers.
@@ -171,14 +171,10 @@ Coordinate sensitive disclosures according to the [security policy](SECURITY.md)
 
 ### Publishing a release
 
-1. Choose the version and verify compatibility, migration instructions, and tests.
-2. Move the relevant changes to a dated heading such as `## [0.1.0] - YYYY-MM-DD`
-   using the actual release date. Leave `## [Unreleased]` at the top.
-3. Commit the release notes and any version metadata together, for example
-   `chore(release): prepare 0.1.0`.
-4. Tag that commit with an annotated tag such as `git tag -a v0.1.0 -m "Hanni 0.1.0"`.
-   Publish the tag, release notes, and matching artifacts together.
-5. Never replace a published release. Publish corrections under a new version.
+Release timing is a maintainer decision. Review the [release checklist](docs/releases.md)
+and prepare a version PR. After the merge, **Actions → Prepare release** verifies
+the successful `main` build and renders the [notes template](.github/RELEASE_TEMPLATE.md).
+Only a maintainer publishes the draft. Never move a published tag or replace its assets.
 
 ## Contribution license
 
