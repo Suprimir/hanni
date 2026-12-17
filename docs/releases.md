@@ -95,7 +95,11 @@ the final version. These are examples, not scheduled releases. Use the
    files and pre-release checkbox. Alpha, beta and RC versions are marked as
    pre-releases. Test the downloads. On Linux, put the three files together and
    run `sha256sum -c SHA256SUMS`.
-5. Click **Publish release** to publish the tag (for example `v0.11.0-alpha.2`)
+5. Check both archives against the [distribution notices](../THIRD_PARTY.md).
+   Verify the shipped library versions, Qt WebEngine/Chromium attributions
+   and availability of the corresponding sources, including downstream patches
+   and build scripts. Supply missing notices or sources before publishing.
+6. Click **Publish release** to publish the tag (for example `v0.11.0-alpha.2`)
    and files together. Do not push a tag first. If a draft is incomplete,
    delete the unpublished draft and prepare it again. Once published, use a
    new version for corrections.

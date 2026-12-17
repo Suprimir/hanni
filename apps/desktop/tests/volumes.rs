@@ -48,7 +48,9 @@ fn comic(count: u8) -> Vec<u8> {
 
 fn names(volume: &[u8]) -> Vec<String> {
     let zip = ZipArchive::new(Cursor::new(volume)).unwrap();
-    zip.file_names().map(str::to_string).collect()
+    zip.file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect()
 }
 
 fn read(volume: &[u8], name: &str) -> Vec<u8> {

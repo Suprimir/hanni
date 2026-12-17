@@ -123,7 +123,7 @@ impl<'a> Pkg<'a> {
                 return Err(Error::KindleLimit);
             }
             if !f.is_dir() {
-                names.insert(f.name().to_owned(), i);
+                names.insert(f.name().map_err(|_| Error::Reader)?.into_owned(), i);
             }
         }
         Ok(Self {

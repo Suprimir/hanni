@@ -90,10 +90,8 @@ pub(super) fn xml(data: Vec<u8>, path: &Path) -> Result<Vec<u8>> {
         if file.is_dir() {
             continue;
         }
-        if result.is_some()
-            || !file.name().to_ascii_lowercase().ends_with(".fb2")
-            || file.size() > MAX
-        {
+        let name = file.name().map_err(|_| Error::Literature)?;
+        if result.is_some() || !name.to_ascii_lowercase().ends_with(".fb2") || file.size() > MAX {
             return Err(Error::Literature);
         }
         result = Some(bounded(file)?);
@@ -206,7 +204,7 @@ pub(super) fn kepub(data: &[u8], cancel: &AtomicBool) -> Result<Vec<u8>> {
         if file.enclosed_name().is_none() || file.is_symlink() {
             return Err(Error::Literature);
         }
-        let name = file.name().to_owned();
+        let name = file.name()?.into_owned();
         if name == "mimetype" || file.is_dir() {
             continue;
         }

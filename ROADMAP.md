@@ -20,7 +20,7 @@ outside the library core.
 | --- | --- | --- |
 | Linux | Develop on Wayland and test the full workflow with keyboard and Orca. | Validated on nested Wayland with Orca and Okular. |
 | Windows | Use a VM to test launch, import, Unicode paths, restart, search, and opening a book. | [Windows 10 VM](reports/platform-validation.md): native desktop, 40 integration tests and all 129 conversion routes passed. |
-| macOS | Build the desktop app and run non-graphical tests on a GitHub-hosted macOS runner. Arrange a hands-on Mac test with VoiceOver before claiming support. | Pending. |
+| macOS | Arrange a hands-on Mac test with VoiceOver before claiming support. | CI builds the Rust binaries and tests the core. Desktop validation is pending. |
 
 Before reorganizing the interface, see the [post-M6 validation record](reports/platform-validation.md).
 

@@ -114,9 +114,10 @@ fn finish_epub(book: &Book, bytes: Vec<u8>) -> Option<Vec<u8>> {
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for i in 0..zip.len() {
         let mut item = zip.by_index(i).ok()?;
-        match item.name() {
+        let name = item.name().ok()?.into_owned();
+        match name.as_str() {
             "OEBPS/content.opf" => {
-                writer.start_file(item.name(), options).ok()?;
+                writer.start_file(name, options).ok()?;
                 writer.write_all(opf.as_bytes()).ok()?;
             }
             "OEBPS/nav.xhtml" | "OEBPS/toc.ncx" if !missing.is_empty() => {
@@ -125,7 +126,7 @@ fn finish_epub(book: &Book, bytes: Vec<u8>) -> Option<Vec<u8>> {
                 for (href, path) in &missing {
                     text = text.replace(&format!("\"{href}\""), &format!("\"{path}\""));
                 }
-                writer.start_file(item.name(), options).ok()?;
+                writer.start_file(name, options).ok()?;
                 writer.write_all(text.as_bytes()).ok()?;
             }
             _ => writer.raw_copy_file(item).ok()?,

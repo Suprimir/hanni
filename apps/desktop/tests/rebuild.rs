@@ -16,14 +16,14 @@ fn files(epub: &[u8]) -> BTreeMap<String, Vec<u8>> {
             let mut f = zip.by_index(i).unwrap();
             let mut data = Vec::new();
             f.read_to_end(&mut data).unwrap();
-            (f.name().to_owned(), data)
+            (f.name().unwrap().into_owned(), data)
         })
         .collect()
 }
 fn names(epub: &[u8]) -> Vec<String> {
     let mut zip = ZipArchive::new(Cursor::new(epub)).unwrap();
     (0..zip.len())
-        .map(|i| zip.by_index(i).unwrap().name().to_owned())
+        .map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned())
         .collect()
 }
 fn get(map: &BTreeMap<String, Vec<u8>>, name: &str) -> String {

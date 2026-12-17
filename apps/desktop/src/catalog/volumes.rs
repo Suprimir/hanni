@@ -149,7 +149,7 @@ impl<'a> Comic<'a> {
             if entry.is_dir() {
                 continue;
             }
-            let name = entry.name().to_string();
+            let name = entry.name().map_err(|_| Error::Comic)?.into_owned();
             if !safe(&name) {
                 return Err(Error::Comic);
             }
