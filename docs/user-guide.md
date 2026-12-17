@@ -4,7 +4,7 @@
 
 - [Add and find books](#add-find-and-open-books) · [Organize and search](#organize-your-library-ctrlo)
 - [Read ebooks](#read-an-epub-inside-hanni) · [PDF](#read-a-pdf-inside-hanni) · [Comics](#read-comics-manga-and-webtoons) · [Documents](#read-local-documents)
-- [Convert books](#conversion-center-ctrlg) · [Export](#export-to-a-folder) · [Kindle](#send-a-batch-or-manage-the-kindle-library-linux)
+- [Convert books](#conversion-center-ctrlg) · [Export](#export-to-a-folder) · [Kindle](#send-a-batch-or-manage-the-kindle-library-linux-and-windows)
 - [Backup and recovery](#back-up-restore-and-repair)
 
 ![Hanni on Linux with a smart shelf, a book list and the selected edition's details](images/library.png)
@@ -302,7 +302,7 @@ estimates. All are local to this edition and available offline.
 
 Select a book and press **Ctrl+G**. Choose **Formats** to read, export or
 reconvert a specific copy, review its history, send an AZW3 to Kindle on
-Linux or remove a derivative. New conversions add copies to the edition.
+Linux or Windows, or remove a derivative. New conversions add copies to the edition.
 
 1. Choose the output or a device profile. Profiles suggest dimensions,
    color and a destination. Adjust the settings and save a named preset.
@@ -368,7 +368,7 @@ See [conversion validation](../reports/conversion-validation.md).
    locally to write KF8. Cancel before publication to discard the result.
    The EPUB and AZW3 share one library entry. The original stays intact.
 3. Select **AZW3** in the reader toolbar, choose **Export to
-   folder…** → **Use AZW3 instead**, or **Send to Kindle…** on Linux.
+   folder…** → **Use AZW3 instead**, or **Send to Kindle…** on Linux or Windows.
 
 Hanni reads the embedded EPUB metadata. Styling, fonts and page layout can
 change. An EPUB without navigation may not have chapter links on Kindle.
@@ -417,20 +417,7 @@ The mounted-drive workflow has only been tested with simulated storage.
 A [separate USB MTP test](../reports/export-validation.md#kindle-paperwhite-usb-probe--2026-12-15)
 confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
 
-### Find a Kindle in File Explorer (Windows)
-
-Connect one unlocked Kindle over USB and enable file transfer if prompted.
-When Windows recognizes the reader as a portable device, Hanni shows
-**Devices → Kindle · USB**. In a narrow window, open the library filters.
-Choose **Open This PC** and select the Kindle in File Explorer. The section
-disappears when the device disconnects.
-
-Detection covers USB ID `1949:9981`, tested with a 12th-generation Paperwhite.
-To transfer a book on Windows, use **More options (⋯) → Export to folder…**
-to save a compatible file locally, then copy it to the Kindle's `documents`
-folder in File Explorer. Direct transfers and inventory are Linux-only.
-
-### Send a batch or manage the Kindle library (Linux)
+### Send a batch or manage the Kindle library (Linux and Windows)
 
 Hanni checks for a Kindle at startup and when USB devices change. The
 **Devices** section and Kindle send actions appear for USB ID `1949:9981`,
@@ -467,7 +454,7 @@ also drops edited filenames. The details pane's current book is independent.
    digest before each removal. Local books, device sidecars and thumbnail
    caches are left alone. Refresh after an uncertain result.
 
-### Send TXT or AZW3 to Kindle over USB (Linux)
+### Send TXT or AZW3 to Kindle over USB (Linux and Windows)
 
 1. Connect one unlocked Kindle with a USB data cable. Enable file transfer
    if prompted and close any file manager using the reader.
@@ -479,14 +466,16 @@ also drops edited filenames. The details pane's current book is independent.
    copy confirms file contents, not indexing by the reader.
 
 This experimental route targets USB ID `1949:9981`, shared by multiple
-models. It uses libmtp, not Amazon's online service. TXT transfer and readback were tested on a Paperwhite 12 with
+models. Transfers use Windows Portable Devices (WPD) on Windows and libmtp
+on Linux. No Amazon service is involved. TXT transfer and readback were tested on a Paperwhite 12 with
 firmware `5.18.5.0.1`. Review the filename within five minutes; if the
 session expires, check the connection again.
 
 The tested reader rejected renaming. Hanni creates the final file directly,
 so interruption may leave an incomplete file. Reconnect, choose **Check
 again** and retry the same name. Hanni verifies identical files without
-uploading twice. For a retry within 24 hours on the same computer, Hanni
+uploading twice. Windows keeps incomplete copies as conflicts. Verify them before removing
+them or choose a different filename. On Linux, for a retry within 24 hours on the same computer, Hanni
 checks the reader, destination, object handle, source hash and every
 byte of a nonempty partial against the source. If they match its pending
 upload, it deletes that partial and sends the entire book again. Otherwise
@@ -494,7 +483,8 @@ it preserves the conflict; choose another name. A physical Paperwhite retry succ
 partial. Replacement of retained partial files was tested in simulation. Cancel before sending; an active upload
 cannot be canceled safely.
 
-Keep `hanni-mtp` beside the packaged executable. Native Linux builds
+On Windows, keep `hanni-mtp.exe` beside Hanni (see [Windows setup](windows.md)).
+On Linux, keep `hanni-mtp` beside the packaged executable. Native Linux builds
 compile this helper when a C compiler, pkg-config, libmtp and GLib
 development files are installed. On Arch, install `base-devel libmtp glib2`
 before building. Both shared libraries are required at runtime for Kindle

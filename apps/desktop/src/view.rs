@@ -1,4 +1,4 @@
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod device;
 mod fixed;
 mod options;
@@ -329,10 +329,8 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             );
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     let reader = &s.device.usb;
-    #[cfg(windows)]
-    let reader = &s.windows_reader;
     #[cfg(any(target_os = "linux", windows))]
     if *reader != crate::usb::Presence::Absent {
         body = body
@@ -348,31 +346,12 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
                     .child(el().size(7., 7.).radius(4.).fill(p.accent))
                     .child(label("Kindle · USB", 14., p.ink)),
             );
-            #[cfg(windows)]
-            {
-                body = body.child(
-                    action("device", "Open This PC", p, |s, tx| {
-                        if std::process::Command::new("explorer.exe")
-                            .arg("shell:MyComputerFolder")
-                            .spawn()
-                            .is_err()
-                        {
-                            s.status = "Could not open File Explorer.".into();
-                            tx.announce(s.status.clone(), rune::LiveRegion::Assertive);
-                        }
-                    })
-                    .help("Find your Kindle under This PC in File Explorer"),
+            body = body
+                .child(action("device", "Device library", p, State::open_device))
+                .child(
+                    action("device-batch", "Send books…", p, State::open_batch)
+                        .description("Send books to Kindle · Ctrl K"),
                 );
-            }
-            #[cfg(target_os = "linux")]
-            {
-                body = body
-                    .child(action("device", "Device library", p, State::open_device))
-                    .child(
-                        action("device-batch", "Send books…", p, State::open_batch)
-                            .description("Send books to Kindle · Ctrl K"),
-                    );
-            }
         } else {
             body = body.child(
                 text("Multiple Kindles detected. Connect only one.".to_owned())
@@ -654,7 +633,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
             actions = actions.child(el().grow(1.));
         }
         body = body.child(actions.child(book_options(s, p, layer)));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if s.device.usb.single()
             && (matches!(b.format.as_str(), "txt" | "epub") || b.kindle_format().is_some())
         {
@@ -678,13 +657,13 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     let b = &s.books[s.visible[i]];
     let id = b.id.clone();
     let selected = Some(&id) == s.selected.as_ref();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     let indicator = if s.device.show_status && s.device.snapshot.is_some() {
         format!(", Kindle snapshot: {}", s.device.status(b))
     } else {
         String::new()
     };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     let indicator = String::new();
     let mut cell = if s.grid {
         col().size(w, 248.).center().gap(6.)
@@ -732,7 +711,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     if w >= 550. {
         cell = cell.child(by.w(w * 0.26))
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if s.device.show_status && s.device.snapshot.is_some() && w >= 420. {
         cell = cell.child(label(s.device.status(b), 13., p.accent).w(90.))
     }
@@ -866,7 +845,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     });
     middle.child(viewport)
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn kindle(k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
     use crate::kindle::Phase;
     let w = (width - 36.).clamp(200., 590.);
@@ -926,7 +905,11 @@ fn kindle(k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                         .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
                         .build(&Kit::neutral(p.dark)).key("kindle-name").description(format!("{info}. {reason}")))
                     .child(line(format!("{dest}  ·  {} bytes",k.book.kindle_size())))
-                    .child(line("Keep USB connected until verification finishes. Retrying replaces a verified partial copy of this book.".into()))
+                    .child(line(if cfg!(windows) {
+                        "Keep USB connected until verification finishes. Retrying preserves incomplete copies."
+                    } else {
+                        "Keep USB connected until verification finishes. Retrying replaces a verified partial copy of this book."
+                    }.into()))
                     .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
                     .child(action("kindle-close","Cancel",p,State::close_kindle));
             }
@@ -1744,11 +1727,11 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                 },
             ));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if s.device.open {
         return device::workspace(s, width, p);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if let Some(k) = &s.kindle {
         return kindle(k, p, width);
     }

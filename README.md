@@ -15,7 +15,7 @@
 - **Organize your library.** Edit metadata in batches, group books by series or collection, and review possible duplicates without merging editions. Save a search like `tag:history rating:>=4 -status:finished` as a smart shelf.
 - **Read in one window.** Switch between publisher styling and your own settings, highlight passages and add notes. The same reader offers page zoom for PDFs and right-to-left spreads for manga.
 - **Convert and compare.** Preview the result, choose a device profile or queue a batch. Each copy stays with its edition. For scanned pages, you can run OCR locally with Tesseract.
-- **Take books with you.** Export a verified copy to a folder or mounted drive. On Linux, you can also [send compatible books to a Kindle over USB](docs/user-guide.md#send-a-batch-or-manage-the-kindle-library-linux).
+- **Take books with you.** Export a verified copy to a folder or mounted drive. On Linux and Windows, you can also [send compatible books to a Kindle over USB](docs/user-guide.md#send-a-batch-or-manage-the-kindle-library-linux-and-windows).
 
 Hanni works with DRM-free books. Available tools and conversion targets depend on the source format.
 

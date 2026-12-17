@@ -325,7 +325,7 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
             })
             .key(format!("export-file-{i}")),
         );
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if ext == "azw3" && s.device.usb.single() {
             let send = id.clone();
             let size = a.size;

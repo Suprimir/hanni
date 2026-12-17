@@ -192,7 +192,11 @@ fn review_batch(mut body: El, s: &State, w: f32, p: Theme) -> El {
         amount(total),
         amount(snap.free)
     );
-    let message = "Matching files are verified, conflicts are kept. Only a verified interrupted copy can be replaced. Keep USB connected.";
+    let message = if cfg!(windows) {
+        "Matching files are verified. Conflicts and incomplete copies are kept. Keep USB connected."
+    } else {
+        "Matching files are verified, conflicts are kept. Only a verified interrupted copy can be replaced. Keep USB connected."
+    };
     body = body
         .child(line(summary, p.ink))
         .child(line(message, p.soft));

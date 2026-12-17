@@ -156,6 +156,8 @@ jobs:
           New-Item -ItemType Directory -Path build/win
           Copy-Item target/x86_64-pc-windows-msvc/release/hanni-*.exe build/win
           Copy-Item LICENSE build/win
+          ./apps/desktop/build-wpd.cmd build/win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Install Windows helper toolchain
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'

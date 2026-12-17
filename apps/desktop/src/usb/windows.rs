@@ -143,7 +143,7 @@ pub fn watch(ui: AppHandle<State>) {
         let retry = current.is_none() || subscription.is_none();
         if let Some(next) = filter.observe(current.unwrap_or_default(), Instant::now()) {
             ui.update(move |s, tx| {
-                s.windows_reader = next;
+                s.usb_changed(next, tx);
                 tx.instant();
             });
         }

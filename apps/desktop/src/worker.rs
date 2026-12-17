@@ -10,9 +10,9 @@ pub enum Job {
     Formats(String),
     Images(PathBuf, PathBuf),
     Read(crate::reader::Request),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Kindle(crate::kindle::Request),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     Device(crate::kindle::device::Work),
     Retry(PathBuf),
     Check,
@@ -64,8 +64,10 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
             rune::reveal_path(path).map_err(|_| "Could not show the original.".to_string())?;
             Ok("Requested original in file manager".into())
         }
+        #[cfg(any(target_os = "linux", windows))]
+        Job::Device(_) | Job::Kindle(_) => unreachable!(),
         #[cfg(target_os = "linux")]
-        Job::Device(_) | Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
+        Job::Drives | Job::Unmount(_) => unreachable!(),
         Job::Organize(_)
         | Job::Studio(_)
         | Job::Images(..)
@@ -131,12 +133,12 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
             }
             Err(e) => s.status = e.to_string(),
         });
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         let mut session: Option<std::process::Child> = None;
         loop {
             match receiver.recv() {
                 Err(_) => {
-                    #[cfg(target_os = "linux")]
+                    #[cfg(any(target_os = "linux", windows))]
                     if let Some(mut child) = session.take() {
                         let _ = child.wait();
                     }
@@ -256,9 +258,9 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.instant();
                     });
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 Ok(Job::Device(work)) => crate::kindle::device::execute(&mut db, work, &ui),
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 Ok(Job::Kindle(request)) => {
                     use crate::kindle::{Phase, Request};
                     if !matches!(request, Request::Send { .. })

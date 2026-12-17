@@ -13,8 +13,8 @@ older builds cannot open a catalog upgraded to schema 10.
 
 ### Changed
 
-- Detect a compatible Kindle in Windows Portable Devices and offer **Open
-  This PC** from the library sidebar while it is connected.
+- Use Windows Portable Devices to send and verify Kindle books, inspect
+  device storage and remove reviewed documents on supported readers.
 - Show Kindle actions on Linux when a supported USB reader is detected.
   Ctrl+K still opens batch selection without a connected device.
 

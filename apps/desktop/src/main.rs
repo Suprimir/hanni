@@ -1,6 +1,6 @@
 mod appearance;
 mod dictionary;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod kindle;
 mod organize;
 mod publisher;
@@ -289,12 +289,10 @@ struct State {
     batch: Batch,
     conversion: Option<Conversion>,
     export: Option<Export>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     kindle: Option<kindle::Transfer>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     device: kindle::device::Panel,
-    #[cfg(windows)]
-    windows_reader: usb::Presence,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -542,7 +540,7 @@ fn main() {
             if s.reader.is_some() {
                 return s.reading_key(&e.key, tx);
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if s.device.open {
                 if e.key == Key::Escape {
                     s.close_device(tx);
@@ -550,7 +548,7 @@ fn main() {
                 }
                 return false;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if s.kindle.is_some() {
                 if e.key == Key::Escape {
                     s.close_kindle(tx);
@@ -603,7 +601,7 @@ fn main() {
                 }
                 return false;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", windows))]
             if e.is_command('k') {
                 s.open_batch(tx);
                 return true;
