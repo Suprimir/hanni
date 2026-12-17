@@ -10,6 +10,9 @@ can include your username. Original paths are not written to the recovery
 JSON. Backups include the database. Opening externally or revealing a file
 passes its path to your chosen desktop application.
 
+The library theme is saved in `prefs.json` in Hanni's per-user configuration
+directory, outside the library and its backups.
+
 Read in Hanni processes the managed book locally. The catalog stores the
 reading position and display preferences per edition and file
 hash. These settings are included in library backups, not in book files.
