@@ -124,7 +124,7 @@ impl State {
         } else {
             self.export = None;
             self.status.clear();
-            tx.focus("export", true);
+            tx.focus("book-more", true);
         }
         tx.instant()
     }
@@ -144,7 +144,7 @@ impl State {
         } else {
             self.conversion = None;
             self.status = "Conversion cancelled".into();
-            tx.focus("convert", true);
+            tx.focus("book-more", true);
             tx.announce(self.status.clone(), rune::LiveRegion::Polite);
         }
         tx.instant()
@@ -278,6 +278,7 @@ struct State {
     startup_error: bool,
     checking: bool,
     reading_busy: bool,
+    book_menu: rune_kit::MenuState,
     format_picker: rune_kit::SelectState,
     reader: Option<reader::Reader>,
     show_check: bool,
@@ -528,6 +529,9 @@ fn main() {
     let appearance = appearance::Appearance::load();
     let app = AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
+            if s.book_menu.is_open() {
+                return false;
+            }
             if s.reading_busy {
                 return true;
             }
@@ -642,6 +646,11 @@ fn main() {
     .color_scheme(appearance.scheme());
     let ui = app.handle();
     app.on_ready(move |_| {
+        #[cfg(target_os = "linux")]
+        {
+            let monitor = ui.clone();
+            std::thread::spawn(move || kindle::usb::watch(monitor));
+        }
         let (send, recv) = mpsc::channel();
         ui.update(move |s, _| s.jobs = Some(send));
         let handle = ui.clone();

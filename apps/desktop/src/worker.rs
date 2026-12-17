@@ -467,7 +467,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             };
                             tx.focus("folder", true)
                         } else {
-                            tx.focus(if result.is_ok() { "read" } else { "convert" }, true);
+                            tx.focus(if result.is_ok() { "read" } else { "book-more" }, true);
                         }
                         tx.announce(s.status.clone(), rune::LiveRegion::Polite);
                         tx.instant()

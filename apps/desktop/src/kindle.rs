@@ -1,6 +1,7 @@
 //! Linux USB transfer to the tested Kindle MTP family. The worker owns
 //! one MTP connection from destination review through readback.
 pub mod device;
+pub mod usb;
 use crate::{Job, LibraryBook, State};
 use hanni_desktop::catalog::{Catalog, export::suggested_name};
 use rune::{TextEdit, Tx};
@@ -43,6 +44,19 @@ pub enum Request {
 }
 
 impl State {
+    pub fn usb_changed(&mut self, next: usb::Presence, tx: &mut Tx) {
+        self.device.usb_changed(next);
+        // A pending filename review belongs to the old MTP session. Never
+        // close a transfer in progress: the worker must finish verification.
+        if let Some(k) = &mut self.kindle
+            && matches!(k.phase, Phase::Ready { .. })
+        {
+            k.phase = Phase::Failed(message(Some(6), false).into());
+            self.send(Job::Kindle(Request::Close));
+            tx.focus("kindle-retry", true);
+        }
+    }
+
     pub fn start_kindle(&mut self, tx: &mut Tx) {
         let Some(book) = self.current().cloned() else {
             return;
@@ -117,7 +131,14 @@ impl State {
         self.send(Job::Kindle(Request::Close));
         self.kindle = None;
         self.status.clear();
-        tx.focus("kindle", true);
+        tx.focus(
+            if self.device.usb.single() {
+                "kindle"
+            } else {
+                "read"
+            },
+            true,
+        );
         tx.instant();
     }
 }

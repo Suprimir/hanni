@@ -330,13 +330,36 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         }
     }
     #[cfg(target_os = "linux")]
-    {
+    if s.device.usb != crate::kindle::usb::Presence::Absent {
         body = body
             .child(el().h(12.))
             .child(el().h(1.).fill(p.line))
-            .child(label("Devices", 13., p.soft).pl(10.))
-            .child(action("device", "Kindle library", p, State::open_device))
-            .child(action("device-batch", "Send books…", p, State::open_batch));
+            .child(label("Devices", 13., p.soft).pl(10.));
+        if s.device.usb.single() {
+            body = body
+                .child(
+                    row()
+                        .pl(10.)
+                        .gap(7.)
+                        .center_y()
+                        .child(el().size(7., 7.).radius(4.).fill(p.accent))
+                        .child(label("Kindle · USB", 14., p.ink)),
+                )
+                .child(action("device", "Device library", p, State::open_device))
+                .child(
+                    action("device-batch", "Send books…", p, State::open_batch)
+                        .description("Send books to Kindle · Ctrl K"),
+                );
+        } else {
+            body = body.child(
+                text("Multiple Kindles detected. Connect only one.".to_owned())
+                    .font(TextStyle::new(14., 450.))
+                    .color(p.soft)
+                    .px(10.)
+                    .w_full()
+                    .wrap_anywhere(),
+            );
+        }
     }
     body = body
         .child(el().h(10.))
@@ -405,7 +428,115 @@ fn year(s: &State, b: &LibraryBook) -> String {
     }
     s.years.get(&b.id).map_or("—".into(), u16::to_string)
 }
-fn details(s: &State, p: Theme, width: f32) -> El {
+fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
+    use rune_kit::{Menu, MenuItem, Placement, glyphs};
+    static CONVERT: rune::Icon = rune::Icon {
+        name: "hanni-convert",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
+    };
+    static EDIT: rune::Icon = rune::Icon {
+        name: "hanni-edit",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>"#,
+    };
+    static LIBRARY: rune::Icon = rune::Icon {
+        name: "hanni-library",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v16M9 4v16M14 5l6 15"/>"#,
+    };
+    static EXPORT: rune::Icon = rune::Icon {
+        name: "hanni-export",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/>"#,
+    };
+    let mut trigger = row()
+        .key("book-more")
+        .role("button")
+        .label("More options")
+        .help("More options")
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
+        .size(36., 36.)
+        .center()
+        .gap(3.)
+        .border(1., p.line)
+        .radius(5.)
+        .hover(p.selected);
+    if s.book_menu.is_open() {
+        trigger = trigger.fill(p.selected);
+    }
+    for _ in 0..3 {
+        trigger = trigger.child(el().size(4., 4.).radius(2.).fill(p.ink));
+    }
+    Menu::new("book-options")
+        .label("More options")
+        .trigger(trigger)
+        .open_state(&s.book_menu, |s: &mut State| &mut s.book_menu)
+        .placement(Placement::BottomEnd)
+        .standard()
+        .min_width(246.)
+        .surface_fill(p.paper)
+        .border_color(p.line)
+        .item(
+            MenuItem::new("Convert & manage formats…")
+                .key("convert")
+                .icon(&CONVERT)
+                .help("Choose source, output, profiles and batch conversions · Ctrl G")
+                .on_select_tx(State::start_studio),
+        )
+        .item(
+            MenuItem::new("Edit details")
+                .key("edit")
+                .icon(&EDIT)
+                .on_select_tx(|s: &mut State, tx| {
+                    if let Some(b) = s.current() {
+                        let title = b.title.clone();
+                        s.author_edit = TextEdit::new(b.primary_author.clone());
+                        s.edit = Some(TextEdit::new(title));
+                        tx.focus("title-edit", true)
+                    }
+                }),
+        )
+        .item(
+            MenuItem::new("Organize library…")
+                .key("organize-details")
+                .icon(&LIBRARY)
+                .help("Metadata and collections · Ctrl O")
+                .on_select_tx(State::organize),
+        )
+        .separator()
+        .item(
+            MenuItem::new("Export to folder…")
+                .key("export")
+                .icon(&EXPORT)
+                .on_select_tx(State::start_export),
+        )
+        .item(
+            MenuItem::new("Show library copy")
+                .key("reveal")
+                .icon(&glyphs::FOLDER)
+                .on_select(|s: &mut State| {
+                    if let Some(id) = &s.selected {
+                        s.send(Job::Reveal(id.clone()))
+                    }
+                }),
+        )
+        .item(
+            MenuItem::new("Show original")
+                .key("original")
+                .icon(&glyphs::FOLDER_OPEN)
+                .on_select(|s: &mut State| {
+                    if let Some(id) = &s.selected {
+                        s.send(Job::Original(id.clone()))
+                    }
+                }),
+        )
+        .build(&Kit::neutral(p.dark), layer)
+}
+
+fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
     let mut top = row().center_y().h(56.).gap(6.);
     if s.compact.get() {
         top = top.child(action("back", "Back", p, |s, tx| {
@@ -489,59 +620,25 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .w_full(),
             );
         body = organize::summary(body, b, p);
+        let mut actions = row().w_full().center_y().gap(8.);
         if !b.format.is_empty() {
-            body = body.child(
+            actions = actions.child(
                 primary("read", "Read in Hanni", p, State::start_reading)
+                    .grow(1.)
                     .description("Open book in Hanni · Ctrl R"),
             );
+        } else {
+            actions = actions.child(el().grow(1.));
         }
-        body = body.child(
-            action(
-                "convert",
-                "Convert & manage formats…",
-                p,
-                State::start_studio,
-            )
-            .description("Choose source, output, profiles and batch conversions · Ctrl G")
-            .border(1., p.line),
-        );
-        body = body
-            .child(
-                action("edit", "Edit details", p, |s, tx| {
-                    if let Some(b) = s.current() {
-                        let title = b.title.clone();
-                        s.author_edit = TextEdit::new(b.primary_author.clone());
-                        s.edit = Some(TextEdit::new(title));
-                        tx.focus("title-edit", true)
-                    }
-                })
-                .border(1., p.line),
-            )
-            .child(
-                action("organize-details", "Organize library…", p, State::organize)
-                    .description("Metadata and collections · Ctrl O")
-                    .border(1., p.line),
-            )
-            .child(
-                action("export", "Export to folder…", p, State::start_export).border(1., p.line),
-            );
+        body = body.child(actions.child(book_options(s, p, layer)));
         #[cfg(target_os = "linux")]
-        if matches!(b.format.as_str(), "txt" | "epub") || b.kindle_format().is_some() {
+        if s.device.usb.single()
+            && (matches!(b.format.as_str(), "txt" | "epub") || b.kindle_format().is_some())
+        {
             body = body.child(
                 action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
             );
         }
-        body = body
-            .child(action("reveal", "Show library copy", p, |s, _| {
-                if let Some(id) = &s.selected {
-                    s.send(Job::Reveal(id.clone()))
-                }
-            }))
-            .child(action("original", "Show original", p, |s, _| {
-                if let Some(id) = &s.selected {
-                    s.send(Job::Original(id.clone()))
-                }
-            }));
     }
     body = body.child(el().h(1.).fill(p.line));
     for (name, value) in [("Published", year(s, b)), ("Format", b.formats())] {
@@ -1662,6 +1759,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         (width * 0.23).clamp(270., 360.)
     };
+    let mut layer = Vec::new();
     let mut content = row().w_full().grow(1.).min_h(0.);
     if rail > 0. {
         content = content.child(filters(s, p, rail))
@@ -1669,11 +1767,11 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     if rail == 0. && s.show_filters {
         content = content.child(filters(s, p, width))
     } else if compact && s.inspect {
-        content = content.child(details(s, p, width))
+        content = content.child(details(s, p, width, &mut layer))
     } else {
         content = content.child(center(s, p, width - rail - pane));
         if pane > 0. {
-            content = content.child(details(s, p, pane))
+            content = content.child(details(s, p, pane, &mut layer))
         }
     }
     let status = if s.status.is_empty() {
@@ -1720,4 +1818,5 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                     el()
                 }),
         )
+        .children(layer)
 }

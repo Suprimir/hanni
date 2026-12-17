@@ -80,6 +80,10 @@ attributes. Hanni checks for a .kobo directory on removable storage without
 opening the reader database. A user-requested unmount passes the selected
 mount path to GIO.
 
+On Linux, Hanni listens for USB connection events and checks local USB
+device identifiers and bus addresses in sysfs to show Kindle actions.
+Discovery does not open an MTP session, read serial numbers or list books.
+
 On Linux, Send to Kindle starts a local helper to inspect USB devices,
 storage and the documents folder. The helper receives the chosen name and
 verified TXT or AZW3 through a local pipe, then compares the reader's copy
