@@ -112,7 +112,13 @@ from the repository root.
 - macOS builds the Rust binaries and tests the core. This does not validate
   graphical interaction, VoiceOver or the native renderers.
 
-For a test build, open **Actions → CI and builds → Run workflow** and select
+All three desktop checks are required to merge into `main`. Documentation-only
+PRs and pushes report the three checks without compiling or uploading artifacts.
+This applies to Markdown in the repository root, `docs/` and `reports/`, images
+in `docs/images/`, the desktop asset README and the PR template. Mixed changes,
+workflows, release templates and scripts still run the full matrix.
+
+For a full test build, open **Actions → CI and builds → Run workflow** and select
 a branch. Successful Linux and Windows jobs outside pull requests keep
 artifacts for seven days. Extract the entire archive before starting Hanni.
 The Linux tarball needs compatible system libraries (see the
