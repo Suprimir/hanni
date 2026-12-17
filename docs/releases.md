@@ -66,8 +66,10 @@ the final version. These are examples, not scheduled releases. Use the
    The summary shows the [rendered template](../.github/RELEASE_TEMPLATE.md),
    non-merge commit count, history link and checksums.
 2. The workflow reuses the successful **CI and builds** push run for that exact
-   commit. If the artifacts expired after seven days, rerun all jobs on that
-   original push run. A different commit or a manual test build cannot substitute.
+   commit. If the push changed only documentation, it skipped compilation.
+   Select **Re-run all jobs** on the original `main` push run to build that SHA.
+   Use the same procedure for artifacts that expired after seven days.
+   A different commit or a separate manual test build cannot substitute.
 3. Run again with **Create an unpublished GitHub release** checked. This stages
    the Linux tarball, Windows ZIP and `SHA256SUMS`. Both packages are checked
    against GitHub's artifact digests before upload. macOS is build-tested only.

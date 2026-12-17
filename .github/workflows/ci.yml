@@ -18,35 +18,78 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
+  changes:
+    name: Identify documentation-only changes
+    runs-on: ubuntu-latest
+    outputs:
+      docs: ${{ steps.diff.outputs.docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: diff
+        # Re-running a main push explicitly requests artifacts for that SHA.
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.run_attempt == 1)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the PR merge result or the entire push. A rename out of
+          # source code must still count as a deletion of its original path.
+          if git diff --quiet --no-renames "$BASE" HEAD -- \
+            ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' \
+            ':(exclude,glob)reports/**/*.md' ':(exclude,glob)docs/images/**' \
+            ':(exclude)apps/desktop/assets/README.md' ':(exclude).github/PULL_REQUEST_TEMPLATE.md'
+          then
+            echo 'docs=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  # Keep all three required check names even when there is nothing to build.
   desktop:
+    needs: changes
+    if: ${{ !cancelled() }}
+    env:
+      DOCS_ONLY: ${{ needs.changes.outputs.docs }}
     name: Desktop (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    runs-on: ${{ needs.changes.outputs.docs == 'true' && 'ubuntu-slim' || matrix.os }}
+    timeout-minutes: ${{ needs.changes.outputs.docs == 'true' && 5 || 90 }}
     steps:
+      - name: Check change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
+
+      - name: Documentation only
+        if: env.DOCS_ONLY == 'true'
+        run: echo "Documentation only — no desktop build required."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.DOCS_ONLY != 'true'
         with:
           persist-credentials: false
 
       - name: Set up stable Rust
+        if: env.DOCS_ONLY != 'true'
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup override set stable
           rustc -vV
 
       - name: Check formatting
-        if: runner.os == 'Linux'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
         run: cargo fmt --all -- --check
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: env.DOCS_ONLY != 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux desktop and renderer dependencies
-        if: runner.os == 'Linux'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -57,13 +100,13 @@ jobs:
           pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6 libarchive libmtp glib-2.0
 
       - name: Check examples and lint all targets
-        if: runner.os == 'Linux'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
         run: |
           cargo build --workspace --examples --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Test workspace and native helpers
-        if: runner.os == 'Linux'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
         env:
           HANNI_REQUIRE_PRINT: '1'
           QT_QPA_PLATFORM: offscreen
@@ -74,7 +117,7 @@ jobs:
           python3 apps/desktop/tests/kindle.py
 
       - name: Build and stage Linux binaries
-        if: runner.os == 'Linux'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
         shell: bash
         run: |
           # Select this build's OUT_DIR, even when Cargo restored older builds.
@@ -87,15 +130,15 @@ jobs:
           tar -C build -czf hanni-linux-x86_64.tar.gz hanni
 
       - name: Test core
-        if: runner.os != 'Linux'
+        if: env.DOCS_ONLY != 'true' && runner.os != 'Linux'
         run: cargo test --locked -p hanni-core
 
       - name: Compile macOS desktop and CLI
-        if: runner.os == 'macOS'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'macOS'
         run: cargo build --locked --workspace --bins
 
       - name: Build Windows binaries with the static MSVC runtime
-        if: runner.os == 'Windows'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
         run: |
@@ -106,7 +149,7 @@ jobs:
           Copy-Item LICENSE build/win
 
       - name: Install Windows helper toolchain
-        if: runner.os == 'Windows'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: UCRT64
@@ -122,12 +165,12 @@ jobs:
             mingw-w64-ucrt-x86_64-libarchive
 
       - name: Build and stage Windows renderers, plugins and DLLs
-        if: runner.os == 'Windows'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
         shell: msys2 {0}
         run: python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
 
       - name: Test Windows integrations beside the packaged helpers
-        if: runner.os == 'Windows'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
         run: |
@@ -139,7 +182,7 @@ jobs:
             --test catalog --test conversion --test export --test library_view --test organizer
 
       - name: Upload Linux test bundle
-        if: runner.os == 'Linux' && github.event_name != 'pull_request'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: hanni-linux-x86_64.tar.gz
@@ -148,7 +191,7 @@ jobs:
           retention-days: 7
 
       - name: Upload Windows test bundle
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hanni-windows-x86_64
