@@ -113,7 +113,7 @@ impl State {
             self.studio.open = false;
             self.studio.preview = None;
             self.status.clear();
-            tx.focus("convert", true);
+            tx.focus("book-more", true);
         } else {
             self.studio.preview = None;
             self.studio.note.clear();

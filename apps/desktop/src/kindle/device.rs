@@ -168,6 +168,7 @@ pub enum Page {
 }
 #[derive(Default)]
 pub struct Panel {
+    pub usb: super::usb::Presence,
     pub open: bool,
     pub page: Page,
     pub selected: HashSet<String>,
@@ -183,6 +184,21 @@ pub struct Panel {
     pub show_status: bool,
 }
 impl Panel {
+    pub fn usb_changed(&mut self, usb: super::usb::Presence) {
+        self.usb = usb;
+        self.snapshot = None;
+        self.marked.clear();
+        if self.open && self.stop.is_none() {
+            match self.page {
+                Page::Review => self.page = Page::Pick,
+                Page::Confirm => self.page = Page::Device,
+                Page::Device => (),
+                Page::Pick | Page::Results => return,
+            }
+            self.note = "USB connection changed. Check the Kindle again before continuing.".into();
+        }
+    }
+
     pub fn picked<'a>(&self, books: &'a [LibraryBook]) -> Vec<&'a LibraryBook> {
         books
             .iter()
@@ -228,6 +244,7 @@ pub enum Task {
     Remove,
 }
 pub struct Work {
+    usb: super::usb::Presence,
     task: Task,
     books: Vec<LibraryBook>,
     stems: HashMap<String, String>,
@@ -275,7 +292,14 @@ impl State {
             self.device.open = false;
             self.device.marked.clear();
             self.status.clear();
-            tx.focus("device", true);
+            tx.focus(
+                if self.device.usb.single() && !self.compact.get() {
+                    "device"
+                } else {
+                    "search"
+                },
+                true,
+            );
         }
         tx.instant();
     }
@@ -321,7 +345,9 @@ impl State {
         .into();
         d.stop = Some(stop.clone());
         tx.announce(d.note.clone(), LiveRegion::Polite);
+        let usb = d.usb.clone();
         self.send(Job::Device(Work {
+            usb,
             task,
             stems,
             books,
@@ -370,6 +396,7 @@ fn send_one(db: &Catalog, b: &LibraryBook, token: &str, stem: &str) -> Result<Ph
 
 pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let Work {
+        usb,
         task,
         stems,
         books,
@@ -525,6 +552,13 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             s.refresh()
         }
         let d = &mut s.device;
+        if usb != d.usb {
+            snapshot = None;
+            if page == Page::Review {
+                page = Page::Pick;
+            }
+            summary.push_str("\nUSB connection changed. Check the Kindle again.");
+        }
         d.page = page;
         d.snapshot = snapshot;
         d.results = results;
@@ -563,6 +597,111 @@ mod tests {
             azw3_size: None,
             stored: vec!["txt".into()],
         }
+    }
+
+    #[test]
+    fn usb_changes_update_library_actions_without_starting_a_transfer() {
+        use super::super::usb::Presence;
+        use rune::{Env, Runtime};
+        let (send, jobs) = std::sync::mpsc::channel();
+        let mut state = State {
+            ready: true,
+            jobs: Some(send),
+            ..State::default()
+        };
+        state.replace_books(vec![book("sample", "A voyage")]);
+        state.refresh();
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1280., 820.),
+            Env::new(true, 1.),
+        );
+        for (usb, visible) in [
+            (Presence::Absent, false),
+            (Presence::One("001/002".into()), true),
+            (Presence::Multiple, false),
+            (Presence::One("001/003".into()), true),
+            (Presence::Absent, false),
+        ] {
+            ui.update(|s, tx| s.usb_changed(usb, tx));
+            ui.frame(0.);
+            let elements = ui.elements();
+            for key in ["device", "device-batch", "kindle"] {
+                assert_eq!(
+                    elements
+                        .iter()
+                        .any(|e| e.key.as_deref() == Some(key) && !e.exiting),
+                    visible,
+                    "{key}"
+                );
+            }
+            assert!(elements.iter().any(|e| e.key.as_deref() == Some("read")));
+            assert_eq!(ui.state.selected.as_deref(), Some("sample"));
+        }
+        // Rendering the book may request its cover, never an MTP operation.
+        assert!(jobs.try_iter().all(|job| matches!(job, Job::Cover(_))));
+    }
+
+    #[test]
+    fn disconnect_closes_an_idle_session_but_never_interrupts_sending() {
+        use super::super::{Transfer, usb::Presence};
+        use rune::{Env, Runtime};
+        let (send, jobs) = std::sync::mpsc::channel();
+        let state = State {
+            jobs: Some(send),
+            kindle: Some(Transfer {
+                book: book("sample", "A voyage"),
+                name: TextEdit::new("Voyage"),
+                phase: Phase::Ready {
+                    token: "session".into(),
+                    free: 500,
+                },
+            }),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1024., 768.),
+            Env::new(false, 1.),
+        );
+        ui.update(|s, tx| s.usb_changed(Presence::Absent, tx));
+        assert!(matches!(jobs.try_recv(), Ok(Job::Kindle(Request::Close))));
+        assert!(matches!(
+            ui.state.kindle.as_ref().unwrap().phase,
+            Phase::Failed(_)
+        ));
+        ui.update(|s, tx| {
+            s.usb_changed(Presence::One("001/002".into()), tx);
+            s.kindle.as_mut().unwrap().phase = Phase::Sending;
+            s.usb_changed(Presence::Absent, tx);
+        });
+        assert!(matches!(
+            ui.state.kindle.as_ref().unwrap().phase,
+            Phase::Sending
+        ));
+        assert!(jobs.try_recv().is_err());
+    }
+
+    #[test]
+    fn disconnect_invalidates_review_but_keeps_selection_and_active_work() {
+        use super::super::usb::Presence;
+        let mut panel = Panel {
+            open: true,
+            page: Page::Review,
+            snapshot: Some(Snapshot::default()),
+            usb: Presence::One("001/002".into()),
+            ..Panel::default()
+        };
+        panel.selected.insert("sample".into());
+        panel.usb_changed(Presence::Absent);
+        assert!(panel.snapshot.is_none() && panel.page == Page::Pick);
+        assert!(panel.selected.contains("sample"));
+        panel.usb_changed(Presence::One("001/003".into()));
+        panel.stop = Some(Arc::new(AtomicBool::new(false)));
+        panel.usb_changed(Presence::Absent);
+        assert!(panel.open && !panel.stop.unwrap().load(Ordering::Relaxed));
     }
 
     #[test]

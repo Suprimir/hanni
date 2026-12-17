@@ -13,6 +13,9 @@ older builds cannot open a catalog upgraded to schema 10.
 
 ### Changed
 
+- Show Kindle actions on Linux when a supported USB reader is detected.
+  Ctrl+K still opens batch selection without a connected device.
+
 - Follow the system theme by default and remember a light or dark override
   across libraries.
 - Check Linux, Windows and macOS changes in CI. Linux and Windows test

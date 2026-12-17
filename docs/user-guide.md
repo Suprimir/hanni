@@ -58,13 +58,15 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    **Covers**, use **Details** to hide or show the right pane, or select a
    book in a narrow window to open its details. **Esc** returns to the list.
    Set `HANNI_REDUCE_MOTION=1` to force reduced motion.
-3. **Edit details** changes the title and primary author on that edition
+3. Open **More options (⋯)** beside **Read in Hanni** to convert or manage
+   formats, edit details, organize the library, export or locate files.
+   **Edit details** changes the title and primary author on that edition
    only. Clearing the author removes the primary credit. Additional credits
    stay in order. Neither edits nor favorites change or move the managed book.
 4. **Read in Hanni** opens the reader. To use another application, choose
-   **Show library copy** and open the file from your file manager. **Show
-   original** locates the source when its recorded path and contents still
-   match. Moving the source does not affect the managed copy.
+   **More options (⋯) → Show library copy** and open the file from your file
+   manager. **Show original** locates the source when its recorded path and
+   contents still match. Moving the source does not affect the managed copy.
 
 ### Organize your library (Ctrl+O)
 
@@ -417,7 +419,14 @@ confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
 
 ### Send a batch or manage the Kindle library (Linux)
 
-Use **Devices → Send books…** or **Ctrl K**. On narrow windows, open the
+Hanni checks for a Kindle at startup and when USB devices change. The
+**Devices** section and Kindle send actions appear for USB ID `1949:9981`,
+tested with a 12th-generation Paperwhite. **Kindle · USB** means detected,
+not necessarily unlocked or ready to transfer. Connect only one at a time.
+
+Use **Ctrl+K** even without a connected Kindle to select books, or choose
+**On Kindle** there to check manually if detection is unavailable.
+With a Kindle connected, use **Devices → Send books…**. On narrow windows, open the
 library filters first. Select rows with Enter or choose **Select shown**.
 Searching by title or author keeps previous selections. **Clear selection**
 also drops edited filenames. The details pane's current book is independent.
@@ -432,7 +441,7 @@ also drops edited filenames. The details pane's current book is independent.
    disconnect, reconnect and choose **Review pending books**. Review again
    before sending. Hanni retains pending selections while the app stays open.
    A verified book with an unverified thumbnail stays pending for retry.
-4. **On Kindle** or **Devices → Kindle library** lists top-level TXT and AZW3
+4. **On Kindle** or **Devices → Device library** lists top-level TXT and AZW3
    files in `documents`. Search by filename or sort by size. **Refresh** gets
    a new names-only snapshot. **Verify copies** reads nonempty supported
    files up to 64 MiB and compares SHA-256 against catalog records, including
