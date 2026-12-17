@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.12.0-alpha.1] - 2026-12-17
+
 This first public preview brings the library, reader and converter together.
 Try importing a DRM-free book, opening it with Ctrl+R and using Ctrl+G to
 compare the original with an e-reader copy. Start with a separate library:
