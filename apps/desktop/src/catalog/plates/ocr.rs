@@ -21,7 +21,7 @@ fn missing(what: &str) -> Error {
 }
 
 fn engine() -> Command {
-    let mut cmd = Command::new("tesseract");
+    let mut cmd = crate::helper_command("tesseract");
     if std::env::var_os("TESSDATA_PREFIX").is_none()
         && let Ok(exe) = std::env::current_exe()
     {

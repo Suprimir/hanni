@@ -2,7 +2,7 @@
 use super::{Error, Result};
 use std::{
     io::{Read, Write},
-    process::{Command, Stdio},
+    process::Stdio,
 };
 
 pub(super) enum Decoder {
@@ -24,7 +24,7 @@ impl Decoder {
         let Some(binary) = super::helpers::executable(name, None) else {
             return Err(missing);
         };
-        let mut child = Command::new(binary)
+        let mut child = crate::helper_command(binary)
             .arg(action)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

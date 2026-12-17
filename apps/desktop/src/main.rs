@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod appearance;
 mod dictionary;
 #[cfg(any(target_os = "linux", windows))]

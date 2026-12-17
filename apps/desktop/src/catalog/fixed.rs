@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::{
     io::{Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::Arc,
 };
 pub const MAX: u64 = 256 << 20;
@@ -58,7 +58,7 @@ fn request<T>(
             Error::PdfEngine
         }
     };
-    let mut child = Command::new(helper(comic).ok_or_else(missing)?)
+    let mut child = crate::helper_command(helper(comic).ok_or_else(missing)?)
         .arg(mode)
         .arg(start.to_string())
         .stdin(Stdio::piped())
