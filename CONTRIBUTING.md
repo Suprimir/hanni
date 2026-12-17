@@ -178,7 +178,8 @@ Coordinate sensitive disclosures according to the [security policy](SECURITY.md)
 ### Publishing a release
 
 Release timing is a maintainer decision. Review the [release checklist](docs/releases.md)
-and prepare a version PR. After the merge, **Actions → Prepare release** verifies
+and use **Actions → Prepare version** to open a version PR.
+After the merge, **Actions → Prepare release** verifies
 the successful `main` build and renders the [notes template](.github/RELEASE_TEMPLATE.md).
 Only a maintainer publishes the draft. Never move a published tag or replace its assets.
 

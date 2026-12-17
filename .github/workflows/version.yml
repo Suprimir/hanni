@@ -1,0 +1,96 @@
+name: Prepare version
+
+on:
+  workflow_dispatch:
+    inputs:
+      increment:
+        description: Version increment
+        type: choice
+        required: true
+        default: alpha
+        options:
+          - alpha
+          - beta
+          - rc
+          - stable
+          - patch
+          - minor
+          - major
+          - custom
+      custom_version:
+        description: Only for custom, without v (for example 0.12.0-alpha.1)
+        type: string
+        default: ''
+      preview:
+        description: Preview only, without pushing a branch or opening a PR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-version
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Update version metadata and validate release notes
+        id: prepare
+        env:
+          INCREMENT: ${{ inputs.increment }}
+          CUSTOM_VERSION: ${{ inputs.custom_version }}
+        run: |
+          version=$(python3 -B .github/scripts/version.py "$INCREMENT" "$CUSTOM_VERSION")
+          python3 .github/scripts/release.py "$version" > "$RUNNER_TEMP/notes.md"
+          git diff --check
+          git diff -- Cargo.toml Cargo.lock README.md CHANGELOG.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "## Hanni $version" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open version PR
+        if: ${{ !inputs.preview }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          branch="chore/release-$VERSION"
+          title="chore(release): prepare $VERSION"
+          open=$(gh pr list --base main --state open --limit 1000 \
+            --json headRefName,url --jq '.[] | select(.headRefName | startswith("chore/release-")) | .url')
+          if [[ -n "$open" ]]; then
+            echo "Review the existing version PR first: $open"
+            exit 1
+          fi
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Cargo.toml Cargo.lock README.md CHANGELOG.md
+          git commit -m "$title"
+          # An empty lease creates the ref only if it does not already exist.
+          git -c credential.helper='!gh auth git-credential' push \
+            --force-with-lease="refs/heads/$branch:" origin "HEAD:refs/heads/$branch"
+          {
+            echo "Review the date, migration notes and changes for **$VERSION**."
+            echo "Approve the CI workflows on this PR, then merge after all checks pass."
+            echo "Once main is green, run **Prepare release** with version \`$VERSION\`."
+            echo
+            echo "## What's changed"
+            echo
+            PYTHONPATH=.github/scripts python3 -B -c 'import os, release; print(release.changes(os.environ["VERSION"]))'
+          } > "$RUNNER_TEMP/pr.md"
+          url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/pr.md")
+          echo "Version PR: $url" >> "$GITHUB_STEP_SUMMARY"
