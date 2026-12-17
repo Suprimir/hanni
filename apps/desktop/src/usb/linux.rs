@@ -1,5 +1,6 @@
 //! Passive Linux discovery. USB events only trigger a rescan; the MTP helper
 //! remains responsible for access, identity checks and all document operations.
+use super::{Filter, Presence};
 use crate::State;
 use rune::AppHandle;
 use std::{
@@ -7,23 +8,8 @@ use std::{
     io::{self, Read},
     os::fd::{AsRawFd, FromRawFd},
     path::Path,
-    time::{Duration, Instant},
+    time::Instant,
 };
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum Presence {
-    #[default]
-    Absent,
-    // Bus/address, not a serial number. A reconnect invalidates the old listing.
-    One(String),
-    Multiple,
-}
-
-impl Presence {
-    pub fn single(&self) -> bool {
-        matches!(self, Self::One(_))
-    }
-}
 
 fn scan(root: &Path) -> io::Result<Presence> {
     let mut found = Presence::Absent;
@@ -91,46 +77,6 @@ fn usb_event(data: &[u8]) -> bool {
     fields.clone().any(|v| v == b"SUBSYSTEM=usb")
         && fields.clone().any(|v| v == b"DEVTYPE=usb_device")
         && fields.any(|v| matches!(v, b"ACTION=add" | b"ACTION=remove" | b"ACTION=change"))
-}
-
-// A Paperwhite can enumerate briefly (60–80 ms) before returning in MTP mode.
-const SETTLE: Duration = Duration::from_millis(300);
-
-#[derive(Default)]
-struct Filter {
-    visible: Presence,
-    pending: Option<(String, Instant)>,
-}
-
-impl Filter {
-    fn observe(&mut self, next: Presence, now: Instant) -> Option<Presence> {
-        if next == self.visible {
-            self.pending = None;
-            return None;
-        }
-        if let Presence::One(address) = &next {
-            match &self.pending {
-                Some((id, deadline)) if id == address => {
-                    if now < *deadline {
-                        return None;
-                    }
-                }
-                _ => {
-                    self.pending = Some((address.clone(), now + SETTLE));
-                    // Retire a previous reader immediately, even if its removal
-                    // and a new connection arrived in the same scan.
-                    if self.visible != Presence::Absent {
-                        self.visible = Presence::Absent;
-                        return Some(Presence::Absent);
-                    }
-                    return None;
-                }
-            }
-        }
-        self.pending = None;
-        self.visible = next.clone();
-        Some(next)
-    }
 }
 
 fn monitor(root: &Path, mut socket: Option<File>, mut publish: impl FnMut(Presence)) {
@@ -201,63 +147,6 @@ pub fn watch(ui: AppHandle<State>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn paperwhite_reenumeration_only_publishes_the_stable_address() {
-        let start = Instant::now();
-        for (pulse, gap) in [
-            (60, 1509),
-            (66, 1562),
-            (79, 1479),
-            (74, 1435),
-            (72, 1440),
-            (66, 1477),
-        ] {
-            let mut filter = Filter::default();
-            let at = |ms| start + Duration::from_millis(ms);
-            let first = Presence::One("005/033".into());
-            let stable = Presence::One("005/034".into());
-            assert_eq!(filter.observe(first.clone(), start), None);
-            assert_eq!(filter.observe(first, at(16)), None);
-            assert_eq!(filter.observe(Presence::Absent, at(pulse)), None);
-            assert!(filter.pending.is_none());
-            let connected = pulse + gap;
-            for offset in [0, 11, 299] {
-                assert_eq!(filter.observe(stable.clone(), at(connected + offset)), None);
-            }
-            assert_eq!(
-                filter.observe(stable.clone(), at(connected + 300)),
-                Some(stable)
-            );
-            assert_eq!(
-                filter.observe(Presence::Absent, at(connected + 301)),
-                Some(Presence::Absent)
-            );
-        }
-    }
-
-    #[test]
-    fn replacement_must_wait_for_its_own_deadline() {
-        let mut filter = Filter::default();
-        let start = Instant::now();
-        let a = Presence::One("005/031".into());
-        let b = Presence::One("005/032".into());
-        assert_eq!(filter.observe(a.clone(), start), None);
-        assert_eq!(
-            filter.observe(b.clone(), start + Duration::from_millis(250)),
-            None
-        );
-        assert_eq!(filter.observe(b.clone(), start + SETTLE), None);
-        assert_eq!(filter.observe(b.clone(), start + SETTLE * 2), Some(b));
-        assert_eq!(
-            filter.observe(a, start + SETTLE * 3),
-            Some(Presence::Absent)
-        );
-        assert_eq!(
-            filter.observe(Presence::Multiple, start + SETTLE * 3),
-            Some(Presence::Multiple)
-        );
-    }
 
     #[test]
     fn only_count_supported_physical_usb_devices() {

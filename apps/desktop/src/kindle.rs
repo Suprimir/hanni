@@ -1,7 +1,7 @@
 //! Linux USB transfer to the tested Kindle MTP family. The worker owns
 //! one MTP connection from destination review through readback.
 pub mod device;
-pub mod usb;
+use crate::usb;
 use crate::{Job, LibraryBook, State};
 use hanni_desktop::catalog::{Catalog, export::suggested_name};
 use rune::{TextEdit, Tx};

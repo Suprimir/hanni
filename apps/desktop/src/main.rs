@@ -8,6 +8,8 @@ mod reader;
 mod studio;
 mod thumbnail;
 mod tools;
+#[cfg(any(target_os = "linux", windows))]
+mod usb;
 mod view;
 mod worker;
 
@@ -291,6 +293,8 @@ struct State {
     kindle: Option<kindle::Transfer>,
     #[cfg(target_os = "linux")]
     device: kindle::device::Panel,
+    #[cfg(windows)]
+    windows_reader: usb::Presence,
     status: String,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
@@ -646,10 +650,10 @@ fn main() {
     .color_scheme(appearance.scheme());
     let ui = app.handle();
     app.on_ready(move |_| {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         {
             let monitor = ui.clone();
-            std::thread::spawn(move || kindle::usb::watch(monitor));
+            std::thread::spawn(move || usb::watch(monitor));
         }
         let (send, recv) = mpsc::channel();
         ui.update(move |s, _| s.jobs = Some(send));

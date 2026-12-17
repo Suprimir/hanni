@@ -36,6 +36,16 @@ executables, platform plugins, codecs and Qt WebEngine data.
 
 ## Verify
 
+With a compatible Kindle attached, check **Devices → Kindle · USB** at
+startup and after reconnection. **Open This PC** should open File Explorer.
+Unplugging the reader should hide the section without restarting Hanni.
+See [Windows Kindle detection](user-guide.md#find-a-kindle-in-file-explorer-windows).
+
+For a passthrough test, reattach the USB device to the guest after a
+physical reconnect. The host may see a brief first enumeration before
+the stable device appears. Passing through only the stable device tests
+Windows notifications but does not reproduce the physical USB timing.
+
 In PowerShell, use a folder of distinct, unprotected test files (one per
 format, no unrelated files). The script uses a fresh Unicode library path,
 checks conversion provenance and rehashes inputs and managed copies. It
