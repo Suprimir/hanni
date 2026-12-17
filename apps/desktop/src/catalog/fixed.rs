@@ -20,9 +20,9 @@ pub struct Document {
 }
 pub fn helper(comic: bool) -> Option<PathBuf> {
     if comic {
-        super::helpers::renderer("hanni-comic", option_env!("HANNI_COMIC_BUILD"))
+        super::helpers::executable("hanni-comic", option_env!("HANNI_COMIC_BUILD"))
     } else {
-        super::helpers::renderer("hanni-pdf", option_env!("HANNI_PDF_BUILD"))
+        super::helpers::executable("hanni-pdf", option_env!("HANNI_PDF_BUILD"))
     }
 }
 pub fn comic(path: &std::path::Path) -> bool {

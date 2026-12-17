@@ -100,6 +100,25 @@ from the repository root.
 - For visual changes, a screenshot and the results of keyboard-only navigation.
 - For conversions, how you checked the output and preserved the original.
 
+## GitHub Actions
+
+[CI and builds](.github/workflows/ci.yml) runs on pull requests, pushes to
+`main`, tags matching `v*` and manual runs. Each platform reports separately:
+
+- Linux checks formatting, examples and Clippy, runs the workspace tests
+  with PDF printing required, and exercises Qt WebEngine and simulated Kindle transfers.
+- Windows builds the [MSVC and Qt bundle](docs/windows.md) and tests the core,
+  catalog, conversion, export, library view and organizer.
+- macOS builds the Rust binaries and tests the core. This does not validate
+  graphical interaction, VoiceOver or the native renderers.
+
+For a test build, open **Actions → CI and builds → Run workflow** and select
+a branch. Successful Linux and Windows jobs outside pull requests keep
+artifacts for seven days. Extract the entire archive before starting Hanni.
+The Linux tarball needs compatible system libraries (see the
+[Linux dependencies](README.md#build-on-linux)); the Windows ZIP includes
+Qt and its plugins. Neither bundle includes OCR models or WordNet.
+
 ## Local checks
 
 Use stable Rust with rustfmt and Clippy. The initial headless workspace was

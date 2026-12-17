@@ -24,7 +24,7 @@ outside the library core.
 
 Before reorganizing the interface, see the [post-M6 validation record](reports/platform-validation.md).
 
-Once the Cargo workspace and GitHub remote are ready, run builds and core
+[GitHub Actions](.github/workflows/ci.yml) builds the desktop and runs core
 tests on all three systems. Track build results separately from hands-on
 validation. A successful build alone does not establish desktop support.
 Record the OS version, architecture, environment, and workflows tested.

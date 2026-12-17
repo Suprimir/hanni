@@ -14,7 +14,7 @@ const TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The helper beside the executable, or the one built by Cargo.
 pub fn helper() -> Option<PathBuf> {
-    crate::catalog::helpers::renderer("hanni-print", option_env!("HANNI_PRINT_BUILD"))
+    crate::catalog::helpers::executable("hanni-print", option_env!("HANNI_PRINT_BUILD"))
 }
 
 fn page(
