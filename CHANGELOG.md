@@ -6,11 +6,27 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+This first public preview brings the library, reader and converter together.
+Try importing a DRM-free book, opening it with Ctrl+R and using Ctrl+G to
+compare the original with an e-reader copy. Start with a separate library:
+older builds cannot open a catalog upgraded to schema 10.
+
+### Changed
+
+- Check Linux, Windows and macOS changes in CI. Linux and Windows test
+  builds include the matching reader and conversion helpers.
+
 ### Fixed
 
 - Resolve packaged Windows reader and print helpers, preserve binary pipe
   framing and verify export folder and staging identities by handle.
 - Open the library lock for reading and writing on Windows.
+- Find the document and Kindle decoders when running tests with Cargo 1.100.
+
+### Security
+
+- Update the bundled SQLite library and ZIP reader. Only open library
+  folders you trust, and back up your library before upgrading.
 
 ## [0.11.0-alpha.1] - 2026-12-16
 

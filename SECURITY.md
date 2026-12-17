@@ -18,8 +18,8 @@ needed, we will arrange how to share a minimal example.
 
 ## Versions and follow-up
 
-Hanni has no published releases yet. We accept reports about the development
-branch by email.
+During alpha, report issues in the latest preview or on `main`. Include the
+exact tag or commit. Fixes target `main` and the next preview.
 
 We will assess the impact and coordinate disclosure with the reporter.
 We will only give public credit with their permission.

@@ -1,8 +1,12 @@
-# Hanni
+# <img src="apps/desktop/assets/hanni.svg" width="38" alt=""> Hanni
 
-Hanni is an open-source desktop app for organizing, reading and converting ebooks offline. Keep the original book, read it on your computer and make a separate copy for your e-reader. No account, telemetry or cloud service required.
+[![CI and builds](https://github.com/Suprimir/hanni/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Suprimir/hanni/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-15594f)](LICENSE)
+[![Development: alpha](https://img.shields.io/badge/development-alpha-c67534)](CHANGELOG.md)
 
-**0.11.0-alpha.1** · [User guide](docs/user-guide.md) · [Windows build](docs/windows.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
+**Organize, read and convert ebooks offline.** Hanni keeps the original book in your library and makes a separate copy for your e-reader. Compare the two side by side before you export. No account, telemetry or cloud service required.
+
+**0.11.0-alpha.1** · [Get started](#get-started) · [User guide](docs/user-guide.md) · [Releases](https://github.com/Suprimir/hanni/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ![Hanni comparing an illustrated page in the original DOCX with a grayscale AZW3 conversion](docs/images/compare.png)
 
@@ -23,7 +27,17 @@ Hanni works with DRM-free books. Available tools and conversion targets depend o
 
 ## Get started
 
-Hanni is in **alpha**. Linux is the primary platform. The [Windows test build](docs/windows.md) has been tested in a Windows 10 VM. macOS has not been tested. See [platform validation](reports/platform-validation.md) for coverage and limitations.
+Hanni is in **alpha**. Try it with a separate library and a few DRM-free books first.
+
+| Platform | How to try Hanni |
+| --- | --- |
+| Linux x86-64 | [Build from source](#build-on-linux). This is the primary desktop platform. |
+| Windows x86-64 | [Build the test bundle](docs/windows.md). Keep the executables, DLLs and Qt resources together. |
+| macOS | CI builds the Rust binaries and tests the core. The desktop, renderers and VoiceOver still need hands-on testing. |
+
+See [platform validation](reports/platform-validation.md) for the tested configurations. The Windows desktop was tested in a Windows 10 VM.
+
+> **Upgrading an existing library?** Close Hanni and [back up the entire library folder](docs/user-guide.md#back-up-restore-and-repair) first. Hanni upgrades older catalogs to schema 10 automatically. Older versions cannot open the upgraded catalog.
 
 ### Build on Linux
 
@@ -45,11 +59,11 @@ cargo build --release --locked -p hanni-desktop
 
 The first build downloads dependencies. Once built, Hanni works offline. Omit `./local/demo-library` to use `~/Hanni Library`.
 
-**Upgrading an existing library?** Close Hanni and [back up the entire library folder](docs/user-guide.md#back-up-restore-and-repair) first. Hanni upgrades older catalogs to schema 10 automatically. Older versions cannot open the upgraded catalog.
-
 ### Your first book
 
 Choose **Add books**, select a file and review where Hanni will store its copy. Choose **Add to library**, then select the book.
+
+![Hanni library showing three editions of a sample book and the selected edition's details](docs/images/library.png)
 
 | Shortcut | Action |
 | --- | --- |
@@ -69,8 +83,9 @@ Use visible labels, predictable keyboard navigation and screen reader announceme
 
 ## Documentation and development
 
-- [Releases](https://github.com/Suprimir/hanni/releases) · [Versioning and release checklist](docs/releases.md)
+Found a problem? [Report a bug or request a feature](https://github.com/Suprimir/hanni/issues/new/choose). Use a sample book and remove private paths from screenshots. [Report security issues privately](SECURITY.md).
 
+- [Versioning and release checklist](docs/releases.md) · [Third-party notices](THIRD_PARTY.md)
 - [User guide](docs/user-guide.md) · [Conversion CLI](docs/conversion-cli.md) · [Backup and recovery](docs/user-guide.md#back-up-restore-and-repair)
 - [Architecture](reports/Hanni%20modular%20architecture.md) · [Catalog examples](docs/catalog.md) · [Validation reports](reports/)
 - [Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Coding style](CODE_STYLE.md) · [Security](SECURITY.md) · [Authors](AUTHORS.md)

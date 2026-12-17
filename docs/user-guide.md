@@ -273,8 +273,7 @@ estimates. All are local to this edition and available offline.
   case and accents, shows up to 200 matches and reports skipped documents.
   It targets UTF-8 XHTML and PDF text layers, not text inside illustrations.
 - Ctrl+K opens the offline English dictionary. You can also look up a
-  selection directly. The Linux preview includes WordNet 3.0 (see
-  `WORDNET-LICENSE.txt`). For source builds, put the unmodified
+  selection directly. Install WordNet 3.0 separately. Put the unmodified
   [WordNet archive](https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip)
   beside the executable as `wordnet.zip`. SHA-256:
   `cbda5ea6eef7f36a97a43d4a75f85e07fccbb4f23657d27b4ccbc93e2646ab59`.
@@ -313,10 +312,10 @@ illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
 text. Rasterizing a PDF removes the selectable text layer.
 
 For scans choose a reflowable target and turn on OCR under **PDF & comics**.
-Install Tesseract locally. The Linux archive includes English and Spanish
-[tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) models
-(Apache-2.0); set `TESSDATA_PREFIX` to a different data directory to use
-other installed models. OCR runs on pages with fewer than 30 digital text
+Install Tesseract and the language models you need separately. For example,
+use the English and Spanish [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
+models (Apache-2.0). Set `TESSDATA_PREFIX` if your trained data is outside
+Tesseract's default directory. OCR runs on pages with fewer than 30 digital text
 characters. Check names, columns and line breaks before saving.
 
 Keep the matching helpers beside Hanni, including `hanni-print` (Qt6Gui).
