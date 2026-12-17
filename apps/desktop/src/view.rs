@@ -16,6 +16,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 #[derive(Clone, Copy)]
 struct Theme {
+    dark: bool,
     paper: Color,
     rail: Color,
     pane: Color,
@@ -31,6 +32,7 @@ struct Theme {
 fn palette(dark: bool) -> Theme {
     let c = |a, b| Color::srgb(if dark { b } else { a });
     Theme {
+        dark,
         paper: c(0xfffefa, 0x212422),
         rail: c(0xf4f1e9, 0x191c1a),
         pane: c(0xfaf8f2, 0x262925),
@@ -125,6 +127,30 @@ fn add(_: &mut State, tx: &mut Tx) {
         },
     );
 }
+fn theme_icon(theme: crate::appearance::Appearance) -> &'static rune::Icon {
+    use crate::appearance::Appearance;
+    static AUTO: rune::Icon = rune::Icon {
+        name: "hanni-theme-auto",
+        view: 24.,
+        body: r#"<path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20ZM12 4v16a8 8 0 0 0 0-16Z"/>"#,
+    };
+    static SUN: rune::Icon = rune::Icon {
+        name: "hanni-theme-light",
+        view: 24.,
+        body: r#"<circle cx="12" cy="12" r="5"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 1.5v2M12 20.5v2M1.5 12h2M20.5 12h2M4.6 4.6 6 6M18 18l1.4 1.4M4.6 19.4 6 18M18 6l1.4-1.4"/>"#,
+    };
+    static MOON: rune::Icon = rune::Icon {
+        name: "hanni-theme-dark",
+        view: 24.,
+        body: r#"<path d="M10 2.4A9.8 9.8 0 1 0 21.6 14 8.5 8.5 0 0 1 10 2.4Z"/>"#,
+    };
+    match theme {
+        Appearance::Auto => &AUTO,
+        Appearance::Light => &SUN,
+        Appearance::Dark => &MOON,
+    }
+}
+
 fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
     let mut bar = row()
         .w_full()
@@ -154,6 +180,12 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
             .child(label("☰", 21., p.ink)),
         )
     }
+    let theme = s.appearance;
+    let hint = format!(
+        "Theme: {}. Switch to {}",
+        theme.label(),
+        theme.next().label()
+    );
     let search = TextInput::new(&s.search)
         .label("Search books, authors, tags…")
         .placeholder(if w < 600. {
@@ -161,7 +193,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
         } else {
             "Search books, authors, tags…"
         })
-        .width(Some((w - rail - 224.).clamp(80., 470.)))
+        .width(Some((w - rail - 260.).clamp(80., 470.)))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {
             s.inspect = false;
@@ -169,7 +201,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
             s.reset(tx)
         })
         .on_submit(|s: &mut State, tx| s.navigate(0, tx))
-        .build(&Kit::neutral(s.dark))
+        .build(&Kit::neutral(p.dark))
         .key("search");
     bar.child(search)
         .child(el().grow(1.))
@@ -180,13 +212,19 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
             add,
         ))
         .child(
-            button(
-                "theme",
-                if s.dark { "Light mode" } else { "Dark mode" },
-                p,
-                |s, _| s.dark = !s.dark,
-            )
-            .child(label(if s.dark { "☀" } else { "☾" }, 21., p.ink)),
+            button("theme", &hint, p, |s, tx| {
+                s.appearance = s.appearance.next();
+                tx.set_color_scheme(s.appearance.scheme());
+                if !s.appearance.save() {
+                    s.status = "Could not save theme. This change applies until you quit.".into();
+                }
+                tx.announce(
+                    format!("Theme: {}", s.appearance.label()),
+                    rune::LiveRegion::Polite,
+                );
+            })
+            .help(hint)
+            .child(rune::icon(theme_icon(theme), 21.).color(p.ink)),
         )
 }
 fn filters(s: &State, p: Theme, width: f32) -> El {
@@ -426,7 +464,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .width(Some(width - 42.))
                     .on_edit(|s: &mut State| s.edit.as_mut().unwrap())
                     .on_submit(|s: &mut State, _| s.save())
-                    .build(&Kit::neutral(s.dark))
+                    .build(&Kit::neutral(p.dark))
                     .key("title-edit"),
             )
             .child(label("Primary author", 14., p.soft))
@@ -436,7 +474,7 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .width(Some(width - 42.))
                     .on_edit(|s: &mut State| &mut s.author_edit)
                     .on_submit(|s: &mut State, _| s.save())
-                    .build(&Kit::neutral(s.dark))
+                    .build(&Kit::neutral(p.dark))
                     .key("author-edit"),
             )
             .child(primary("save", "Save details", p, |s, _| s.save()))
@@ -758,7 +796,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     middle.child(viewport)
 }
 #[cfg(target_os = "linux")]
-fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
+fn kindle(k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
     use crate::kindle::Phase;
     let w = (width - 36.).clamp(200., 590.);
     let line = |v: String| {
@@ -815,7 +853,7 @@ fn kindle(s: &State, k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     .child(label("Filename without extension",14.,p.soft))
                     .child(TextInput::new(&k.name).label("Kindle filename without extension").width(Some(w))
                         .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
-                        .build(&Kit::neutral(s.dark)).key("kindle-name").description(format!("{info}. {reason}")))
+                        .build(&Kit::neutral(p.dark)).key("kindle-name").description(format!("{info}. {reason}")))
                     .child(line(format!("{dest}  ·  {} bytes",k.book.kindle_size())))
                     .child(line("Keep USB connected until verification finishes. Retrying replaces a verified partial copy of this book.".into()))
                     .child(primary("kindle-send","Send and verify",p,State::send_kindle).description(dest))
@@ -893,7 +931,7 @@ fn choose_folder(_: &mut State, tx: &mut Tx) {
     )
 }
 
-fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
+fn export(e: &crate::Export, p: Theme, width: f32) -> El {
     let w = (width - 36.).clamp(200., 590.);
     let line = |v: String| {
         text(v)
@@ -1165,7 +1203,7 @@ fn export(s: &State, e: &crate::Export, p: Theme, width: f32) -> El {
                             e.error.clear()
                         }
                     })
-                    .build(&Kit::neutral(s.dark))
+                    .build(&Kit::neutral(p.dark))
                     .key("export-name"),
             );
         if let Some(folder) = &e.folder {
@@ -1583,7 +1621,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
         cx.reduced_motion(true)
     }
     let (width, height) = cx.window_size();
-    let p = palette(s.dark);
+    let p = palette(s.appearance.dark(cx.system_dark()));
     if s.reading_busy {
         return col()
             .w_full()
@@ -1641,7 +1679,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     }
     #[cfg(target_os = "linux")]
     if let Some(k) = &s.kindle {
-        return kindle(s, k, p, width);
+        return kindle(k, p, width);
     }
     if s.desk.open {
         return organize::workspace(s, p, width);
@@ -1653,7 +1691,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
         return conversion(c, p, width);
     }
     if let Some(e) = &s.export {
-        return export(s, e, p, width);
+        return export(e, p, width);
     }
     if s.show_check {
         return recovery(s, p, width);

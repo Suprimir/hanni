@@ -414,7 +414,7 @@ fn profiles(s: &State, p: Theme, w: f32) -> El {
             .placeholder("Name this preset")
             .width(Some(w))
             .on_edit(|s: &mut State| &mut s.studio.name)
-            .build(&Kit::neutral(s.dark))
+            .build(&Kit::neutral(p.dark))
             .key("preset-name"),
     )
     .child(primary(
@@ -913,8 +913,8 @@ fn chapters(s: &State, p: Theme, w: f32) -> El {
     let c = &s.studio;
     let mut panel=col().w(w).gap(10.).child(heading("Edit contents",22.,p))
         .child(line("Enter an exact paragraph or heading from the book. Edit the index without changing the original.",p))
-        .child(TextInput::new(&c.chapter_input).label("Existing paragraph or title").placeholder("Existing paragraph or title").width(Some(w)).on_edit(|s:&mut State|&mut s.studio.chapter_input).build(&Kit::neutral(s.dark)).key("chapter-text"))
-        .child(TextInput::new(&c.chapter_name).label("New index label").placeholder("New index label for Rename").width(Some(w)).on_edit(|s:&mut State|&mut s.studio.chapter_name).build(&Kit::neutral(s.dark)).key("chapter-title"));
+        .child(TextInput::new(&c.chapter_input).label("Existing paragraph or title").placeholder("Existing paragraph or title").width(Some(w)).on_edit(|s:&mut State|&mut s.studio.chapter_input).build(&Kit::neutral(p.dark)).key("chapter-text"))
+        .child(TextInput::new(&c.chapter_name).label("New index label").placeholder("New index label for Rename").width(Some(w)).on_edit(|s:&mut State|&mut s.studio.chapter_name).build(&Kit::neutral(p.dark)).key("chapter-title"));
     let mut ops = vec![
         ("add", "Add"),
         ("rename", "Rename"),
