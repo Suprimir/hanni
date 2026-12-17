@@ -506,6 +506,19 @@ fn main() {
                 .expect("Home directory unavailable")
                 .join("Hanni Library")
         });
+    let app_id = include_str!("../app-id").trim();
+    rune::set_app_id(app_id);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+
+        let id: Vec<u16> = app_id.encode_utf16().chain([0]).collect();
+        // SAFETY: id is NUL-terminated UTF-16 and stays alive throughout the call.
+        let result = unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
+        if result < 0 {
+            eprintln!("Could not set Hanni's Windows AppUserModelID: {result:#010x}");
+        }
+    }
     let app = rune::App::new(AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
             if s.reading_busy {
