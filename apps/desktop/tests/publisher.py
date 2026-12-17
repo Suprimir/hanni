@@ -81,6 +81,11 @@ def check_layout(binary):
         proc.stdin.write(frame(json.dumps(header).encode()) + frame(b"book.xhtml") +
                          frame(doc.encode()) + frame((source / "layout.js").read_bytes()))
         first, pixels = viewport(proc)
+        assert pixels[:3] == bytes.fromhex("fffefa")
+        for theme, rgb in [(2, "202522"), (1, "f6ead1"), (0, "fffefa")]:
+            page, recolored = viewport(proc, theme=theme)
+            assert recolored[:3] == bytes.fromhex(rgb)
+            assert page["text"] == first["text"]
         assert first["links"][0][-1] == "s40"
         assert first["page"] == 1 and first["count"] > 2
         x, y, right, bottom = first["links"][0][:4]

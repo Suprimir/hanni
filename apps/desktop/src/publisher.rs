@@ -4,7 +4,10 @@ use crate::{
     Job, State,
     reader::{Panel, Request},
 };
-use hanni_desktop::catalog::publisher::{Destination, Location, Publisher};
+use hanni_desktop::catalog::{
+    publisher::{Destination, Location, Publisher},
+    reading::{AUTO_THEME, Images, page_theme},
+};
 use rune::{AppHandle, LiveRegion, Pixels, Tx};
 use serde_json::{Value, json};
 use std::{
@@ -37,6 +40,7 @@ pub struct Layout {
     pub bottom: bool,
     pub history: Vec<(i32, i32)>,
     pub size: [u32; 2],
+    app_dark: bool,
     busy: bool,
     pub(crate) pending: Option<(&'static str, i32)>,
     legacy: i32,
@@ -44,25 +48,17 @@ pub struct Layout {
     pub links: Vec<Value>,
 }
 impl Layout {
-    pub fn start(mut book: Publisher, ui: AppHandle<State>) -> Option<Self> {
-        let fixed = matches!(book.book, hanni_desktop::catalog::reading::Images::Fixed(_));
-        let comic =
-            matches!(&book.book,hanni_desktop::catalog::reading::Images::Fixed(doc) if doc.comic);
-        let path = if fixed {
-            hanni_desktop::catalog::fixed::helper(comic)?
-        } else {
-            hanni_desktop::catalog::helpers::layout()?
-        };
-        let id = Uuid::new_v4();
-        let (send, receive) = mpsc::channel();
-        let layout = Self {
+    fn new(book: &mut Publisher, send: mpsc::Sender<Value>) -> Self {
+        let fixed = matches!(book.book, Images::Fixed(_));
+        let comic = matches!(&book.book, Images::Fixed(doc) if doc.comic);
+        Self {
             fixed,
             comic,
             width_percent: 100,
             page_number: Default::default(),
             thumb_start: 0,
             thumbs: vec![],
-            id,
+            id: Uuid::new_v4(),
             key: book.key.clone(),
             tools: crate::tools::Tools::new(std::mem::take(&mut book.notebook)),
             send,
@@ -77,11 +73,24 @@ impl Layout {
             bottom: false,
             history: vec![],
             size: [0, 0],
+            app_dark: false,
             busy: false,
             pending: None,
             legacy: book.legacy,
             quote: std::mem::take(&mut book.quote),
             links: vec![],
+        }
+    }
+    pub fn start(mut book: Publisher, ui: AppHandle<State>) -> Option<Self> {
+        let (send, receive) = mpsc::channel();
+        let layout = Self::new(&mut book, send);
+        let id = layout.id;
+        let fixed = layout.fixed;
+        let comic = layout.comic;
+        let path = if fixed {
+            hanni_desktop::catalog::fixed::helper(comic)?
+        } else {
+            hanni_desktop::catalog::helpers::layout()?
         };
         std::thread::spawn(move || {
             if render(path, book, receive, id, &ui).is_err() {
@@ -151,12 +160,17 @@ impl Layout {
     pub fn section(&self) -> usize {
         self.pos[0] as usize
     }
-    pub fn resize(&mut self, w: f32, h: f32) {
+    pub fn resize(&mut self, w: f32, h: f32, app_dark: bool) {
         let size = [
             (w.round() as u32).clamp(120, 4096),
             (h.round() as u32).clamp(100, 4096),
         ];
-        if size != self.size {
+        let recolor = !self.fixed
+            && self.pos[2] == 0
+            && self.pos[7] == i32::from(AUTO_THEME)
+            && self.app_dark != app_dark;
+        self.app_dark = app_dark;
+        if size != self.size || recolor {
             self.size = size;
             self.request("layout", 0);
         }
@@ -214,7 +228,12 @@ impl Layout {
         } else {
             None
         };
-        let msg = json!({"marks":marks,"pick":pick,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&self.pos[2..],"anchor":self.pos[1],
+        // The same slot controls spreads for comics. Only resolve reflowable pages.
+        let mut style = self.pos;
+        if !self.fixed {
+            style[7] = page_theme(style[7] as u8, self.app_dark).into();
+        }
+        let msg = json!({"marks":marks,"pick":pick,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],
             "legacy":self.legacy,"quote":self.quote,"op":op,"delta":delta,"section":self.section()});
         self.legacy = 0;
         self.quote.clear();
@@ -353,7 +372,7 @@ fn render(
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
-        let fixed = matches!(book.book, hanni_desktop::catalog::reading::Images::Fixed(_));
+        let fixed = matches!(book.book, Images::Fixed(_));
         book.stream(&mut input)?;
         drop(book);
         if !fixed {
@@ -537,5 +556,66 @@ impl State {
             tx.set_full_screen(l.full);
             tx.instant();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reader::Reader;
+    use hanni_desktop::catalog::{Catalog, ImportOutcome};
+    use rune::{Env, Runtime};
+
+    #[test]
+    fn auto_follows_the_window_without_overwriting_the_book_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample.txt");
+        std::fs::write(&file, "Chapter 1\n\nA walk by the river.").unwrap();
+        let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+        let plan = db.plan_import(&file).unwrap();
+        let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+            panic!()
+        };
+        let mut reader = Reader::open(&db, id, None, "Sample".into()).unwrap();
+        let mut book = db.layout(&reader.book).unwrap();
+        let (send, frames) = mpsc::channel();
+        reader.layout = Some(Layout::new(&mut book, send));
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (840., 620.),
+            Env::new(true, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        let night = frames.try_recv().unwrap();
+        assert_eq!(night["style"][0], 0);
+        assert_eq!(night["style"][5], 2);
+        assert_eq!(night["w"], 840);
+        assert_eq!(ui.state.layout_mut().unwrap().pos[7], i32::from(AUTO_THEME));
+
+        ui.state.layout_mut().unwrap().busy = false;
+        ui.set_system_dark(false);
+        ui.frame(0.);
+        ui.frame(0.);
+        assert_eq!(frames.try_recv().unwrap()["style"][5], 0);
+        ui.state.layout_mut().unwrap().busy = false;
+        ui.click("reader-style");
+        ui.frame(0.);
+        ui.click("warm");
+        ui.frame(0.);
+        assert_eq!(frames.try_recv().unwrap()["style"][5], 1);
+        ui.state.layout_mut().unwrap().busy = false;
+        ui.click("reader-back");
+        ui.frame(0.);
+        ui.set_system_dark(true);
+        ui.frame(0.);
+        ui.frame(0.);
+        assert_eq!(ui.state.layout_mut().unwrap().pos[7], 1);
+        assert!(frames.try_recv().is_err());
     }
 }

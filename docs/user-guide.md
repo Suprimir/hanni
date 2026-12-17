@@ -14,8 +14,8 @@
 The library follows your system theme by default. Select the theme icon in the
 toolbar to cycle through **Auto** (half-filled circle), **Light** (sun) and
 **Dark** (moon). Hover over the icon to see the current and next modes. Hanni remembers
-your choice across libraries on this device. The reader's Paper, Sepia
-and Night settings are separate.
+your choice across libraries on this device. Reader controls, menus and
+progress bars use the same theme as the library.
 
 ![Theme button in Auto, Light and Dark modes, from top to bottom](images/theme-modes.png)
 
@@ -225,13 +225,20 @@ the library window. Switch between **Publisher** and **Personal** with
 the toolbar or **Ctrl+D**. Both designs share the same text position.
 The original EPUB is never rewritten.
 
+New reflowable books start in **Personal** with **Page theme → Auto**.
+Auto follows Hanni's appearance, using Paper in light mode and Night in
+dark mode. Choose **Paper**, **Sepia** or **Night** under **Aa** to keep
+that page color for this file. Choosing a page theme switches to Personal.
+**Publisher** uses the book's own styling, which may include a white page.
+Saved choices are preserved. PDF and comic pages keep their original colors.
+
 When an edition has multiple files, the reader toolbar shows the active
 format. Open that list to choose another file without returning to the library.
 The menu identifies the original and numbered copies by size. Each distinct
 file keeps its own reading position and notes.
 
 - **Aa** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
-  margins, size, typeface, paper/sepia/night, line height and letter spacing.
+  margins, size, typeface, page theme, line height and letter spacing.
   Text adjustments switch to Personal. Ctrl++ and Ctrl+- change text size.
 - **Ctrl+P** switches between pages and scrolling. Use Left/Right or Page
   Up/Down to turn pages, or scroll with the wheel or Up/Down. In a paged

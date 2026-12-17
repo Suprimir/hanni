@@ -1,6 +1,6 @@
 use super::*;
 use crate::reader::{Panel, Reader, Request};
-use hanni_desktop::catalog::reading::Block;
+use hanni_desktop::catalog::reading::{AUTO_THEME, Block, page_theme};
 use std::sync::atomic::Ordering;
 
 fn contents(r: &Reader, p: Theme, width: f32) -> El {
@@ -74,6 +74,56 @@ fn contents(r: &Reader, p: Theme, width: f32) -> El {
         .child(row().w_full().justify_center().child(body))
 }
 
+fn page_palette(theme: u8, app_dark: bool) -> Theme {
+    let theme = page_theme(theme, app_dark);
+    let mut page = palette(theme == 2);
+    if theme == 1 {
+        page.paper = Color::srgb(0xf6ead1);
+        page.ink = Color::srgb(0x392f21);
+        page.soft = Color::srgb(0x67533b);
+    }
+    page
+}
+
+fn page_themes(selected: Option<u8>, p: Theme) -> El {
+    let mut group = row().gap(5.).center_y();
+    for (value, id, name) in [
+        (AUTO_THEME, "auto", "Auto"),
+        (0, "light", "Paper"),
+        (1, "warm", "Sepia"),
+        (2, "dark", "Night"),
+    ] {
+        let active = selected == Some(value);
+        group = group.child(
+            action(id, name, p, move |s, tx| {
+                if let Some(l) = s.layout_mut() {
+                    l.set(7, value.into());
+                    tx.announce(format!("Page theme: {name}"), rune::LiveRegion::Polite);
+                    tx.instant();
+                } else {
+                    s.appearance(|pos| pos.theme = value, tx);
+                }
+            })
+            .fill(if active { p.selected } else { p.pane })
+            .border(1., if active { p.accent } else { p.line })
+            .description(if active { "Selected" } else { "Page theme" }),
+        );
+    }
+    col()
+        .gap(5.)
+        .child(label("Page theme", 14., p.soft))
+        .child(group)
+        .child(label(
+            if selected.is_none() {
+                "Choose a theme to switch from Publisher to Personal."
+            } else {
+                "Auto follows Hanni’s appearance."
+            },
+            13.,
+            p.soft,
+        ))
+}
+
 fn appearance(r: &Reader, p: Theme, width: f32) -> El {
     let pos = r.position();
     let mut body = col()
@@ -115,33 +165,23 @@ fn appearance(r: &Reader, p: Theme, width: f32) -> El {
             }),
         );
     }
-    body = body.child(fonts);
-    for (title, items, selected) in [
-        ("Margins", ["Narrow", "Medium", "Wide"], pos.margin),
-        ("Theme", ["Paper", "Sepia", "Night"], pos.theme),
-    ] {
-        let mut options = row().gap(6.);
-        for (i, name) in items.into_iter().enumerate() {
-            let i = i as u8;
-            options = options.child(
-                action(name, name, p, move |s, tx| {
-                    s.appearance(
-                        |p| {
-                            if title == "Theme" {
-                                p.theme = i
-                            } else {
-                                p.margin = i
-                            }
-                        },
-                        tx,
-                    )
-                })
-                .fill(if i == selected { p.selected } else { p.pane })
-                .description(if i == selected { "Selected" } else { title }),
-            );
-        }
-        body = body.child(label(title, 14., p.soft)).child(options);
+    let mut margins = row().gap(6.);
+    for (i, name) in ["Narrow", "Medium", "Wide"].into_iter().enumerate() {
+        let active = i == pos.margin as usize;
+        margins = margins.child(
+            action(name, name, p, move |s, tx| {
+                s.appearance(|pos| pos.margin = i as u8, tx)
+            })
+            .fill(if active { p.selected } else { p.pane })
+            .description(if active { "Selected" } else { "Margins" }),
+        );
     }
+    body = body
+        .child(fonts)
+        .child(label("Margins", 14., p.soft))
+        .child(margins)
+        .child(page_themes(Some(pos.theme), p));
+    let preview = page_palette(pos.theme, p.dark);
     let sample = r.book.passages[pos.passage]
         .blocks
         .iter()
@@ -157,7 +197,9 @@ fn appearance(r: &Reader, p: Theme, width: f32) -> El {
                 .font(typeface(r, false))
                 .wrap_anywhere()
                 .w_full()
-                .color(p.ink),
+                .color(preview.ink)
+                .fill(preview.paper)
+                .padding(10.),
         )
         .child(primary(
             "resume-reading",
@@ -190,6 +232,7 @@ fn typeface(r: &Reader, heading: bool) -> TextStyle {
 }
 fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
     let pos = r.position();
+    let colors = page_palette(pos.theme, p.dark);
     let page = &r.book.passages[pos.passage];
     let side = [14., 34., 62.][pos.margin as usize];
     let max = [850., 710., 570.][pos.margin as usize];
@@ -203,7 +246,7 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
                 body = body.child(
                     text(v.clone())
                         .w_full()
-                        .color(p.ink)
+                        .color(colors.ink)
                         .wrap_anywhere()
                         .font(typeface(r, matches!(block, Block::Heading(_)))),
                 );
@@ -221,8 +264,8 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
                         .pixels_fit(pixels, SurfaceFit::Fit)
                         .role("image")
                         .label(caption.to_owned()),
-                    Some(None) => label(format!("Image unavailable · {caption}"), 16., p.soft),
-                    None => label("Loading image…", 16., p.soft),
+                    Some(None) => label(format!("Image unavailable · {caption}"), 16., colors.soft),
+                    None => label("Loading image…", 16., colors.soft),
                 });
             }
         }
@@ -235,6 +278,7 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
         .grow(1.)
         .min_h(0.)
         .key(r.viewport())
+        .fill(colors.paper)
         .focus_ring(1., -1., p.line)
         .focusable(true)
         .role("document")
@@ -307,18 +351,7 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
         .child(footer)
 }
 
-pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
-    let theme = r.layout.as_ref().map_or(r.book.position.theme, |l| {
-        if l.pos[2] == 1 { 0 } else { l.pos[7] as u8 }
-    });
-    let mut p = palette(theme == 2);
-    if theme == 1 {
-        p.paper = Color::srgb(0xf6ead1);
-        p.ink = Color::srgb(0x392f21);
-        p.pane = Color::srgb(0xede0c5);
-        p.line = Color::srgb(0xd7c6a7);
-        p.soft = Color::srgb(0x67533b);
-    }
+pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
     if let Some(l) = &r.layout
         && l.full
         && r.panel == Panel::Text
@@ -366,7 +399,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
                 .menu_width(248.)
                 .open_state(&s.format_picker, |s: &mut State| &mut s.format_picker)
                 .on_choose(|s: &mut State, id, tx| s.switch_format(id, tx))
-                .build(&Kit::neutral(theme == 2), &mut layer);
+                .build(&Kit::neutral(p.dark), &mut layer);
             bar = bar.child(picker);
             if width < 600. && r.layout.is_some() {
                 header = header.child(bar);
@@ -528,11 +561,6 @@ fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             &[("tight", "Narrow"), ("normal", "Medium"), ("wide", "Wide")],
         ),
         (
-            7,
-            "Theme",
-            &[("light", "Paper"), ("warm", "Sepia"), ("dark", "Night")],
-        ),
-        (
             8,
             "Line height",
             &[
@@ -577,6 +605,9 @@ fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                             .border(1., p.line),
                         ),
                 );
+        }
+        if index == 8 {
+            body = body.child(page_themes((l.pos[2] == 0).then_some(l.pos[7] as u8), p));
         }
         let mut group = row().gap(5.).center_y();
         for (value, &(id, name)) in options.iter().enumerate() {
@@ -634,11 +665,18 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         .focus_ring(1., -1., p.line)
         .label(l.page_label())
         .description(l.text.clone())
-        .on_layout_tx(|s: &mut State, rect, _| {
-            if let Some(l) = s.layout_mut() {
-                l.resize(rect[2], rect[3]);
-            }
-        })
+        // A palette change needs a new layout report even at the same window size.
+        .child(
+            el().key(if p.dark { "page-dark" } else { "page-light" })
+                .absolute(0., 0.)
+                .w_full()
+                .h_full()
+                .on_layout_tx(move |s: &mut State, rect, _| {
+                    if let Some(l) = s.layout_mut() {
+                        l.resize(rect[2], rect[3], p.dark);
+                    }
+                }),
+        )
         .on_wheel(|s: &mut State, e, _| {
             if let Some(l) = s.layout_mut() {
                 l.advance(-e.dy.round() as i32, true);

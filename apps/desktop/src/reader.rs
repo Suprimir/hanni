@@ -211,7 +211,7 @@ pub struct Reader {
     pub error: Option<&'static str>,
 }
 impl Reader {
-    fn open(
+    pub(crate) fn open(
         db: &Catalog,
         edition: String,
         asset: Option<&str>,
@@ -494,7 +494,7 @@ impl State {
                     "Text size {}, {}, {} theme",
                     p.size,
                     if p.sans { "sans serif" } else { "serif" },
-                    ["paper", "sepia", "night"][p.theme as usize]
+                    ["paper", "sepia", "night", "auto"][p.theme as usize]
                 ),
                 LiveRegion::Polite,
             );

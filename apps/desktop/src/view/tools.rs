@@ -151,7 +151,7 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
     }
     body
 }
-fn find(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
+fn find(l: &Layout, p: Theme, w: f32) -> El {
     let t = &l.tools;
     let mut body = col()
         .w(w)
@@ -171,7 +171,7 @@ fn find(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
                     }
                 })
                 .on_submit(State::find_text)
-                .build(&Kit::neutral(dark))
+                .build(&Kit::neutral(p.dark))
                 .key("reader-find"),
         )
         .child(primary("search-book", "Find", p, State::find_text))
@@ -193,7 +193,7 @@ fn find(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
     }
     body
 }
-fn dictionary(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
+fn dictionary(l: &Layout, p: Theme, w: f32) -> El {
     col()
         .w(w)
         .gap(12.)
@@ -212,7 +212,7 @@ fn dictionary(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
                     }
                 })
                 .on_submit(State::define)
-                .build(&Kit::neutral(dark))
+                .build(&Kit::neutral(p.dark))
                 .key("dictionary-word"),
         )
         .child(primary("lookup", "Look up", p, State::define))
@@ -224,7 +224,7 @@ const COLORS: [(&str, u32); 4] = [
     ("Blue", 0xa5d5ff),
     ("Rose", 0xffb7ce),
 ];
-fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
+fn note(l: &Layout, p: Theme, w: f32) -> El {
     let Some(mark) = &l.tools.draft else {
         return col();
     };
@@ -277,7 +277,7 @@ fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
                 .width(Some(w))
                 .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.note)
                 .on_submit(State::save_mark)
-                .build(&Kit::neutral(dark))
+                .build(&Kit::neutral(p.dark))
                 .key("mark-note"),
         )
         .child(
@@ -303,12 +303,11 @@ fn note(l: &Layout, p: Theme, w: f32, dark: bool) -> El {
 }
 pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
     let w = (width - 36.).min(660.);
-    let dark = l.pos[2] == 0 && l.pos[7] == 2;
     let body = match panel {
         Panel::Notebook => menu(l, p, w),
-        Panel::Find => find(l, p, w, dark),
-        Panel::Dictionary => dictionary(l, p, w, dark),
-        Panel::Note => note(l, p, w, dark),
+        Panel::Find => find(l, p, w),
+        Panel::Dictionary => dictionary(l, p, w),
+        Panel::Note => note(l, p, w),
         _ => unreachable!(),
     };
     col()
