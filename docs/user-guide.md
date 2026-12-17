@@ -20,7 +20,7 @@ and Night settings are separate.
 ![Theme button in Auto, Light and Dark modes, from top to bottom](images/theme-modes.png)
 
 On Linux, use a desktop session with a working file chooser portal. Only
-external opening needs an associated EPUB reader (tested with Okular).
+opening books from your file manager requires a separate reader.
 Build with stable Rust from the repository root:
 
 ```sh
@@ -61,8 +61,8 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 3. **Edit details** changes the title and primary author on that edition
    only. Clearing the author removes the primary credit. Additional credits
    stay in order. Neither edits nor favorites change or move the managed book.
-4. **Open externally** verifies the managed file before requesting the system
-   reader. **Show library copy** locates it in the file manager. **Show
+4. **Read in Hanni** opens the reader. To use another application, choose
+   **Show library copy** and open the file from your file manager. **Show
    original** locates the source when its recorded path and contents still
    match. Moving the source does not affect the managed copy.
 
@@ -225,6 +225,11 @@ the library window. Switch between **Publisher** and **Personal** with
 the toolbar or **Ctrl+D**. Both designs share the same text position.
 The original EPUB is never rewritten.
 
+When an edition has multiple files, the reader toolbar shows the active
+format. Open that list to choose another file without returning to the library.
+The menu identifies the original and numbered copies by size. Each distinct
+file keeps its own reading position and notes.
+
 - **Aa** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
   margins, size, typeface, paper/sepia/night, line height and letter spacing.
   Text adjustments switch to Personal. Ctrl++ and Ctrl+- change text size.
@@ -255,7 +260,7 @@ The renderer targets reflowable EPUB screen styles, not print pagination
 or fixed spreads. Unsupported fonts and proprietary styles can differ.
 Scripts from books, frames, external navigation, downloads and network
 resources are blocked. The input limits are 64 MiB, 256 MiB unpacked and
-10,000 ZIP entries. **Open externally** remains available. To test the
+10,000 ZIP entries. To test the
 layout engine run `python3 apps/desktop/tests/publisher.py` with fontconfig
 and DejaVu Serif.
 
@@ -345,8 +350,8 @@ See the [CLI guide](conversion-cli.md) and [validation report](../reports/conver
    Blank lines separate paragraphs. **Join wrapped lines** replaces single
    line breaks with spaces; choose **Keep line breaks** for verse.
 4. Choose **Create EPUB**. Press **Esc** or **Cancel** before publication
-   to discard the conversion. **Open TXT** and **Open EPUB** use their
-   respective system applications. Both files belong to one library entry.
+   to discard the conversion. Switch between TXT and EPUB in the reader
+   toolbar. Both files belong to one library entry.
 
 This shortcut creates one EPUB per TXT edition. It never overwrites a
 destination. Catalog edits after conversion do not rewrite the EPUB.
@@ -360,7 +365,7 @@ See [conversion validation](../reports/conversion-validation.md).
 2. Choose **Create AZW3**. Hanni uses [Boko 0.6.0](https://github.com/zacharydenton/boko)
    locally to write KF8. Cancel before publication to discard the result.
    The EPUB and AZW3 share one library entry. The original stays intact.
-3. Choose **Open AZW3** with a compatible system reader, **Export to
+3. Select **AZW3** in the reader toolbar, choose **Export to
    folder…** → **Use AZW3 instead**, or **Send to Kindle…** on Linux.
 
 Hanni reads the embedded EPUB metadata. Styling, fonts and page layout can

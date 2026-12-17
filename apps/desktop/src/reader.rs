@@ -1,7 +1,7 @@
 //! Reading controls and worker messages. No file access on the UI thread.
 use crate::{Job, State, thumbnail};
 use hanni_desktop::catalog::{
-    Catalog,
+    Catalog, Error,
     reading::{Block, Images, Position, Publication},
 };
 use rune::{AppHandle, Key, LiveRegion, Pixels, Tx};
@@ -115,43 +115,29 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
             }
         }
         Request::Open(id, asset, title) => {
-            let mut result = db.open_reader(&id, asset.as_deref());
-            let layout = result
-                .as_ref()
-                .ok()
-                .and_then(|b| db.layout(b).ok())
-                .and_then(|book| crate::publisher::Layout::start(book, ui.clone()));
-            if layout.is_none()
-                && result
-                    .as_ref()
-                    .is_ok_and(|b| matches!(b.images, Images::Fixed(_)))
-            {
-                result = Err(
-                    if result
-                        .as_ref()
-                        .is_ok_and(|b| matches!(&b.images,Images::Fixed(doc) if doc.comic))
-                    {
-                        hanni_desktop::catalog::Error::ComicEngine
+            let result = Reader::open(db, id, asset.as_deref(), title).and_then(|mut reader| {
+                reader.layout = db
+                    .layout(&reader.book)
+                    .ok()
+                    .and_then(|book| crate::publisher::Layout::start(book, ui.clone()));
+                if reader.layout.is_none()
+                    && let Images::Fixed(doc) = &reader.book.images
+                {
+                    return Err(if doc.comic {
+                        Error::ComicEngine
                     } else {
-                        hanni_desktop::catalog::Error::PdfEngine
-                    },
-                );
-            }
+                        Error::PdfEngine
+                    });
+                }
+                Ok(reader)
+            });
             ui.update(move |s, tx| {
                 s.reading_busy = false;
                 match result {
-                    Ok(book) => {
+                    Ok(reader) => {
                         s.status.clear();
-                        let offset = Arc::new(AtomicU32::new(book.position.offset));
-                        s.reader = Some(Reader {
-                            book,
-                            layout,
-                            title,
-                            panel: Panel::Text,
-                            offset,
-                            image: None,
-                            error: None,
-                        });
+                        s.format_picker.close();
+                        s.reader = Some(reader);
                         if s.layout_mut().is_none() {
                             s.display_passage(tx);
                         }
@@ -159,7 +145,13 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                     Err(e) => {
                         s.status = e.to_string();
                         tx.announce(s.status.clone(), LiveRegion::Assertive);
-                        tx.focus("read", true);
+                        if let Some(r) = &mut s.reader {
+                            r.error =
+                                Some("Could not open that file. Check it with Library check.");
+                            tx.focus("reader-format-trigger", true);
+                        } else {
+                            tx.focus("read", true);
+                        }
                     }
                 }
                 tx.instant();
@@ -207,6 +199,9 @@ pub enum Panel {
     Note,
 }
 pub struct Reader {
+    pub edition: String,
+    pub files: Vec<hanni_desktop::catalog::formats::Asset>,
+    pub selected: String,
     pub layout: Option<crate::publisher::Layout>,
     pub title: String,
     pub book: Publication,
@@ -216,6 +211,33 @@ pub struct Reader {
     pub error: Option<&'static str>,
 }
 impl Reader {
+    fn open(
+        db: &Catalog,
+        edition: String,
+        asset: Option<&str>,
+        title: String,
+    ) -> Result<Self, Error> {
+        let files = db.formats(&edition)?;
+        let selected = files
+            .iter()
+            .find(|file| asset.map_or(file.original, |key| key == file.id))
+            .ok_or(Error::Invalid)?
+            .id
+            .clone();
+        let book = db.open_reader(&edition, Some(&selected))?;
+        Ok(Self {
+            edition,
+            files,
+            selected,
+            title,
+            offset: Arc::new(AtomicU32::new(book.position.offset)),
+            book,
+            layout: None,
+            panel: Panel::Text,
+            image: None,
+            error: None,
+        })
+    }
     pub fn section(&self) -> usize {
         self.book
             .sections
@@ -246,17 +268,39 @@ impl State {
             return;
         }
         let Some(book) = self.current() else { return };
-        let asset = match book.format.as_str() {
-            "epub" | "cbz" | "cbr" | "pdf" | "mobi" | "azw3" | "fb2" | "fb2.zip" | "kepub"
-            | "html" | "htm" | "rtf" | "docx" => None,
-            "txt" => book.generated.clone(),
-            _ => return,
+        if book.format.is_empty() {
+            return;
+        }
+        let asset = if book.format == "txt" {
+            book.generated.clone()
+        } else {
+            None
         };
         let req = Request::Open(book.id.clone(), asset, book.title.clone());
+        self.open_reading(req, tx);
+    }
+    pub fn switch_format(&mut self, asset: &str, tx: &mut Tx) {
+        let Some(r) = &self.reader else { return };
+        if self.reading_busy || r.selected == asset {
+            return;
+        }
+        let req = Request::Open(r.edition.clone(), Some(asset.into()), r.title.clone());
+        self.finish_reading();
+        self.open_reading(req, tx);
+    }
+    fn open_reading(&mut self, req: Request, tx: &mut Tx) {
         self.reading_busy = true;
         self.send(Job::Read(req));
         tx.announce("Opening book", LiveRegion::Polite);
         tx.instant();
+    }
+    fn finish_reading(&mut self) {
+        if let Some(l) = self.layout_mut() {
+            l.tools.record();
+            self.sync_notes();
+        } else {
+            self.save_reading();
+        }
     }
     fn save_reading(&self) {
         if self.reader.as_ref().is_some_and(|r| r.layout.is_some()) {
@@ -435,11 +479,7 @@ impl State {
                 self.full_reading(tx);
                 return;
             }
-            if let Some(l) = self.layout_mut() {
-                l.tools.record();
-                self.sync_notes();
-            }
-            self.save_reading();
+            self.finish_reading();
             self.reader = None;
             tx.focus("read", true);
             tx.instant();
@@ -464,6 +504,11 @@ impl State {
     }
     pub fn reading_key(&mut self, key: &Key, tx: &mut Tx) -> bool {
         let Some(r) = &self.reader else { return false };
+        if self.format_picker.is_open()
+            || (tx.focused() == Some("reader-format-trigger") && matches!(key, Key::Up | Key::Down))
+        {
+            return false;
+        }
         let panel = r.panel;
         if let Some(l) = self.layout_mut() {
             match key {
@@ -550,5 +595,62 @@ impl State {
             _ => return false,
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hanni_desktop::catalog::{ImportOutcome, conversion::Settings};
+    use rune::{Env, Runtime};
+    use std::sync::{atomic::AtomicBool, mpsc};
+
+    #[test]
+    fn format_picker_saves_the_current_file_before_switching() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sample.txt");
+        std::fs::write(&path, "Chapter 1\n\nA walk by the river.").unwrap();
+        let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+        let plan = db.plan_import(&path).unwrap();
+        let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+            panic!()
+        };
+        let (jobs, receiver) = mpsc::channel();
+        let state = State {
+            jobs: Some(jobs),
+            reader: Some(Reader::open(&db, id.clone(), None, "Sample".into()).unwrap()),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (420., 560.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        assert!(
+            !ui.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("reader-format-trigger"))
+        );
+
+        let epub = db
+            .convert(&id, Settings::default(), &AtomicBool::new(false))
+            .unwrap();
+        let reader = Reader::open(&db, id.clone(), None, "Sample".into()).unwrap();
+        let original_key = reader.book.key.clone();
+        ui.update(|s, _| s.reader = Some(reader));
+        ui.frame(0.);
+        ui.click("reader-format-trigger");
+        ui.frame(0.);
+        ui.settle_all();
+        ui.frame(0.);
+        ui.click(&format!("reader-format-option-{epub}"));
+        assert!(
+            matches!(receiver.try_recv(), Ok(Job::Read(Request::Save(key, _))) if key == original_key)
+        );
+        assert!(
+            matches!(receiver.try_recv(), Ok(Job::Read(Request::Open(book, Some(file), _))) if book == id && file == epub)
+        );
     }
 }

@@ -37,7 +37,7 @@ fn line(msg: impl Into<String>, p: Theme) -> El {
 fn link(id: &'static str, title: &str, page: Page, p: Theme) -> El {
     action(id, title, p, move |s, tx| s.studio_page(page, tx)).border(1., p.line)
 }
-fn size(bytes: u64) -> String {
+pub(super) fn size(bytes: u64) -> String {
     if bytes >= 1048576 {
         format!("{:.2} MiB", bytes as f64 / 1048576.)
     } else {

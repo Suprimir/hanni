@@ -7,8 +7,8 @@ on your device.
 The library database includes titles, credits, favorites, file hashes and
 the original path for new imports when it can be stored as Unicode. Paths
 can include your username. Original paths are not written to the recovery
-JSON. Backups include the database. Opening externally or revealing a file
-passes its path to your chosen desktop application.
+JSON. Backups include the database. Revealing a file passes its path
+to your file manager.
 
 The library theme is saved in `prefs.json` in Hanni's per-user configuration
 directory, outside the library and its backups.

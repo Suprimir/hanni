@@ -17,6 +17,8 @@ older builds cannot open a catalog upgraded to schema 10.
   across libraries.
 - Check Linux, Windows and macOS changes in CI. Linux and Windows test
   builds include the matching reader and conversion helpers.
+- Use one **Read in Hanni** button and switch between available files
+  in the reader toolbar. Use **Show original** to open a file elsewhere.
 
 ### Fixed
 

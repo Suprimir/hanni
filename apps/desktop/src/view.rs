@@ -489,59 +489,10 @@ fn details(s: &State, p: Theme, width: f32) -> El {
                     .w_full(),
             );
         body = organize::summary(body, b, p);
-        if matches!(
-            b.format.as_str(),
-            "epub"
-                | "cbz"
-                | "cbr"
-                | "pdf"
-                | "mobi"
-                | "azw3"
-                | "fb2"
-                | "fb2.zip"
-                | "kepub"
-                | "html"
-                | "htm"
-                | "rtf"
-                | "docx"
-                | "txt"
-        ) {
+        if !b.format.is_empty() {
             body = body.child(
                 primary("read", "Read in Hanni", p, State::start_reading)
                     .description("Open book in Hanni · Ctrl R"),
-            );
-        }
-        body = body.child(action(
-            "open",
-            if b.format == "txt" {
-                "Open TXT"
-            } else {
-                "Open externally"
-            },
-            p,
-            |s, _| {
-                if let Some(id) = &s.selected {
-                    s.send(Job::Open(id.clone(), None))
-                }
-            },
-        ));
-        if let Some(asset) = b.generated.clone() {
-            body = body.child(
-                primary(
-                    "open-generated",
-                    if b.format == "epub" {
-                        "Open AZW3"
-                    } else {
-                        "Open EPUB"
-                    },
-                    p,
-                    move |s, _| {
-                        if let Some(id) = &s.selected {
-                            s.send(Job::Open(id.clone(), Some(asset.clone())))
-                        }
-                    },
-                )
-                .description(format!("Available formats: {}", b.formats())),
             );
         }
         body = body.child(

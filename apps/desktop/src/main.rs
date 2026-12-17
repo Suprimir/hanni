@@ -278,6 +278,7 @@ struct State {
     startup_error: bool,
     checking: bool,
     reading_busy: bool,
+    format_picker: rune_kit::SelectState,
     reader: Option<reader::Reader>,
     show_check: bool,
     issues: Vec<String>,
