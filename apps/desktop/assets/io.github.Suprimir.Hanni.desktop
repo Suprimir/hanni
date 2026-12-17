@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Hanni
+GenericName=Book Library
+GenericName[es]=Biblioteca de libros
+Exec=hanni-desktop
+Icon=io.github.Suprimir.Hanni
+StartupWMClass=io.github.Suprimir.Hanni
+Categories=Office;Viewer;
+Terminal=false

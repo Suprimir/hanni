@@ -59,6 +59,29 @@ cargo build --release --locked -p hanni-desktop
 
 The first build downloads dependencies. Once built, Hanni works offline. Omit `./local/demo-library` to use `~/Hanni Library`.
 
+To add Hanni to the Linux application menu, run these commands from the extracted release folder in its permanent location. For a source build, use the repository root and set `bin="$PWD/target/release/hanni-desktop"` and `assets=apps/desktop/assets` instead of the first two lines.
+
+```sh
+bin="$PWD/hanni-desktop"
+assets=.
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+id=io.github.Suprimir.Hanni
+install -Dm644 "$assets/hanni.svg" "$data/icons/hicolor/scalable/apps/$id.svg"
+desktop-file-install --dir="$data/applications" --set-key=Exec --set-value="\"$bin\"" "$assets/$id.desktop"
+```
+
+### Build the macOS app for local testing
+
+With Rust, Xcode command line tools and Python 3.9+, run these commands from the repository root:
+
+```sh
+cargo build --locked --release --workspace --bins
+python3 apps/desktop/macos.py target/release
+open target/release/Hanni.app
+```
+
+Launch the bundle so Finder and the Dock use Hanni's identifier. This local build is ad-hoc signed and does not include the native Qt helpers.
+
 ### Your first book
 
 Choose **Add books**, select a file and review where Hanni will store its copy. Choose **Add to library**, then select the book.

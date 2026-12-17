@@ -18,6 +18,7 @@ older builds cannot open a catalog upgraded to schema 10.
 
 ### Fixed
 
+- Give Hanni its own desktop identity so window managers can group its windows separately from OpenCode Rune.
 - Resolve packaged Windows reader and print helpers, preserve binary pipe
   framing and verify export folder and staging identities by handle.
 - Open the library lock for reading and writing on Windows.

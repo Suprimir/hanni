@@ -126,6 +126,8 @@ jobs:
           mkdir -p build/hanni
           cp target/release/hanni-{desktop,convert,document,kindle-book} \
             "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+          id=$(cat apps/desktop/app-id)
+          cp "apps/desktop/assets/$id.desktop" apps/desktop/assets/hanni.svg build/hanni/
           build/hanni/hanni-convert --help
           python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
           tar -C build -czf hanni-linux-x86_64.tar.gz hanni
@@ -134,9 +136,15 @@ jobs:
         if: env.DOCS_ONLY != 'true' && runner.os != 'Linux'
         run: cargo test --locked -p hanni-core
 
-      - name: Compile macOS desktop and CLI
+      - name: Build and verify the macOS app bundle
         if: env.DOCS_ONLY != 'true' && runner.os == 'macOS'
-        run: cargo build --locked --workspace --bins
+        run: |
+          cargo build --locked --workspace --bins
+          python3 apps/desktop/macos.py target/debug
+          app=target/debug/Hanni.app
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(cat apps/desktop/app-id)"
+          codesign --verify --strict "$app"
 
       - name: Build Windows binaries with the static MSVC runtime
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
