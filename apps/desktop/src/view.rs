@@ -330,26 +330,49 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         }
     }
     #[cfg(target_os = "linux")]
-    if s.device.usb != crate::kindle::usb::Presence::Absent {
+    let reader = &s.device.usb;
+    #[cfg(windows)]
+    let reader = &s.windows_reader;
+    #[cfg(any(target_os = "linux", windows))]
+    if *reader != crate::usb::Presence::Absent {
         body = body
             .child(el().h(12.))
             .child(el().h(1.).fill(p.line))
             .child(label("Devices", 13., p.soft).pl(10.));
-        if s.device.usb.single() {
-            body = body
-                .child(
-                    row()
-                        .pl(10.)
-                        .gap(7.)
-                        .center_y()
-                        .child(el().size(7., 7.).radius(4.).fill(p.accent))
-                        .child(label("Kindle · USB", 14., p.ink)),
-                )
-                .child(action("device", "Device library", p, State::open_device))
-                .child(
-                    action("device-batch", "Send books…", p, State::open_batch)
-                        .description("Send books to Kindle · Ctrl K"),
+        if reader.single() {
+            body = body.child(
+                row()
+                    .pl(10.)
+                    .gap(7.)
+                    .center_y()
+                    .child(el().size(7., 7.).radius(4.).fill(p.accent))
+                    .child(label("Kindle · USB", 14., p.ink)),
+            );
+            #[cfg(windows)]
+            {
+                body = body.child(
+                    action("device", "Open This PC", p, |s, tx| {
+                        if std::process::Command::new("explorer.exe")
+                            .arg("shell:MyComputerFolder")
+                            .spawn()
+                            .is_err()
+                        {
+                            s.status = "Could not open File Explorer.".into();
+                            tx.announce(s.status.clone(), rune::LiveRegion::Assertive);
+                        }
+                    })
+                    .help("Find your Kindle under This PC in File Explorer"),
                 );
+            }
+            #[cfg(target_os = "linux")]
+            {
+                body = body
+                    .child(action("device", "Device library", p, State::open_device))
+                    .child(
+                        action("device-batch", "Send books…", p, State::open_batch)
+                            .description("Send books to Kindle · Ctrl K"),
+                    );
+            }
         } else {
             body = body.child(
                 text("Multiple Kindles detected. Connect only one.".to_owned())

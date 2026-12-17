@@ -424,6 +424,19 @@ The mounted-drive workflow has only been tested with simulated storage.
 A [separate USB MTP test](../reports/export-validation.md#kindle-paperwhite-usb-probe--2026-12-15)
 confirmed offline TXT reading on a 12th-generation Kindle Paperwhite.
 
+### Find a Kindle in File Explorer (Windows)
+
+Connect one unlocked Kindle over USB and enable file transfer if prompted.
+When Windows recognizes the reader as a portable device, Hanni shows
+**Devices → Kindle · USB**. In a narrow window, open the library filters.
+Choose **Open This PC** and select the Kindle in File Explorer. The section
+disappears when the device disconnects.
+
+Detection covers USB ID `1949:9981`, tested with a 12th-generation Paperwhite.
+To transfer a book on Windows, use **More options (⋯) → Export to folder…**
+to save a compatible file locally, then copy it to the Kindle's `documents`
+folder in File Explorer. Direct transfers and inventory are Linux-only.
+
 ### Send a batch or manage the Kindle library (Linux)
 
 Hanni checks for a Kindle at startup and when USB devices change. The

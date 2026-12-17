@@ -80,6 +80,11 @@ attributes. Hanni checks for a .kobo directory on removable storage without
 opening the reader database. A user-requested unmount passes the selected
 mount path to GIO.
 
+On Windows, Hanni listens for Windows Portable Devices events and checks
+device instance IDs locally for a supported USB vendor and product. These
+IDs can contain serial numbers. Hanni does not log or persist them. Detection
+does not open the Kindle's storage. **Open This PC** opens File Explorer.
+
 On Linux, Hanni listens for USB connection events and checks local USB
 device identifiers and bus addresses in sysfs to show Kindle actions.
 Discovery does not open an MTP session, read serial numbers or list books.
