@@ -1,4 +1,4 @@
-//! Linux USB transfer to the tested Kindle MTP family. The worker owns
+//! USB transfer to the tested Kindle MTP family. The worker owns
 //! one MTP connection from destination review through readback.
 pub mod device;
 use crate::usb;
@@ -143,13 +143,33 @@ impl State {
     }
 }
 
+#[cfg(windows)]
+const MISSING: &str = "Keep hanni-mtp.exe beside Hanni to use Windows Portable Devices.";
+#[cfg(not(windows))]
 const MISSING: &str =
     "Kindle support is unavailable. Install libmtp and GLib, and keep hanni-mtp beside Hanni.";
+#[cfg(windows)]
+const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and verify the device library before retrying. A partial copy will not be overwritten.";
+#[cfg(not(windows))]
 const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and retry the same book and filename within 24 hours. Hanni checks for a complete copy or restarts a matching interrupted upload.";
+
+fn command() -> Result<Command, String> {
+    let command = Command::new(helper()?);
+    #[cfg(windows)]
+    let command = {
+        use std::os::windows::process::CommandExt;
+        let mut hidden = command;
+        hidden.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        hidden
+    };
+    Ok(command)
+}
 
 fn helper() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|_| MISSING)?;
-    let installed = exe.with_file_name("hanni-mtp");
+    let installed = exe
+        .with_file_name("hanni-mtp")
+        .with_extension(std::env::consts::EXE_EXTENSION);
     if installed.is_file() {
         return Ok(installed);
     }
@@ -208,7 +228,7 @@ pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Resul
         asset,
     } = request
     else {
-        let mut child = Command::new(helper()?)
+        let mut child = command()?
             .arg("session")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -1,6 +1,6 @@
 //! Kindle workspace. Only one document is in flight at a time; each upload
 //! rechecks the USB address and uses the single-book readback protocol.
-use super::{Phase, Request, helper, message, run};
+use super::{Phase, Request, command, message, run};
 use crate::{Job, LibraryBook, Settings, State};
 use hanni_desktop::{
     catalog::{Catalog, export::suggested_name},
@@ -10,7 +10,7 @@ use rune::{AppHandle, LiveRegion, TextEdit, Tx};
 use std::{
     collections::{HashMap, HashSet},
     io::Write,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -91,7 +91,7 @@ impl Snapshot {
 }
 
 fn scan(db: &Catalog, verify: bool) -> Result<Snapshot, String> {
-    let out = Command::new(helper()?)
+    let out = command()?
         .arg(if verify { "verify" } else { "list" })
         .stderr(Stdio::null())
         .output()
@@ -116,7 +116,7 @@ fn remove(token: &str, file: &Document) -> Result<(), String> {
         .hash
         .as_deref()
         .ok_or("Verify this file before removal.")?;
-    let mut child = Command::new(helper()?)
+    let mut child = command()?
         .arg("remove")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

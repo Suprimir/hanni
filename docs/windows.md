@@ -15,6 +15,7 @@ executables, platform plugins, codecs and Qt WebEngine data.
    cargo build --locked --release --workspace --bins --target x86_64-pc-windows-msvc
    New-Item -ItemType Directory -Path build\win
    Copy-Item target\x86_64-pc-windows-msvc\release\hanni-*.exe build\win
+   ./apps/desktop/build-wpd.cmd build/win
    ```
 
 2. In an MSYS2 UCRT64 shell, install the matching toolchain and libraries:
@@ -37,9 +38,11 @@ executables, platform plugins, codecs and Qt WebEngine data.
 ## Verify
 
 With a compatible Kindle attached, check **Devices → Kindle · USB** at
-startup and after reconnection. **Open This PC** should open File Explorer.
+startup and after reconnection. Open **Device library** and check the free space.
+Send a disposable TXT with a unique name, retry to check deduplication,
+then verify and remove only the test copy. Confirm the original inventory.
 Unplugging the reader should hide the section without restarting Hanni.
-See [Windows Kindle detection](user-guide.md#find-a-kindle-in-file-explorer-windows).
+See [Kindle transfers](user-guide.md#send-a-batch-or-manage-the-kindle-library-linux-and-windows).
 
 For a passthrough test, reattach the USB device to the guest after a
 physical reconnect. The host may see a brief first enumeration before

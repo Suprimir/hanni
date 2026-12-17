@@ -83,17 +83,18 @@ mount path to GIO.
 On Windows, Hanni listens for Windows Portable Devices events and checks
 device instance IDs locally for a supported USB vendor and product. These
 IDs can contain serial numbers. Hanni does not log or persist them. Detection
-does not open the Kindle's storage. **Open This PC** opens File Explorer.
+does not open the Kindle's storage. The Windows helper uses WPD on demand.
+The connection token uses hashed device and storage identifiers in memory.
 
 On Linux, Hanni listens for USB connection events and checks local USB
 device identifiers and bus addresses in sysfs to show Kindle actions.
 Discovery does not open an MTP session, read serial numbers or list books.
 
-On Linux, Send to Kindle starts a local helper to inspect USB devices,
+On Linux and Windows, Send to Kindle starts a local helper to inspect USB devices,
 storage and the documents folder. The helper receives the chosen name and
 verified TXT or AZW3 through a local pipe, then compares the reader's copy
 with the source. Hanni does not save the device listing or serial number
-in the catalog or contact Amazon. For interrupted book transfers, it uses
+in the catalog or contact Amazon. On Linux only, interrupted transfers use
 a hash of the reader serial (from MTP or Linux USB device information)
 and destination as a local filename under
 `$XDG_STATE_HOME/hanni/mtp` (normally `~/.local/state/hanni/mtp`). The
