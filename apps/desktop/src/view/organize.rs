@@ -200,7 +200,7 @@ fn pick(s: &State, p: Theme, w: f32) -> El {
                 .width(Some(w))
                 .on_edit(|s: &mut State| &mut s.desk.pick_search)
                 .on_change(|s: &mut State, _| s.desk.offset = 0)
-                .build(&Kit::neutral(s.dark))
+                .build(&Kit::neutral(p.dark))
                 .key("pick-search"),
         )
         .child(
@@ -403,7 +403,7 @@ fn edit(s: &State, p: Theme, w: f32) -> El {
                     .placeholder(placeholder)
                     .width(Some(w))
                     .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
-                    .build(&Kit::neutral(s.dark))
+                    .build(&Kit::neutral(p.dark))
                     .key(format!("edit-{k}")),
             );
         }
@@ -503,7 +503,7 @@ fn search(s: &State, p: Theme, w: f32) -> El {
     let mut body=col().w(w).gap(10.).child(title("Search & smart shelves",p))
         .child(TextInput::new(&d.term).label("Search the whole library").placeholder("tag:history rating:>=4").width(Some(w))
             .on_edit(|s:&mut State|&mut s.desk.term).on_submit(|s:&mut State,tx|s.use_query(s.desk.term.text.clone(),s.order,tx))
-            .build(&Kit::neutral(s.dark)).key("query"))
+            .build(&Kit::neutral(p.dark)).key("query"))
         .child(hint("Combine fields with spaces, quote phrases, exclude with a leading hyphen or separate alternatives with |.",p))
         .child(hint("title, author, format, tag, collection, status, favorite, series, volume, language, publisher, year, rating, isbn, description, missing",p))
         .child(hint("Example: format:epub series:\"The coast\" -status:finished year:>=2000",p))
@@ -553,7 +553,7 @@ fn search(s: &State, p: Theme, w: f32) -> El {
             .placeholder("Shelf name")
             .width(Some(w))
             .on_edit(|s: &mut State| &mut s.desk.name)
-            .build(&Kit::neutral(s.dark))
+            .build(&Kit::neutral(p.dark))
             .key("shelf-name"),
     )
     .child(
@@ -679,7 +679,7 @@ fn rename(s: &State, p: Theme, w: f32) -> El {
     let d = &s.desk;
     col().w(w).gap(12.).child(title(&format!("Manage {} · {}",d.category,d.label),p))
         .child(hint("Choose a new name, an existing name to combine groups, or leave it blank to remove this label everywhere. Removing a series also clears volume numbers.",p))
-        .child(TextInput::new(&d.replacement).label("New name").width(Some(w)).on_edit(|s:&mut State|&mut s.desk.replacement).build(&Kit::neutral(s.dark)).key("new-name"))
+        .child(TextInput::new(&d.replacement).label("New name").width(Some(w)).on_edit(|s:&mut State|&mut s.desk.replacement).build(&Kit::neutral(p.dark)).key("new-name"))
         .child(primary("rename-label","Review changes",p,|s,tx|{
             let field=s.desk.category;
             let old=fold(&s.desk.label);

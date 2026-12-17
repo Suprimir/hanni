@@ -11,6 +11,14 @@
 
 ## Run the desktop library
 
+The library follows your system theme by default. Select the theme icon in the
+toolbar to cycle through **Auto** (half-filled circle), **Light** (sun) and
+**Dark** (moon). Hover over the icon to see the current and next modes. Hanni remembers
+your choice across libraries on this device. The reader's Paper, Sepia
+and Night settings are separate.
+
+![Theme button in Auto, Light and Dark modes, from top to bottom](images/theme-modes.png)
+
 On Linux, use a desktop session with a working file chooser portal. Only
 opening books from your file manager requires a separate reader.
 Build with stable Rust from the repository root:

@@ -59,7 +59,7 @@ fn choice(id: String, title: &str, detail: &str, selected: bool, p: Theme, devic
         )
 }
 
-fn search(d: &Panel, s: &State, w: f32) -> El {
+fn search(d: &Panel, p: Theme, w: f32) -> El {
     let hint = if d.page == Page::Device {
         "Search device filenames"
     } else {
@@ -70,7 +70,7 @@ fn search(d: &Panel, s: &State, w: f32) -> El {
         .label(hint)
         .placeholder(hint)
         .on_edit(|s: &mut State| &mut s.device.filter)
-        .build(&Kit::neutral(s.dark))
+        .build(&Kit::neutral(p.dark))
         .key("device-search")
 }
 fn pick(mut body: El, s: &State, w: f32, p: Theme) -> El {
@@ -106,7 +106,7 @@ fn pick(mut body: El, s: &State, w: f32, p: Theme) -> El {
     });
     body = body
         .child(line(description, p.soft))
-        .child(search(d, s, w))
+        .child(search(d, p, w))
         .child(row().gap(8.).child(select).child(clear));
     if n > 0 {
         let name = if conversions > 0 {
@@ -178,7 +178,7 @@ fn review_batch(mut body: El, s: &State, w: f32, p: Theme) -> El {
                 .width(Some(w))
                 .label(format!("Filename without extension for {}", b.title))
                 .on_edit(move |s: &mut State| s.device.stems.get_mut(&id).unwrap())
-                .build(&Kit::neutral(s.dark))
+                .build(&Kit::neutral(p.dark))
                 .key(format!("stem-{}", b.id)),
         );
         rows = rows.child(line(
@@ -238,7 +238,7 @@ fn inventory(mut body: El, s: &State, w: f32, p: Theme) -> El {
     body = body
         .child(line(info, p.ink))
         .child(line(note, p.soft))
-        .child(search(d, s, w));
+        .child(search(d, p, w));
     let mut options = row().gap(6.).child(action(
         "device-sort",
         if d.by_size {

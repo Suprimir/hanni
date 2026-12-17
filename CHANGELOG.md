@@ -13,6 +13,8 @@ older builds cannot open a catalog upgraded to schema 10.
 
 ### Changed
 
+- Follow the system theme by default and remember a light or dark override
+  across libraries.
 - Check Linux, Windows and macOS changes in CI. Linux and Windows test
   builds include the matching reader and conversion helpers.
 - Use one **Read in Hanni** button and switch between available files

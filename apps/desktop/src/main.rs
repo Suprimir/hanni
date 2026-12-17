@@ -1,3 +1,4 @@
+mod appearance;
 mod dictionary;
 #[cfg(target_os = "linux")]
 mod kindle;
@@ -300,7 +301,7 @@ struct State {
     filter: Filter,
     order: Sort,
     reverse: bool,
-    dark: bool,
+    appearance: appearance::Appearance,
     grid: bool,
     hide_details: bool,
     show_filters: bool,
@@ -470,16 +471,21 @@ impl State {
     }
 }
 
-fn init() -> State {
+fn init(appearance: appearance::Appearance) -> State {
     let logo = image::load_from_memory(include_bytes!("../assets/hanni.png"))
         .expect("embedded icon")
         .into_rgba8();
     State {
+        appearance,
         logo: Pixels::from_rgba(logo.width(), logo.height(), logo.into_raw()),
         status: "Opening library…".into(),
         reduce_motion: std::env::var("HANNI_REDUCE_MOTION").as_deref() == Ok("1"),
         ..State::default()
     }
+}
+
+fn app_id() -> &'static str {
+    include_str!("../app-id").trim()
 }
 
 fn main() {
@@ -507,20 +513,20 @@ fn main() {
                 .expect("Home directory unavailable")
                 .join("Hanni Library")
         });
-    let app_id = include_str!("../app-id").trim();
-    rune::set_app_id(app_id);
+    rune::set_app_id(app_id());
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 
-        let id: Vec<u16> = app_id.encode_utf16().chain([0]).collect();
+        let id: Vec<u16> = app_id().encode_utf16().chain([0]).collect();
         // SAFETY: id is NUL-terminated UTF-16 and stays alive throughout the call.
         let result = unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
         if result < 0 {
             eprintln!("Could not set Hanni's Windows AppUserModelID: {result:#010x}");
         }
     }
-    let app = rune::App::new(AppSpec {
+    let appearance = appearance::Appearance::load();
+    let app = AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
             if s.reading_busy {
                 return true;
@@ -630,8 +636,10 @@ fn main() {
             }
             true
         }),
-        ..AppSpec::new("Hanni", (1280., 820.), init, view::library)
-    });
+        ..AppSpec::without_init("Hanni", (1280., 820.), view::library)
+    }
+    .with_init(move || init(appearance))
+    .color_scheme(appearance.scheme());
     let ui = app.handle();
     app.on_ready(move |_| {
         let (send, recv) = mpsc::channel();

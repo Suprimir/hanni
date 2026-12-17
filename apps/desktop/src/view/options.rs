@@ -774,7 +774,7 @@ fn render(s: &State, item: &Item, p: Theme, w: f32) -> El {
                 .placeholder(fd.hint)
                 .width(Some(w))
                 .on_edit(move |s: &mut State| s.studio.fields.entry(k.to_owned()).or_default())
-                .build(&Kit::neutral(s.dark))
+                .build(&Kit::neutral(p.dark))
                 .key(format!("field-{k}"));
             c = c.child(head(fd.name, k, is_set(s, k), p));
             if !fd.help.is_empty() {
