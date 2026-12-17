@@ -21,6 +21,11 @@ fn generated_epub_restores_passage_and_preferences_without_changing_files() {
     let path = db.verified_file(&id, Some(&asset)).unwrap();
     let bytes = fs::read(&path).unwrap();
     let book = db.open_reader(&id, Some(&asset)).unwrap();
+    let initial = db.layout(&book).unwrap();
+    assert_eq!(initial.location[2], 0, "new text opens in Personal");
+    assert_eq!(initial.location[7], 3, "Auto follows the app");
+    db.save_layout(&initial.key, initial.location).unwrap();
+    assert_eq!(db.layout(&book).unwrap().location, initial.location);
     let target = book
         .sections
         .iter()
@@ -80,6 +85,15 @@ fn generated_epub_restores_passage_and_preferences_without_changing_files() {
     assert_eq!(fs::read_to_string(&src).unwrap(), original);
     let text = db.open_reader(&id, None).unwrap();
     assert_ne!(text.key, resumed.key);
+    for theme in [0, 1, 2, 3] {
+        let mut position = text.position;
+        position.theme = theme;
+        db.save_position(&text.key, position).unwrap();
+        let reopened = db.open_reader(&id, None).unwrap();
+        assert_eq!(reopened.position.theme, theme);
+        assert_eq!(db.layout(&reopened).unwrap().location[7], i32::from(theme));
+    }
+    assert_eq!(db.layout(&resumed).unwrap().location, layout.location);
     assert!(text.sections.iter().any(|s| s.title == "Chapter 2"));
     assert!(db.layout(&text).unwrap().notebook.marks.is_empty());
     fs::write(path, b"changed").unwrap();

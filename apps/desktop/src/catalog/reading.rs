@@ -45,6 +45,17 @@ impl Images {
     }
 }
 
+// Persist the choice, not the current desktop colors. Values 0–2 predate Auto.
+pub const AUTO_THEME: u8 = 3;
+
+pub fn page_theme(theme: u8, app_dark: bool) -> u8 {
+    match theme {
+        0..=2 => theme,
+        _ if app_dark => 2,
+        _ => 0,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Position {
     pub passage: usize,
@@ -61,7 +72,7 @@ impl Default for Position {
             offset: 0,
             size: 20,
             sans: false,
-            theme: 0,
+            theme: AUTO_THEME,
             margin: 1,
         }
     }
@@ -75,7 +86,7 @@ impl Position {
             offset: offset.min(100_000),
             size: size.clamp(14, 36),
             sans,
-            theme: theme.min(2),
+            theme: theme.min(AUTO_THEME),
             margin: margin.min(2),
         })
     }

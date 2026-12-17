@@ -1582,7 +1582,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
             .child(heading("Opening book…", 24., p));
     }
     if let Some(r) = &s.reader {
-        return reading::view(s, r, width, height);
+        return reading::view(s, r, p, width, height);
     }
     if s.startup_error {
         return col()

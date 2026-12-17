@@ -82,11 +82,10 @@ impl Catalog {
                     _ => None,
                 })
                 .unwrap_or_default();
-            let original = i32::from(read(&publication.key)?.is_none());
             [
                 section as i32,
                 -1,
-                original,
+                0, // New reflowable books use Personal; saved designs take precedence.
                 1,
                 p.size.into(),
                 p.sans.into(),
@@ -104,7 +103,7 @@ impl Catalog {
             (14, 36),
             (0, 1),
             (0, 2),
-            (0, 2),
+            (0, super::reading::AUTO_THEME.into()),
             (0, 2),
             (0, 2),
         ]) {
