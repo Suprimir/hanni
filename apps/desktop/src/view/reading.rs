@@ -329,6 +329,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
             .fill(p.paper)
             .child(rendered(l, p, width));
     }
+    let mut layer = Vec::new();
     let mut bar = row()
         .w_full()
         .h(56.)
@@ -346,9 +347,35 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
             State::reading_back,
         ));
     bar = bar.child(label(&r.title, 15., p.soft).grow(1.).shrink().min_w(0.));
+    let mut header = col().w_full();
     if r.panel == Panel::Text {
+        if r.files.len() > 1 {
+            let options = r.files.iter().enumerate().map(|(i, file)| {
+                let kind = if file.original {
+                    "Original".into()
+                } else {
+                    format!("Copy {i}")
+                };
+                rune_kit::SelectOption::new(&file.id, file.format.to_uppercase())
+                    .detail(format!("{kind} · {}", super::studio::size(file.size)))
+            });
+            let picker = rune_kit::Select::options("reader-format", options)
+                .label("Reading format")
+                .help("Switch reading format")
+                .current(Some(&r.selected))
+                .menu_width(248.)
+                .open_state(&s.format_picker, |s: &mut State| &mut s.format_picker)
+                .on_choose(|s: &mut State, id, tx| s.switch_format(id, tx))
+                .build(&Kit::neutral(theme == 2), &mut layer);
+            bar = bar.child(picker);
+            if width < 600. && r.layout.is_some() {
+                header = header.child(bar);
+                bar = row().w_full().h(44.).center_y().justify_center().gap(6.);
+            }
+        }
         if let Some(l) = &r.layout {
-            if width > 640. {
+            let available = width - if r.files.len() > 1 { 100. } else { 0. };
+            if available > 640. {
                 bar = bar.child(
                     action(
                         "bookmark",
@@ -380,10 +407,10 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
                     }
                 }))
             }
-            if l.fixed && width > 790. {
+            if l.fixed && available > 790. {
                 bar = bar.child(super::fixed::controls(l, p));
             }
-            if !l.fixed && width > 790. {
+            if !l.fixed && available > 790. {
                 bar = bar.child(
                     action(
                         "design",
@@ -405,7 +432,11 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
             bar = bar.child(
                 action(
                     "full",
-                    if width > 530. { "Full screen" } else { "⛶" },
+                    if available > 530. {
+                        "Full screen"
+                    } else {
+                        "⛶"
+                    },
                     p,
                     State::full_reading,
                 )
@@ -442,7 +473,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
         .w_full()
         .h_full()
         .fill(p.paper)
-        .child(bar)
+        .child(header.child(bar))
         .child(el().h(1.).fill(p.line));
     if let Some(error) = r.error {
         root = root.child(label(error, 14., p.rust))
@@ -467,6 +498,7 @@ pub(super) fn view(s: &State, r: &Reader, width: f32, height: f32) -> El {
             }
         }
     })
+    .children(layer)
 }
 
 fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {

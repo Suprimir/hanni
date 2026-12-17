@@ -211,6 +211,15 @@ fn epub_to_kf8_preserves_navigation_source_and_verified_export() {
     assert_eq!(book.generated.as_ref(), Some(&kf));
     assert_eq!(fs::read(db.verified_path(&id).unwrap()).unwrap(), original);
     let copy = db.verified_file(&id, Some(&kf)).unwrap();
+    let original_reader = db.open_reader(&id, None).unwrap();
+    let converted_reader = db.open_reader(&id, Some(&kf)).unwrap();
+    assert_ne!(original_reader.key, converted_reader.key);
+    assert!(
+        converted_reader
+            .sections
+            .iter()
+            .any(|s| s.title.contains("El río"))
+    );
     let kindle = boko::Book::open(&copy).unwrap();
     assert_eq!(kindle.toc().len(), preview.chapters);
     assert!(kindle.toc().iter().any(|v| v.title.contains("El río")));

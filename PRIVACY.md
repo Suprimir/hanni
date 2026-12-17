@@ -7,8 +7,8 @@ on your device.
 The library database includes titles, credits, favorites, file hashes and
 the original path for new imports when it can be stored as Unicode. Paths
 can include your username. Original paths are not written to the recovery
-JSON. Backups include the database. Opening externally or revealing a file
-passes its path to your chosen desktop application.
+JSON. Backups include the database. Revealing a file passes its path
+to your file manager.
 
 Read in Hanni processes the managed book locally. The catalog stores the
 reading position and display preferences per edition and file

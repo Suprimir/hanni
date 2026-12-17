@@ -22,7 +22,6 @@ pub enum Job {
     Commit(Box<ImportPlan>),
     Favorite(String, bool),
     Edit(String, String, String),
-    Open(String, Option<String>),
     Analyze(String),
     InspectDestination(PathBuf),
     #[cfg(target_os = "linux")]
@@ -64,14 +63,6 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
             let path = db.original_path(&id).map_err(|e| e.to_string())?;
             rune::reveal_path(path).map_err(|_| "Could not show the original.".to_string())?;
             Ok("Requested original in file manager".into())
-        }
-        Job::Open(id, asset) => {
-            let path = db.verified_file(&id, asset.as_deref()).map_err(|_| {
-                "Missing or changed file. Use Library check to restore it.".to_string()
-            })?;
-            rune::open_path(path)
-                .map_err(|_| "Could not open the book in an external reader.".to_string())?;
-            Ok("Sent to external reader".into())
         }
         #[cfg(target_os = "linux")]
         Job::Device(_) | Job::Kindle(_) | Job::Drives | Job::Unmount(_) => unreachable!(),
@@ -459,7 +450,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             s.replace_books(books);
                             s.refresh();
                         }
-                        s.status = match result {
+                        s.status = match &result {
                             Ok(_) if azw3 => "AZW3 created. Both formats are available.".into(),
                             Ok(_) => "EPUB created. Both formats are available.".into(),
                             Err(e) => e.to_string(),
@@ -476,14 +467,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             };
                             tx.focus("folder", true)
                         } else {
-                            tx.focus(
-                                if s.current().is_some_and(|b| b.generated.is_some()) {
-                                    "open-generated"
-                                } else {
-                                    "convert"
-                                },
-                                true,
-                            );
+                            tx.focus(if result.is_ok() { "read" } else { "convert" }, true);
                         }
                         tx.announce(s.status.clone(), rune::LiveRegion::Polite);
                         tx.instant()
