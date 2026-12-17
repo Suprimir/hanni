@@ -1,0 +1,43 @@
+# Hanni third-party notices
+
+Hanni is licensed under GPL-3.0-or-later. Dependencies and sample assets
+retain their own licenses. See the [source repository](https://github.com/Suprimir/hanni)
+for the build scripts and `Cargo.lock` at each tag.
+
+## Rust and embedded assets
+
+The desktop archives include `rust-notices.zip`. Its `packages.tsv` lists
+the target's dependency versions, declared licenses and source links. The
+inventory includes build and test packages, so not every entry is linked
+into the application. For the crates.io source archive of a package, use
+`https://crates.io/api/v1/crates/NAME/VERSION/download` and verify the
+checksum in `Cargo.lock`.
+
+- [Rune and Rune Kit](https://github.com/anomalyco/rune) supply the desktop
+  toolkit. The archive includes Rune's MIT license, component notices and
+  the Inter and IBM Plex Mono font licenses.
+- [Boko](https://crates.io/crates/boko) handles ebook formats under
+  GPL-3.0-or-later. Hanni uses the [bundled SQLite](https://sqlite.org/copyright.html)
+  library through rusqlite.
+- The Taffy 0.15.1 notice comes from its [upstream source revision](https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE).
+  For crates without a packaged notice, the collector also uses the standard
+  Apache 2.0 or MPL 2.0 text where applicable.
+
+## Native components
+
+Linux uses system libraries. The Windows build uses MSYS2 UCRT64 packages
+for Qt, Qt WebEngine, Poppler, libarchive, codecs and runtime libraries.
+`msys2-packages.txt` records the installed build environment, including
+tools. `msys2-licenses/` contains license files supplied by those packages.
+Keep these files with the binaries. The shared libraries are separate from
+Hanni's executables and may be replaced with compatible builds.
+
+- [MSYS2 packages](https://packages.msys2.org/) and [build recipes and patches](https://github.com/msys2/MINGW-packages)
+- [Qt source archives](https://download.qt.io/archive/qt/) and [Qt WebEngine and Chromium notices](https://doc.qt.io/qt-6/qtwebengine-licensing.html)
+- [Poppler sources](https://poppler.freedesktop.org/) and [libarchive sources](https://www.libarchive.org/)
+
+## Documentation and optional data
+
+The design prototypes use sample editions from [Standard Ebooks](https://standardebooks.org/).
+The desktop archives do not include ebooks, WordNet or Tesseract language
+models. See the user guide for separate installation instructions.

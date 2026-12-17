@@ -127,6 +127,7 @@ jobs:
           cp target/release/hanni-{desktop,convert,document,kindle-book} \
             "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
           build/hanni/hanni-convert --help
+          python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
           tar -C build -czf hanni-linux-x86_64.tar.gz hanni
 
       - name: Test core
@@ -180,6 +181,19 @@ jobs:
           Copy-Item build/win/* target/x86_64-pc-windows-msvc/release/ -Recurse -Force
           cargo test --release --locked --target x86_64-pc-windows-msvc -p hanni-desktop `
             --test catalog --test conversion --test export --test library_view --test organizer
+
+      - name: Collect Windows distribution notices
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          pacman -Q | grep '^mingw-w64-ucrt-x86_64-' > build/win/msys2-packages.txt
+          cp -R /ucrt64/share/licenses build/win/msys2-licenses
+          test -s build/win/msys2-licenses/qt6-webengine/LGPL-3.0-only.txt
+
+      - name: Collect Rust notices for Windows
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
+        run: python .github/scripts/notices.py x86_64-pc-windows-msvc build/win
 
       - name: Upload Linux test bundle
         if: env.DOCS_ONLY != 'true' && runner.os == 'Linux' && github.event_name != 'pull_request'

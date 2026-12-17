@@ -17,4 +17,6 @@ Older versions may not be able to open an upgraded catalog.
 
 Check the downloaded file against `SHA256SUMS`. OCR models and WordNet are separate.
 
+See [third-party notices]({notices}) and the included license files.
+
 [Full history: {summary}]({history})
