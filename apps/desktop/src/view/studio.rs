@@ -668,20 +668,23 @@ fn pager(offset: usize, total: usize, p: Theme) -> El {
 }
 fn queue(s: &State, p: Theme, w: f32) -> El {
     let c = &s.studio;
-    let done = c
-        .jobs
-        .iter()
-        .filter(|t| {
-            matches!(
-                t.state.as_str(),
-                "done" | "cancelled" | "skipped" | "failed"
-            )
-        })
-        .count();
-    let mut body=col().w(w).gap(11.).child(heading(&format!("Queue  ·  {done} of {} finished",c.jobs.len()),23.,p))
+    if c.jobs.is_empty() {
+        return col()
+            .w(w)
+            .gap(12.)
+            .child(heading("Queue", 23., p))
+            .child(line("No conversions in the queue.", p));
+    }
+    let (done, total) = c.run_progress();
+    let title = if total == 0 {
+        "Queue".to_owned()
+    } else {
+        format!("Queue  ·  {done} of {total} finished")
+    };
+    let mut body = col().w(w).gap(11.).child(heading(&title, 23., p))
         .child(line("One conversion runs at a time. Paused items restart from the beginning. You can return to the library.",p));
-    if !c.jobs.is_empty() {
-        let fraction = done as f32 / c.jobs.len() as f32;
+    if total > 0 {
+        let fraction = done as f32 / total as f32;
         body = body.child(
             row()
                 .w(w)
@@ -806,7 +809,7 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32, _height: f32) -> El {
             "studio-back",
             if c.busy.is_some() {
                 "Cancel"
-            } else if c.page == Page::Start {
+            } else if c.queue_only || c.page == Page::Start {
                 "‹ Library"
             } else {
                 "‹ Back"
@@ -818,7 +821,7 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32, _height: f32) -> El {
         header = header.child(heading("Conversion", 21., p))
     }
     header = header.child(el().grow(1.));
-    if c.busy.is_none() {
+    if c.busy.is_none() && !c.queue_only {
         header = header
             .child(link("studio-formats", "Formats", Page::Formats, p))
             .child(link("studio-jobs", "Queue", Page::Queue, p));

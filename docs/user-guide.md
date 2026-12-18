@@ -307,7 +307,14 @@ estimates. All are local to this edition and available offline.
 
 ### Conversion center (Ctrl+G)
 
-Select a book and press **Ctrl+G**. Choose **Formats** to read, export or
+Select a book and choose **Convert → Convert books** in the toolbar or press
+**Ctrl+G**. The queue icon next to **Add books** opens the queue even when
+no book is selected. Its ring advances as jobs finish, and a pause symbol
+appears when all remaining jobs are paused.
+
+![Convert menu and queue button beside Add books](../apps/desktop/assets/conversion-toolbar.webp)
+
+Choose **Formats** to read, export or
 reconvert a specific copy, review its history, send an AZW3 to Kindle on
 Linux or Windows, or remove a derivative. New conversions add copies to the edition.
 
@@ -328,7 +335,7 @@ Linux or Windows, or remove a derivative. New conversions add copies to the edit
 
 Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF.
 EPUB is the working format. Export to a different format can simplify
-tables, fonts, links and CSS. Use **Images to CBZ** to assemble a comic
+tables, fonts, links and CSS. Use **Convert → Images to CBZ** to assemble a comic
 from a folder. CBZ/CBR can produce CBZ volumes, PDF, fixed EPUB and
 illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
 text. Rasterizing a PDF removes the selectable text layer.
