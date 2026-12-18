@@ -1111,6 +1111,7 @@ dependencies = [
  "hanni-core",
  "html5ever",
  "image",
+ "jobserver",
  "libc",
  "markup5ever_rcdom",
  "regex",
