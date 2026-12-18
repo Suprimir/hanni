@@ -34,6 +34,7 @@ libc = "0.2"
 
 [build-dependencies]
 embed-resource = "3.0.12"
+jobserver = "0.1.35"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
