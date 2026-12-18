@@ -146,18 +146,16 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(cat apps/desktop/app-id)"
           codesign --verify --strict "$app"
 
-      - name: Build Windows binaries with the static MSVC runtime
+      - name: Start Windows MSVC build alongside MSYS2 setup
+        id: msvc
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
         run: |
-          cargo build --release --workspace --bins --locked --target x86_64-pc-windows-msvc
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Path build/win
-          Copy-Item target/x86_64-pc-windows-msvc/release/hanni-*.exe build/win
-          Copy-Item LICENSE build/win
-          ./apps/desktop/build-wpd.cmd build/win
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Redirect inside cmd so the worker owns its log after this step exits.
+          $argLine = '/d /c .github\scripts\build-msvc.cmd >"%RUNNER_TEMP%\msvc.log" 2>&1'
+          $worker = Start-Process cmd.exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
+          "MSVC_PID=$($worker.Id)" >> $env:GITHUB_ENV
 
       - name: Install Windows helper toolchain
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
@@ -174,6 +172,16 @@ jobs:
             mingw-w64-ucrt-x86_64-qt6-webengine
             mingw-w64-ucrt-x86_64-poppler-qt6
             mingw-w64-ucrt-x86_64-libarchive
+
+      - name: Verify Windows MSVC build before staging renderers
+        if: ${{ !cancelled() && env.DOCS_ONLY != 'true' && runner.os == 'Windows' && steps.msvc.outcome == 'success' }}
+        run: |
+          $worker = Get-Process -Id $env:MSVC_PID -ErrorAction SilentlyContinue
+          if ($worker -and $worker.ProcessName -eq 'cmd') { $worker.WaitForExit() }
+          Get-Content "$env:RUNNER_TEMP/msvc.log"
+          if (!(Test-Path "$env:RUNNER_TEMP/msvc.ok")) { throw 'MSVC build failed' }
+          Copy-Item target/x86_64-pc-windows-msvc/release/hanni-*.exe build/win
+          Copy-Item LICENSE build/win
 
       - name: Build and stage Windows renderers, plugins and DLLs
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
