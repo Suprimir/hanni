@@ -55,7 +55,7 @@ jobs:
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
           cp target/release/hanni-{desktop,convert,document,kindle-book} \
-            "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+            "$helpers"/hanni-{layout,print,pdf,comic,mtp,gvfs} LICENSE build/hanni/
           python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
       - name: Package and smoke test
         run: bash .github/scripts/appimage.sh
@@ -143,7 +143,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
+            dbus-daemon python3-gi qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
             libqt6webenginecore6-bin libpoppler-qt6-dev libarchive-dev \
             fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
           pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6 libarchive libmtp glib-2.0
@@ -174,7 +174,7 @@ jobs:
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
           cp target/release/hanni-{desktop,convert,document,kindle-book} \
-            "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+            "$helpers"/hanni-{layout,print,pdf,comic,mtp,gvfs} LICENSE build/hanni/
           id=$(cat apps/desktop/app-id)
           cp "apps/desktop/assets/$id.desktop" apps/desktop/assets/hanni.svg build/hanni/
           build/hanni/hanni-convert --help

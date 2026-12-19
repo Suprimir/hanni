@@ -511,11 +511,17 @@ on Linux. No Amazon service is involved. TXT transfer and readback were tested o
 firmware `5.18.5.0.1`. Review the filename within five minutes; if the
 session expires, check the connection again.
 
+If GNOME Files has mounted the Kindle, finish any transfers and choose
+**Connect to Kindle**. Hanni unmounts only that reader. **Cancel** leaves
+the mount in place. If KDE's MTP service already has the reader open,
+Hanni uses that connection automatically. Wait for Dolphin to finish copying
+files before sending or removing books in Hanni.
+
 The tested reader rejected renaming. Hanni creates the final file directly,
 so interruption may leave an incomplete file. Reconnect, choose **Check
 again** and retry the same name. Hanni verifies identical files without
-uploading twice. Windows keeps incomplete copies as conflicts. Verify them before removing
-them or choose a different filename. On Linux, for a retry within 24 hours on the same computer, Hanni
+uploading twice. Windows and KDE’s MTP service keep incomplete copies as conflicts. Verify them before removing
+them or choose a different filename. With direct libmtp access on Linux, for a retry within 24 hours on the same computer, Hanni
 checks the reader, destination, object handle, source hash and every
 byte of a nonempty partial against the source. If they match its pending
 upload, it deletes that partial and sends the entire book again. Otherwise
@@ -524,8 +530,8 @@ partial. Replacement of retained partial files was tested in simulation. Cancel 
 cannot be canceled safely.
 
 On Windows, keep `hanni-mtp.exe` beside Hanni (see [Windows setup](windows.md)).
-On Linux, keep `hanni-mtp` beside the packaged executable. Native Linux builds
-compile this helper when a C compiler, pkg-config, libmtp and GLib
+On Linux, keep `hanni-mtp` and `hanni-gvfs` beside the packaged executable.
+Native Linux builds compile the helpers when a C compiler, pkg-config, libmtp and GLib/GIO
 development files are installed. On Arch, install `base-devel libmtp glib2`
 before building. Both shared libraries are required at runtime for Kindle
 transfer only.

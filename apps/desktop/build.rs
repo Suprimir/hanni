@@ -11,6 +11,8 @@ fn main() {
             .expect("compile Hanni's Windows icon");
     }
     println!("cargo:rerun-if-changed=src/kindle.c");
+    println!("cargo:rerun-if-changed=src/kindle_kio.c");
+    println!("cargo:rerun-if-changed=src/kindle_kio.h");
     println!("cargo:rerun-if-changed=src/helper_io.h");
     println!("cargo:rerun-if-env-changed=CC");
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "linux" {
@@ -55,7 +57,7 @@ fn main() {
     });
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-mtp");
     let flags = Command::new("pkg-config")
-        .args(["--cflags", "--libs", "libmtp", "glib-2.0"])
+        .args(["--cflags", "--libs", "libmtp", "gio-unix-2.0"])
         .output();
     if env::var("TARGET") != env::var("HOST") || !matches!(&flags,Ok(f) if f.status.success()) {
         println!(
@@ -66,7 +68,7 @@ fn main() {
     let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
         .args(["-std=gnu11", "-O2", "-Wall", "-Wextra", "-o"])
         .arg(&out)
-        .arg("src/kindle.c")
+        .args(["src/kindle.c", "src/kindle_kio.c"])
         .args(
             String::from_utf8(flags.unwrap().stdout)
                 .unwrap()
@@ -75,6 +77,22 @@ fn main() {
         .status()
         .expect("compile Kindle helper");
     assert!(status.success(), "failed to build Kindle helper");
+    // GVfs must load modules from the host, outside the bundled MTP runtime.
+    println!("cargo:rerun-if-changed=src/kindle_gvfs.c");
+    let gvfs = out.with_file_name("hanni-gvfs");
+    let flags = Command::new("pkg-config")
+        .args(["--cflags", "--libs", "gio-2.0"])
+        .output()
+        .expect("query GIO flags");
+    assert!(flags.status.success(), "GIO development files required");
+    let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args(["-std=gnu11", "-O2", "-Wall", "-Wextra", "-o"])
+        .arg(gvfs)
+        .arg("src/kindle_gvfs.c")
+        .args(String::from_utf8(flags.stdout).unwrap().split_whitespace())
+        .status()
+        .expect("compile GVfs helper");
+    assert!(status.success(), "failed to build GVfs helper");
     println!("cargo:rustc-env=HANNI_MTP_BUILD={}", out.display());
 }
 

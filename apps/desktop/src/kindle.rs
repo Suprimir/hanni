@@ -11,6 +11,44 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+pub const MOUNTED: &str = "Your file manager is using this Kindle. Finish any file transfers first. Connecting will unmount the Kindle from the file manager without ejecting it.";
+
+/// Only offer the handoff for one exact, still-connected reader. If the
+/// optional desktop service isn't present, keep using direct MTP.
+fn mounted(usb: &usb::Presence, release: bool) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    if let usb::Presence::One(address) = usb {
+        let check = || {
+            if &usb::current() != usb {
+                return Err(message(Some(6), false).to_owned());
+            }
+            Ok(())
+        };
+        check()?;
+        let status = Command::new(helper()?.with_file_name("hanni-gvfs"))
+            .arg(if release { "release" } else { "check" })
+            .arg(address)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        check()?;
+        if !release {
+            return Ok(status.is_ok_and(|s| s.success()));
+        }
+        if !status.is_ok_and(|s| s.success() || s.code() == Some(1)) {
+            return Err("Could not unmount the Kindle. Finish any file transfers, close the file manager and try again.".into());
+        }
+        return Ok(false);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = usb;
+    if release {
+        return Err(message(Some(6), false).into());
+    }
+    Ok(false)
+}
+
 pub struct Transfer {
     pub book: LibraryBook,
     pub name: TextEdit,
@@ -18,6 +56,7 @@ pub struct Transfer {
 }
 
 pub enum Phase {
+    Mounted(usb::Presence),
     Checking,
     Ready {
         token: String,
@@ -33,6 +72,10 @@ pub enum Phase {
 }
 
 pub enum Request {
+    Check {
+        usb: usb::Presence,
+        release: bool,
+    },
     Probe,
     Close,
     Send {
@@ -49,7 +92,7 @@ impl State {
         // A pending filename review belongs to the old MTP session. Never
         // close a transfer in progress: the worker must finish verification.
         if let Some(k) = &mut self.kindle
-            && matches!(k.phase, Phase::Ready { .. })
+            && matches!(k.phase, Phase::Ready { .. } | Phase::Mounted(_))
         {
             k.phase = Phase::Failed(message(Some(6), false).into());
             self.send(Job::Kindle(Request::Close));
@@ -91,8 +134,12 @@ impl State {
     }
     pub fn check_kindle(&mut self, tx: &mut Tx) {
         if let Some(k) = self.kindle.as_mut() {
+            let release = matches!(&k.phase, Phase::Mounted(reader) if reader == &self.device.usb);
             k.phase = Phase::Checking;
-            self.send(Job::Kindle(Request::Probe));
+            self.send(Job::Kindle(Request::Check {
+                usb: self.device.usb.clone(),
+                release,
+            }));
             tx.announce("Checking Kindle over USB", rune::LiveRegion::Polite);
             tx.instant();
         }
@@ -151,7 +198,7 @@ const MISSING: &str =
 #[cfg(windows)]
 const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and verify the device library before retrying. A partial copy will not be overwritten.";
 #[cfg(not(windows))]
-const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and retry the same book and filename within 24 hours. Hanni checks for a complete copy or restarts a matching interrupted upload.";
+const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and verify the device library. For direct USB transfers, retry the same book and filename within 24 hours. KDE keeps incomplete copies as conflicts.";
 
 fn command() -> Result<Command, String> {
     let command = Command::new(helper()?);
@@ -221,6 +268,11 @@ fn cover_jpeg(data: &[u8]) -> Option<(&str, Vec<u8>)> {
     Some((key, jpeg))
 }
 pub fn run(db: &Catalog, request: Request, session: &mut Option<Child>) -> Result<Phase, String> {
+    if let Request::Check { usb, release } = &request
+        && mounted(usb, *release)?
+    {
+        return Ok(Phase::Mounted(usb.clone()));
+    }
     let Request::Send {
         id,
         token,

@@ -385,6 +385,16 @@ pub(super) fn workspace(s: &State, width: f32, p: Theme) -> El {
                 p,
                 State::close_device,
             ));
+    } else if d.mounted.is_some() {
+        body = body
+            .child(line(&d.note, p.ink))
+            .child(primary(
+                "device-connect",
+                "Connect to Kindle",
+                p,
+                State::connect_device,
+            ))
+            .child(action("device-back", "Cancel", p, State::close_device));
     } else if d.page == Page::Confirm {
         let warning = format!(
             "Delete from Kindle / documents? Selected files: {}. This cannot be undone. Local books will stay in your library.",

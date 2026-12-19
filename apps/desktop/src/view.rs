@@ -948,6 +948,17 @@ fn kindle(k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     "Sending and verifying… Keep the Kindle connected.".into(),
                 ))
             }
+            Phase::Mounted(_) => {
+                body = body
+                    .child(line(crate::kindle::MOUNTED.into()))
+                    .child(primary(
+                        "kindle-retry",
+                        "Connect to Kindle",
+                        p,
+                        State::check_kindle,
+                    ))
+                    .child(action("kindle-close", "Cancel", p, State::close_kindle));
+            }
             Phase::Failed(error) => {
                 body = body
                     .child(line(error.clone()))
