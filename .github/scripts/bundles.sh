@@ -27,4 +27,5 @@ download() {
 
 download hanni-linux-x86_64.tar.gz "hanni-$version-linux-x86_64.tar.gz"
 download hanni-windows-x86_64 "hanni-$version-windows-x86_64.zip"
-sha256sum -- *.tar.gz *.zip > SHA256SUMS
+download hanni-windows-x86_64-setup.exe "hanni-$version-windows-x86_64-setup.exe"
+sha256sum -- *.tar.gz *.zip *.exe > SHA256SUMS

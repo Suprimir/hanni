@@ -12,7 +12,8 @@ Older versions may not be able to open an upgraded catalog.
 ## Downloads
 
 - **Linux x86-64:** `hanni-{version}-linux-x86_64.tar.gz` — extract the folder and install the [native dependencies]({readme}#build-on-linux).
-- **Windows x86-64:** `hanni-{version}-windows-x86_64.zip` — extract all files together, then run `hanni-desktop.exe`.
+- **Windows x86-64:** `hanni-{version}-windows-x86_64-setup.exe` — install for your account without administrator rights.
+- **Windows portable:** `hanni-{version}-windows-x86_64.zip` — extract all files together, then run `hanni-desktop.exe`.
 - **macOS:** compilation and core tests only.
 
 Check the downloaded file against `SHA256SUMS`. OCR models and WordNet are separate.

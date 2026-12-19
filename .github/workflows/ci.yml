@@ -262,6 +262,36 @@ jobs:
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
         run: python .github/scripts/notices.py x86_64-pc-windows-msvc build/win
 
+      - name: Build and test the per-user Windows installer
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
+        run: |
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
+          $bootstrap = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest $url -OutFile $bootstrap
+          if ((Get-FileHash $bootstrap).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup checksum mismatch'
+          }
+          $dest = "$env:RUNNER_TEMP\Inno"
+          $process = Start-Process $bootstrap -ArgumentList "/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -Wait -PassThru
+          if ($process.ExitCode) { throw "Inno Setup installation failed: $($process.ExitCode)" }
+          $compiler = "$dest\ISCC.exe"
+          $version = python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler /Qp "/DAppVersion=$version" "/DPayload=$PWD\build\win" "/O$PWD\build" apps\desktop\hanni.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = "$PWD\build\hanni-$version-windows-x86_64-setup.exe"
+          ./apps/desktop/tests/installer.ps1 -Installer $setup -Payload build/win
+          Move-Item $setup build/hanni-windows-x86_64-setup.exe
+
+      - name: Upload Windows installer
+        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/hanni-windows-x86_64-setup.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Upload Linux test bundle
         if: env.DOCS_ONLY != 'true' && runner.os == 'Linux' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

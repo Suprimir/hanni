@@ -1,10 +1,27 @@
-# Building the Windows test bundle
+# Hanni for Windows
+
+## Install or update
+
+On Windows 10 or later (x86-64), run the release's `-setup.exe` as your
+normal user. The installer adds Hanni to the Start menu and optionally
+creates a desktop shortcut. Close Hanni before installing a newer build.
+The installer is unsigned. Compare its SHA-256 with the release checksums.
+
+The app lives in `%LOCALAPPDATA%\Programs\Hanni`. Your default library
+is separate, in `%USERPROFILE%\Hanni Library`. Back up the library before
+opening it with a newer version. Removing Hanni from Windows Settings
+leaves the library in place.
+
+For portable use, extract the complete ZIP and run `hanni-desktop.exe`.
+Both packages contain the same binaries, DLLs and Qt resources.
+
+## Build the portable bundle
 
 This is a developer build for x86-64. Keep the bundle together. A Rust-only
 build is insufficient: the reader and conversion pipeline rely on sibling
 executables, platform plugins, codecs and Qt WebEngine data.
 
-## Assemble
+### Assemble
 
 1. In a Visual Studio developer terminal with stable Rust and a Windows SDK,
    build the workspace from the repository root. Use the MSVC Rust target.
@@ -34,6 +51,24 @@ executables, platform plugins, codecs and Qt WebEngine data.
    as described in the [user guide](user-guide.md#reading-tools-unified-layout). OCR separately needs a local
    Tesseract executable and the chosen trained data. Direct libmtp access to
    Kindle devices is Linux-specific.
+
+## Build the installer
+
+After staging, include `LICENSE`, the MSYS2 package list and license tree,
+and `rust-notices.zip` as in the Windows CI job. Use Inno Setup 6.7.4 and
+PowerShell from the repository root:
+
+```powershell
+$version = python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])"
+ISCC.exe "/DAppVersion=$version" "/DPayload=$PWD\build\win" "/O$PWD\build" apps\desktop\hanni.iss
+```
+
+On a disposable Windows account, run the following to check installation,
+shortcuts, reinstallation and removal against a temporary library:
+
+```powershell
+.\apps\desktop\tests\installer.ps1 -Installer "$PWD\build\hanni-$version-windows-x86_64-setup.exe" -Payload build/win
+```
 
 ## Verify
 
@@ -66,4 +101,4 @@ For builds with precompiled Rust integration tests, put the test executables
 in the bundle so they resolve the same helpers as the application.
 
 See [platform validation](../reports/platform-validation.md) for the
-environment actually tested. A staging directory is not an installer.
+environment actually tested.
