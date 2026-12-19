@@ -536,7 +536,7 @@ fn main() {
     let appearance = appearance::Appearance::load();
     let app = AppSpec {
         on_key: Some(|s: &mut State, e, tx| {
-            if s.book_menu.is_open() || s.conversion_menu.is_open() {
+            if s.book_menu.is_open() || s.conversion_menu.is_open() || s.studio.outputs.is_open() {
                 return false;
             }
             if s.reading_busy {
@@ -570,7 +570,14 @@ fn main() {
             }
             if s.studio.open {
                 if e.key == Key::Escape {
-                    s.studio_back(tx);
+                    if s.studio.page == studio::Page::Start
+                        && (s.studio.advanced || s.studio.inspector)
+                        && s.studio.busy.is_none()
+                    {
+                        s.close_settings(tx);
+                    } else {
+                        s.studio_back(tx);
+                    }
                     return true;
                 }
                 return false;

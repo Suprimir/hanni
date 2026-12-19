@@ -7,21 +7,67 @@ use serde_json::{Value, json};
 impl State {
     pub fn studio_settings(&self) -> Value {
         let c = &self.studio;
-        options::collect(&c.options, &c.fields)
+        let mut settings = options::collect(&c.options, &c.fields);
+        if !c.multiple
+            && let Some(obj) = settings.as_object_mut()
+        {
+            obj.remove("skip_existing");
+        }
+        options::Scope::new(self).filter(settings)
+    }
+    pub(super) fn compatible_books<'a>(
+        &'a self,
+        target: &'a str,
+    ) -> impl Iterator<Item = &'a LibraryBook> {
+        self.visible
+            .iter()
+            .map(|&i| &self.books[i])
+            .filter(move |b| targets(&b.format).contains(&target))
+    }
+    fn output_formats(&self) -> Vec<&'static str> {
+        if !self.studio.multiple {
+            return targets(self.studio_from());
+        }
+        // Batch jobs always read originals, including books of other formats.
+        let mut seen = std::collections::HashSet::new();
+        let mut formats = Vec::new();
+        for &i in &self.visible {
+            let from = self.books[i].format.as_str();
+            if seen.insert(from) {
+                for ext in targets(from) {
+                    if !formats.contains(&ext) {
+                        formats.push(ext);
+                    }
+                }
+            }
+        }
+        formats
+    }
+    fn set_output(&mut self, target: &str) {
+        if self.studio.target != target {
+            self.studio.target = target.into();
+            self.studio.offset = 0;
+            if !self.studio.batch.is_empty() {
+                self.studio.batch = self
+                    .compatible_books(target)
+                    .filter(|b| self.studio.batch.contains(&b.id))
+                    .map(|b| b.id.clone())
+                    .collect();
+            }
+        }
     }
     fn apply_profile(&mut self, mut opts: Value, tx: &mut Tx) {
         let id = opts["profile"].as_str().unwrap_or("original");
-        let formats = targets(self.studio_from());
+        let formats = self.output_formats();
         let target = opts["target"]
             .as_str()
             .or_else(|| PROFILES.iter().find(|p| p.0 == id).map(|p| p.2));
         if let Some(t) = target.filter(|t| formats.contains(t)) {
-            self.studio.target = t.into();
+            self.set_output(t);
         }
         if let Some(o) = opts.as_object_mut() {
             o.remove("target");
         }
-        self.studio.batch.clear();
         self.studio.fields = options::seed(&opts);
         self.studio.options = opts;
         self.studio_page(Page::Start, tx);
@@ -38,86 +84,186 @@ fn link(id: &'static str, title: &str, page: Page, p: Theme) -> El {
     action(id, title, p, move |s, tx| s.studio_page(page, tx)).border(1., p.line)
 }
 pub(super) fn size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
     if bytes >= 1048576 {
         format!("{:.2} MiB", bytes as f64 / 1048576.)
     } else {
         format!("{:.1} KiB", bytes as f64 / 1024.)
     }
 }
-fn start(s: &State, p: Theme, w: f32) -> El {
+fn output_picker(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El {
+    use rune_kit::{Menu, MenuItem};
     let c = &s.studio;
-    let from = s.studio_from();
-    let opts = s.studio_settings();
-    let profile = PROFILES
-        .iter()
-        .find(|x| Some(x.0) == opts["profile"].as_str())
-        .map_or("Original", |x| x.1);
-    let mut body = col()
+    let trigger = row()
+        .key("output-format")
+        .role("button")
+        .label(format!("Output format: {}", c.target.to_uppercase()))
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
         .w(w)
-        .gap(13.)
-        .child(
-            heading(s.current().map_or("Choose a book", |b| &b.title), 25., p)
-                .wrap_anywhere()
-                .w(w),
+        .h(42.)
+        .px(13.)
+        .center_y()
+        .radius(5.)
+        .fill(p.pane)
+        .border(
+            1.,
+            if c.outputs.is_open() {
+                p.accent
+            } else {
+                p.line
+            },
         )
-        .child(
-            row()
-                .gap(8.)
-                .center_y()
-                .child(link(
-                    "studio-source",
-                    &format!(
-                        "{}  ·  {} ▾",
-                        from.to_uppercase(),
-                        if c.source.is_some() {
-                            "Copy"
-                        } else {
-                            "Original"
-                        }
-                    ),
-                    Page::Formats,
-                    p,
-                ))
-                .child(label("→", 19., p.soft))
-                .child(heading(&c.target.to_uppercase(), 23., p)),
-        )
-        .child(label("Output format", 14., p.soft));
-    let n = ((w + 6.) / 91.).floor().max(2.) as usize;
-    for chunk in targets(from).chunks(n) {
-        let mut choices = row().gap(6.);
-        for &ext in chunk {
-            let selected = c.target == ext;
-            choices = choices.child(
-                action("target", &ext.to_uppercase(), p, move |s, tx| {
-                    s.studio.batch.clear();
-                    s.studio.target = ext.into();
+        .hover(p.selected)
+        .child(label(c.target.to_uppercase(), 16., p.accent).grow(1.))
+        .child(label("▾", 15., p.soft));
+    let mut menu = Menu::new("studio-output")
+        .label("Output format")
+        .trigger(trigger)
+        .open_state(&c.outputs, |s: &mut State| &mut s.studio.outputs)
+        .standard()
+        .min_width(w)
+        .surface_fill(p.paper)
+        .border_color(p.line);
+    if !c.outputs.is_open() {
+        return menu.build_trigger(&Kit::neutral(p.dark));
+    }
+    for ext in s.output_formats() {
+        menu = menu.item(
+            MenuItem::new(ext.to_uppercase())
+                .key(format!("target-{ext}"))
+                .selected(c.target == ext)
+                .on_select_tx(move |s: &mut State, tx| {
+                    s.set_output(ext);
                     s.studio.note.clear();
                     tx.announce(
                         format!("{} selected", ext.to_uppercase()),
                         rune::LiveRegion::Polite,
-                    )
-                })
-                .key(format!("target-{ext}"))
-                .w(84.)
-                .fill(if selected { p.selected } else { p.pane })
-                .border(1., if selected { p.accent } else { p.line })
-                .description(if selected {
-                    "Selected output"
-                } else {
-                    "Choose output"
+                    );
                 }),
-            );
-        }
-        body = body.child(choices);
+        );
     }
-    if from == "pdf" && c.target == "epub" {
+    menu.build(&Kit::neutral(p.dark), layer)
+}
+
+fn start(s: &State, p: Theme, w: f32, layer: &mut Vec<El>, wide: bool) -> El {
+    let c = &s.studio;
+    let from = s.studio_from();
+    let opts = &c.options;
+    let scope = options::Scope::new(s);
+    let profile = PROFILES
+        .iter()
+        .find(|x| Some(x.0) == opts["profile"].as_str())
+        .map_or("Keep original styling", |x| x.1);
+    let mut modes = row().padding(3.).radius(7.).fill(p.pane).border(1., p.line);
+    for (multiple, key, name) in [
+        (false, "studio-single", "One book"),
+        (true, "studio-batch", "Multiple books"),
+    ] {
+        let selected = c.multiple == multiple;
+        modes = modes.child(
+            button(key, name, p, move |s, _| {
+                if s.studio.multiple != multiple {
+                    s.studio.live = Default::default();
+                    s.studio.advanced = false;
+                    s.studio.inspector = false;
+                }
+                s.studio.multiple = multiple;
+                s.studio.offset = 0;
+                let formats = s.output_formats();
+                if !formats.contains(&s.studio.target.as_str())
+                    && let Some(first) = formats.first()
+                {
+                    s.set_output(first);
+                }
+            })
+            .w((w.min(314.) - 8.) / 2.)
+            .fill(if selected { p.selected } else { p.pane })
+            .description(if selected {
+                "Selected"
+            } else {
+                "Switch conversion mode"
+            })
+            .child(label(name, 14., if selected { p.accent } else { p.soft })),
+        );
+    }
+    let mut body = col().w(w).gap(20.).child(row().child(modes));
+    if !c.multiple
+        && let Some(b) = s.current()
+    {
+        let source = format!(
+            "{}  ·  {}",
+            from.to_uppercase(),
+            if c.source.is_some() {
+                "Copy"
+            } else {
+                "Original"
+            }
+        );
+        let mut info = col()
+            .w(w - 80.)
+            .gap(5.)
+            .child(heading(&b.title, 25., p).wrap_anywhere().w_full());
+        if !b.author.is_empty() {
+            info = info.child(label(author(b), 15., p.soft));
+        }
+        info = info.child(
+            row().child(
+                button("studio-source", "Choose source file", p, |s, tx| {
+                    s.studio_page(Page::Formats, tx)
+                })
+                .px(5.)
+                .h(30.)
+                .gap(8.)
+                .description(source.clone())
+                .child(label(source, 14., p.accent))
+                .child(label("›", 17., p.accent)),
+            ),
+        );
+        body = body.child(
+            row()
+                .center_y()
+                .gap(17.)
+                .child(cover(s, b, 63., p))
+                .child(info),
+        );
+    }
+    let side_by_side = w >= 402.;
+    let field = if side_by_side { (w - 16.) / 2. } else { w };
+    let output = col()
+        .w(field)
+        .gap(7.)
+        .child(label("Output format", 14., p.soft))
+        .child(output_picker(s, p, field, layer));
+    let device = col()
+        .w(field)
+        .gap(7.)
+        .child(label("Device profile", 14., p.soft))
+        .child(
+            button("profiles", profile, p, |s, tx| {
+                s.studio_page(Page::Profiles, tx)
+            })
+            .w(field)
+            .h(42.)
+            .px(13.)
+            .border(1., p.line)
+            .fill(p.pane)
+            .child(label(profile, 15., p.ink).grow(1.).min_w(0.).shrink())
+            .child(label("›", 18., p.soft)),
+        );
+    let fields = if side_by_side { row() } else { col() };
+    body = body.child(fields.gap(16.).child(output).child(device));
+    if c.target == "epub" && scope.has_pdf() {
         body = body.child(
             action(
                 "fixed",
                 if opts["fixed"] == true {
-                    "Fixed pages · Switch to reflow"
+                    "PDF: Fixed pages · Switch to reflow"
                 } else {
-                    "Reflow text · Keep fixed pages instead"
+                    "PDF: Reflow text · Keep fixed pages"
                 },
                 p,
                 |s, _| s.studio.options["fixed"] = json!(s.studio.options["fixed"] != true),
@@ -125,92 +271,131 @@ fn start(s: &State, p: Theme, w: f32) -> El {
             .border(1., p.line),
         );
     }
-    body = body
-        .child(link(
-            "profiles",
-            &format!("Profile  ·  {profile}  ▾"),
-            Page::Profiles,
-            p,
-        ))
-        .child(line(
-            "A new copy will be added to this edition. The original stays unchanged.",
-            p,
-        ));
-    if let Some((key, msg)) = options::errors(&c.fields).first() {
-        body = body.child(line(format!("Check {key}: {msg}"), p));
-    } else {
+    if c.multiple && wide {
         body = body.child(
-            row()
-                .gap(8.)
-                .child(primary(
-                    "studio-preview",
-                    "Preview",
-                    p,
-                    State::studio_preview,
-                ))
-                .child(
-                    action("studio-create", "Convert", p, |s, tx| {
-                        if let Some(book) = s.selected.clone() {
-                            let req = Request {
-                                book,
-                                source: s.studio.source.clone(),
-                                target: s.studio.target.clone(),
-                                options: s.studio_settings(),
-                            };
-                            s.studio_send(Work::Enqueue(vec![req]));
-                            tx.instant();
-                        }
-                    })
-                    .border(1., p.accent),
-                ),
+            button("advanced", "Customize conversion", p, |s, tx| {
+                s.studio.inspector = !s.studio.inspector;
+                if s.studio.inspector {
+                    tx.focus("close-inspector", true);
+                } else {
+                    s.studio.advanced = false;
+                }
+            })
+            .w(w)
+            .h(42.)
+            .gap(8.)
+            .border(1., p.line)
+            .fill(if c.inspector { p.selected } else { p.pane })
+            .child(label("Customize conversion", 15., p.ink).grow(1.))
+            .child(label(
+                if c.inspector {
+                    "Hide  ‹"
+                } else {
+                    "Show  ›"
+                },
+                14.,
+                p.accent,
+            )),
+        );
+    } else {
+        body = body.child(settings(s, p, w, &scope));
+    }
+    if c.multiple {
+        body = body.child(batch(s, p, w, options::validation(s, p, &scope)));
+    }
+    body
+}
+
+fn settings(s: &State, p: Theme, w: f32, scope: &options::Scope<'_>) -> El {
+    let c = &s.studio;
+    let mut tools = if w >= 380. { row() } else { col() };
+    if !c.multiple {
+        tools = tools.child(
+            button("studio-rules", "Automatic conversions", p, |s, tx| {
+                s.studio.show_rules = !s.studio.show_rules;
+                if s.studio.show_rules {
+                    tx.scroll_into_view("import-rules");
+                }
+            })
+            .gap(6.)
+            .description(if c.show_rules {
+                "Expanded"
+            } else {
+                "Collapsed"
+            })
+            .child(label(if c.show_rules { "▾" } else { "▸" }, 14., p.soft))
+            .child(label("Automatic conversions", 14., p.ink)),
         );
     }
-    body = body
-        .child(el().h(1.).fill(p.line))
-        .child(heading("Customize", 20., p));
-    let count = if w >= 625. {
-        3
-    } else if w >= 416. {
-        2
-    } else {
-        1
-    };
-    let mut at = 0;
-    for chunk in options::CATEGORIES.chunks(count) {
-        let mut bar = row().gap(8.);
-        for &title in chunk {
-            let i = at;
-            at += 1;
-            bar = bar.child(
-                action("option-section", title, p, move |s, tx| {
-                    s.studio.category = i;
-                    s.studio_page(Page::Settings, tx)
-                })
-                .key(format!("category-{i}"))
-                .w((w + 8.) / count as f32 - 8.)
-                .fill(p.pane)
-                .border(1., p.line),
-            );
-        }
-        body = body.child(bar);
+    tools = tools.child(el().grow(1.)).child(action(
+        "studio-reset",
+        "Reset all settings",
+        p,
+        |s, tx| {
+            s.studio.chapter_input = Default::default();
+            s.studio.chapter_name = Default::default();
+            s.apply_profile(json!({}), tx)
+        },
+    ));
+    let mut advanced = col()
+        .key("advanced-body")
+        .w(w)
+        .gap(10.)
+        .child(options::accordion(s, p, w, scope))
+        .child(tools);
+    if !c.multiple && c.show_rules {
+        advanced = advanced.child(rules(s, p, w).key("import-rules"));
     }
-    body.child(link(
-        "studio-batch",
-        "Convert multiple books…",
-        Page::Batch,
-        p,
-    ))
-    .child(link(
-        "studio-rules",
-        "Automatic conversions…",
-        Page::Rules,
-        p,
-    ))
-    .child(action("studio-reset", "Reset settings", p, |s, tx| {
-        s.studio.chapter_input = Default::default();
-        s.studio.chapter_name = Default::default();
-        s.apply_profile(json!({}), tx)
-    }))
+    advanced
+}
+fn single_actions(c: &crate::studio::Studio, p: Theme, w: f32, wide: bool) -> El {
+    let actions = row()
+        .gap(10.)
+        .child(
+            action(
+                "studio-preview",
+                if wide { "Compare" } else { "Preview" },
+                p,
+                State::studio_preview,
+            )
+            .border(1., p.line)
+            .h(40.)
+            .px(16.),
+        )
+        .child(
+            primary(
+                "studio-create",
+                &format!("Convert to {}", c.target.to_uppercase()),
+                p,
+                |s, tx| {
+                    if let Some(book) = s.selected.clone() {
+                        s.studio.live = Default::default();
+                        let req = Request {
+                            book,
+                            source: s.studio.source.clone(),
+                            target: s.studio.target.clone(),
+                            options: s.studio_settings(),
+                        };
+                        s.studio_send(Work::Enqueue(vec![req]));
+                        tx.instant();
+                    }
+                },
+            )
+            .h(40.)
+            .px(16.),
+        );
+    let footer = if w >= 570. { row().center_y() } else { col() };
+    footer
+        .w(w)
+        .gap(14.)
+        .child(
+            text("Saves a new copy and keeps the original.")
+                .font(TextStyle::new(14., 450.))
+                .color(p.soft)
+                .w(if w >= 570. { w - 300. } else { w })
+                .wrap_anywhere(),
+        )
+        .child(row().grow(1.).child(el().grow(1.)).child(actions))
 }
 fn formats(s: &State, p: Theme, w: f32) -> El {
     let mut body = col()
@@ -242,6 +427,29 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
                 p,
             ));
         if let Some(info) = &a.info {
+            let expanded = s.studio.file_details.as_ref() == Some(&id);
+            let file = id.clone();
+            let warnings = info["report"]["warnings"].as_array().map_or(0, Vec::len);
+            let name = if warnings == 0 {
+                "Conversion details".into()
+            } else {
+                format!("Details · {}", count(warnings, "warning"))
+            };
+            card = card.child(
+                button("file-details", &name, p, move |s, _| {
+                    s.studio.file_details = (!expanded).then(|| file.clone())
+                })
+                .key(format!("file-details-{i}"))
+                .gap(6.)
+                .px(2.)
+                .h(28.)
+                .child(label(if expanded { "▾" } else { "▸" }, 14., p.soft))
+                .child(label(name, 14., if warnings > 0 { p.rust } else { p.soft }).grow(1.)),
+            );
+        }
+        if let Some(info) = &a.info
+            && s.studio.file_details.as_ref() == Some(&id)
+        {
             let mut desc = format!(
                 "From {}  ·  {}",
                 info["source_format"]
@@ -278,12 +486,14 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
                 },
                 p,
                 move |s, tx| {
+                    s.studio.multiple = false;
+                    s.studio.inspector = false;
                     s.studio.source = source.clone();
                     let targets = targets(s.studio_from());
                     if !targets.contains(&s.studio.target.as_str())
                         && let Some(first) = targets.first()
                     {
-                        s.studio.target = first.to_string()
+                        s.set_output(first)
                     }
                     s.studio_page(Page::Start, tx)
                 },
@@ -310,7 +520,7 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
                 .key(format!("read-file-{i}")),
             );
         }
-        card = card.child(bar);
+        let source_actions = bar;
         let export = id.clone();
         let fmt = ext.clone();
         let bytes = a.size;
@@ -340,13 +550,23 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
         if !a.original {
             bar = bar.child(
                 action("remove-file", "Remove…", p, move |s, tx| {
+                    s.studio.note.clear();
                     s.studio.confirm = Some(id.clone());
                     s.studio_page(Page::Confirm, tx);
                 })
                 .key(format!("remove-file-{i}")),
             );
         }
-        body = body.child(card.child(bar));
+        let actions = if w >= 490. { row().center_y() } else { col() };
+        body = body.child(
+            card.child(
+                actions
+                    .gap(4.)
+                    .child(source_actions)
+                    .child(el().grow(1.))
+                    .child(bar),
+            ),
+        );
     }
     if !s.studio.history.is_empty() {
         body = body.child(heading("Conversion history", 20., p));
@@ -370,147 +590,273 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
     body
 }
 fn profiles(s: &State, p: Theme, w: f32) -> El {
-    let mut body = col()
-        .w(w)
-        .gap(9.)
-        .child(heading("Device profiles", 24., p))
-        .child(line(
-            "Choose suggested dimensions and output, then adjust settings for this book.",
-            p,
-        ));
-    for &(id, name, to, x, y, gray) in PROFILES {
-        let title = if x > 0 {
-            format!(
-                "{name}  ·  {} × {}{}",
-                x,
-                y,
-                if gray { "  ·  Gray" } else { "" }
-            )
-        } else {
-            name.into()
-        };
-        body = body.child(
-            action("profile", &title, p, move |s, tx| {
-                s.apply_profile(json!({"profile":id,"target":to}), tx)
-            })
-            .key(format!("profile-{id}"))
-            .border(1., p.line)
-            .w_full(),
-        );
+    let mut body=col().w(w).gap(10.).child(heading("Device profiles",24.,p))
+        .child(line("Choose a preset to replace the current settings. The format changes only when supported.",p));
+    if !s.studio.profiles.is_empty() {
+        body = body.child(label("Saved presets", 15., p.accent));
+        for (i, (name, opt)) in s.studio.profiles.iter().enumerate() {
+            let o = opt.clone();
+            body = body.child(
+                button("my-profile", name, p, move |s, tx| {
+                    s.apply_profile(o.clone(), tx)
+                })
+                .key(format!("my-profile-{i}"))
+                .fill(p.pane)
+                .child(label(name, 15., p.ink).min_w(0.).shrink().grow(1.))
+                .child(label(
+                    opt["target"].as_str().unwrap_or_default().to_uppercase(),
+                    14.,
+                    p.soft,
+                )),
+            );
+        }
     }
-    for (i, (name, opt)) in s.studio.profiles.iter().enumerate() {
-        let o = opt.clone();
-        body = body.child(
-            action("my-profile", name, p, move |s, tx| {
-                s.apply_profile(o.clone(), tx)
-            })
-            .key(format!("my-profile-{i}"))
-            .fill(p.selected),
-        );
+    let formats = s.output_formats();
+    for (title, ids) in [
+        ("General", &["original", "custom"][..]),
+        (
+            "E-readers",
+            &[
+                "paperwhite",
+                "kindle",
+                "scribe",
+                "clara",
+                "libra",
+                "pocketbook",
+            ],
+        ),
+        ("Screens & print", &["android", "ios", "desktop", "print"]),
+    ] {
+        body = body.child(label(title, 15., p.accent));
+        let columns = if w >= 610. { 2 } else { 1 };
+        for group in ids.chunks(columns) {
+            let mut r = row().gap(10.);
+            for &entry in group {
+                let Some(&(id, name, to, x, y, gray)) = PROFILES.iter().find(|a| a.0 == entry)
+                else {
+                    continue;
+                };
+                let target = if formats.contains(&to) {
+                    to
+                } else {
+                    &s.studio.target
+                };
+                let mut desc = target.to_uppercase();
+                if x > 0 {
+                    desc += &format!("  ·  {x} × {y}");
+                }
+                if gray {
+                    desc += "  ·  Grayscale";
+                }
+                let on = s.studio.options["profile"] == id;
+                r = r.child(
+                    button("profile", name, p, move |s, tx| {
+                        s.apply_profile(json!({"profile":id,"target":to}), tx)
+                    })
+                    .key(format!("profile-{id}"))
+                    .description(desc.clone())
+                    .w((w + 10.) / columns as f32 - 10.)
+                    .h(58.)
+                    .px(12.)
+                    .fill(if on { p.selected } else { p.pane })
+                    .child(
+                        col()
+                            .grow(1.)
+                            .min_w(0.)
+                            .shrink()
+                            .gap(4.)
+                            .child(label(name, 15., p.ink))
+                            .child(label(desc, 13., p.soft)),
+                    )
+                    .child(label(if on { "✓" } else { "›" }, 16., p.accent)),
+                );
+            }
+            body = body.child(r);
+        }
     }
-    body.child(
-        TextInput::new(&s.studio.name)
-            .label("Profile name")
-            .placeholder("Name this preset")
-            .width(Some(w))
-            .on_edit(|s: &mut State| &mut s.studio.name)
-            .build(&Kit::neutral(p.dark))
-            .key("preset-name"),
-    )
-    .child(primary(
-        "save-profile",
-        "Save current settings",
-        p,
-        |s, _| {
-            let mut opts = s.studio_settings();
-            opts["target"] = json!(s.studio.target);
-            s.studio_send(Work::Profile(s.studio.name.text.clone(), opts));
-        },
-    ))
+    let save = if w >= 460. { row().center_y() } else { col() };
+    body.child(el().h(1.).fill(p.line))
+        .child(label("Save a preset", 15., p.accent))
+        .child(
+            save.gap(10.)
+                .child(
+                    TextInput::new(&s.studio.name)
+                        .label("Profile name")
+                        .placeholder("Name this preset")
+                        .width(Some(if w >= 460. { w - 200. } else { w }))
+                        .on_edit(|s: &mut State| &mut s.studio.name)
+                        .build(&Kit::neutral(p.dark))
+                        .key("preset-name"),
+                )
+                .child(primary(
+                    "save-profile",
+                    "Save current settings",
+                    p,
+                    |s, _| {
+                        let mut opts = s.studio_settings();
+                        opts["target"] = json!(s.studio.target);
+                        s.studio_send(Work::Profile(s.studio.name.text.clone(), opts));
+                    },
+                )),
+        )
 }
-fn preview(s: &State, p: Theme, w: f32) -> El {
+fn count(n: usize, unit: &str) -> String {
+    format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+}
+
+fn preview(s: &State, p: Theme, w: f32, height: f32) -> El {
     let c = &s.studio;
-    let mut body = col().w(w).gap(11.);
+    let mut body = col().w(w).gap(16.);
     let Some(v) = &c.preview else { return body };
-    let offset = c.preview_page * 640;
-    let total = v
-        .before
-        .sample
-        .chars()
-        .count()
-        .max(v.after.sample.chars().count())
-        .div_ceil(640)
-        .max(1);
     let total = if c.visual {
         c.proof.iter().flatten().map(|(_, n)| *n).max().unwrap_or(1)
     } else {
-        total
+        v.before
+            .sample
+            .chars()
+            .count()
+            .max(v.after.sample.chars().count())
+            .div_ceil(640)
+            .max(1)
     };
-    body = body.child(
-        action(
-            "compare",
-            if c.visual {
-                "Compare text"
-            } else {
-                "Compare rendered pages"
-            },
-            p,
-            |s, tx| {
-                if s.studio.visual {
-                    s.studio.visual = false;
-                    s.studio.preview_page = 0;
+    let mut modes = row().gap(4.);
+    for (visual, name) in [(false, "Text"), (true, "Rendered pages")] {
+        let selected = visual == c.visual;
+        modes = modes.child(
+            button(
+                if selected {
+                    "active-comparison"
                 } else {
-                    s.studio_render(0, tx)
+                    "compare"
+                },
+                name,
+                p,
+                move |s, tx| {
+                    if s.studio.visual == visual {
+                        return;
+                    }
+                    if visual {
+                        s.studio_render(0, tx)
+                    } else {
+                        s.studio.visual = false;
+                        s.studio.preview_page = 0;
+                        s.studio.note.clear();
+                        tx.focus("active-comparison", true);
+                    }
+                },
+            )
+            .description(if selected { "Selected" } else { "Compare" })
+            .fill(if selected { p.selected } else { p.pane })
+            .child(label(name, 14., if selected { p.accent } else { p.ink })),
+        );
+    }
+    let mut controls = if w > 535. {
+        row().center_y()
+    } else {
+        col().gap(8.)
+    };
+    controls = controls.child(modes);
+    if total > 1 {
+        let mut bar = row().gap(6.).center_y();
+        if c.preview_page > 0 {
+            bar = bar.child(action("prev-proof", "Previous", p, |s, tx| {
+                if s.studio.visual {
+                    s.studio_render(s.studio.preview_page - 1, tx)
+                } else {
+                    s.studio.preview_page -= 1
                 }
-            },
-        )
-        .border(1., p.line),
-    );
-    let wide = w > 640.;
-    let mut panes = if wide { row() } else { col() }.gap(12.);
-    for (title, report, bytes) in [
-        ("Source", &v.before, v.source_size),
-        ("Result", &v.after, v.after.size),
-    ] {
+            }));
+        }
+        bar = bar.child(label(
+            format!("{} / {total}", c.preview_page + 1),
+            14.,
+            p.soft,
+        ));
+        if c.preview_page + 1 < total {
+            bar = bar.child(action("next-proof", "Next", p, |s, tx| {
+                if s.studio.visual {
+                    s.studio_render(s.studio.preview_page + 1, tx)
+                } else {
+                    s.studio.preview_page += 1
+                }
+            }));
+        }
+        controls = controls.child(el().grow(1.)).child(bar);
+    }
+    body = body.child(controls);
+    let wide = w >= 640.;
+    let pw = if wide { (w - 14.) / 2. } else { w };
+    let mut panes = if wide { row() } else { col() }.gap(14.);
+    for (side, (title, format, report, bytes)) in [
+        ("Source", &v.source_format, &v.before, v.source_size),
+        ("Result", &c.target, &v.after, v.after.size),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let unit = if matches!(format.as_str(), "pdf" | "cbz" | "cbr") {
+            "page"
+        } else {
+            "chapter"
+        };
+        let stats = format!(
+            "{}  ·  {}  ·  {}",
+            count(report.words, "word"),
+            count(report.chapters, unit),
+            count(report.images, "image")
+        );
         let mut pane = col()
-            .w(if wide { (w - 12.) / 2. } else { w })
-            .gap(8.)
+            .w(pw)
             .padding(14.)
+            .gap(10.)
             .radius(6.)
             .fill(p.pane)
-            .child(heading(&format!("{title}  ·  {}", size(bytes)), 20., p))
-            .child(line(
-                format!(
-                    "{} words  ·  {} chapters  ·  {} images",
-                    report.words, report.chapters, report.images
-                ),
-                p,
-            ));
-        let side = usize::from(title == "Result");
-        if c.visual
-            && let Some((pixels, n)) = &c.proof[side]
-        {
-            let width = if wide { (w - 12.) / 2. } else { w } - 28.;
-            pane = pane
-                .child(label(
-                    format!("Page {} of {n}", c.preview_page + 1),
-                    14.,
-                    p.soft,
-                ))
-                .child(
-                    el().size(width, width * 4. / 3.)
-                        .pixels_fit(pixels, SurfaceFit::Fit),
-                );
+            .child(
+                row()
+                    .w_full()
+                    .center_y()
+                    .gap(8.)
+                    .child(heading(title, 21., p))
+                    .child(label(format.to_uppercase(), 14., p.accent))
+                    .child(el().grow(1.))
+                    .child(label(size(bytes), 13., p.soft)),
+            )
+            .child(
+                text(stats)
+                    .font(TextStyle::new(14., 450.))
+                    .color(p.soft)
+                    .w_full()
+                    .wrap_anywhere(),
+            )
+            .child(el().h(1.).fill(p.line));
+        if c.visual {
+            if let Some((image, n)) = &c.proof[side] {
+                pane = pane
+                    .child(label(
+                        format!("Page {} of {n}", c.preview_page + 1),
+                        13.,
+                        p.soft,
+                    ))
+                    .child(
+                        el().size(
+                            pw - 28.,
+                            ((pw - 28.) * 4. / 3.).min((height - 310.).max(270.)),
+                        )
+                        .pixels_fit(image, SurfaceFit::Fit),
+                    );
+            } else {
+                pane = pane.child(line("No rendered page available on this side.", p));
+            }
         } else {
             let sample = report
                 .sample
                 .chars()
-                .skip(offset)
+                .skip(c.preview_page * 640)
                 .take(640)
                 .collect::<String>();
             pane = pane.child(line(
                 if sample.is_empty() {
-                    "No more sample text".into()
+                    "No sample text on this page.".into()
                 } else {
                     sample
                 },
@@ -520,136 +866,197 @@ fn preview(s: &State, p: Theme, w: f32) -> El {
         panes = panes.child(pane);
     }
     body = body.child(panes);
+    if !v.after.warnings.is_empty() {
+        body = body.child(label("Review before saving", 15., p.rust));
+        let mut notes = col().w_full().gap(6.);
+        for warn in &v.after.warnings {
+            notes = notes.child(
+                row()
+                    .gap(8.)
+                    .child(label("•", 15., p.rust))
+                    .child(line(warn, p).w(w - 20.)),
+            );
+        }
+        body = body.child(notes);
+    }
     if v.changes.is_object() {
         let r = &v.changes;
-        body=body.child(line(format!("Replacements: {}  ·  Joined words: {}  ·  Removed headers: {}  ·  Removed numbers: {}",r["replaced"],r["dehyphenated"],r["removed"]["headers"],r["removed"]["numbers"]),p));
-        if let Some(chapters) = r["chapters"].as_array() {
-            let list = chapters
-                .iter()
-                .take(20)
-                .filter_map(|item| item["title"].as_str())
-                .collect::<Vec<_>>()
-                .join("  ·  ");
-            if !list.is_empty() {
-                body = body.child(line(list, p));
+        let mut details = col().w_full().gap(8.).child(
+            button("show-changes", "Conversion details", p, |s, _| {
+                s.studio.show_changes = !s.studio.show_changes
+            })
+            .gap(8.)
+            .fill(p.pane)
+            .description(if c.show_changes {
+                "Expanded"
+            } else {
+                "Collapsed"
+            })
+            .child(label(if c.show_changes { "▾" } else { "▸" }, 15., p.soft))
+            .child(label("Conversion details", 15., p.ink).grow(1.)),
+        );
+        if c.show_changes {
+            for (name, value) in [
+                ("Replacements", &r["replaced"]),
+                ("Joined words", &r["dehyphenated"]),
+                ("Removed headers", &r["removed"]["headers"]),
+                ("Removed page numbers", &r["removed"]["numbers"]),
+            ] {
+                if let Some(n) = value.as_u64() {
+                    details = details.child(
+                        row()
+                            .w_full()
+                            .child(label(name, 14., p.soft).grow(1.))
+                            .child(label(n.to_string(), 14., p.ink)),
+                    );
+                }
+            }
+            if let Some(chapters) = r["chapters"].as_array() {
+                let list = chapters
+                    .iter()
+                    .take(20)
+                    .filter_map(|x| x["title"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("  ·  ");
+                if !list.is_empty() {
+                    details = details.child(line(list, p));
+                }
             }
         }
+        body = body.child(details);
     }
-    let mut bar = row().gap(10.).center_y();
-    if offset > 0 {
-        bar = bar.child(action("prev-proof", "Previous", p, |s, tx| {
-            if s.studio.visual {
-                s.studio_render(s.studio.preview_page - 1, tx)
-            } else {
-                s.studio.preview_page -= 1
-            }
-        }))
-    }
-    bar = bar.child(label(
-        format!(
-            "{} {} / {total}",
-            if c.visual { "Page" } else { "Excerpt" },
-            c.preview_page + 1
-        ),
-        14.,
-        p.soft,
-    ));
-    if c.preview_page + 1 < total {
-        bar = bar.child(action("next-proof", "Next", p, |s, tx| {
-            if s.studio.visual {
-                s.studio_render(s.studio.preview_page + 1, tx)
-            } else {
-                s.studio.preview_page += 1
-            }
-        }))
-    }
-    body = body.child(bar);
-    for note in &v.after.warnings {
-        body = body.child(line(note, p))
-    }
-    body.child(primary(
-        "studio-save",
-        &format!("Save {} copy", c.target.to_uppercase()),
-        p,
-        State::studio_save,
-    ))
+    body
 }
-fn batch(s: &State, p: Theme, w: f32) -> El {
+fn batch(s: &State, p: Theme, w: f32, issue: Option<El>) -> El {
     let c = &s.studio;
-    let eligible = |i: &&usize| targets(&s.books[**i].format).contains(&c.target.as_str());
-    let list = s.visible.iter().filter(eligible).collect::<Vec<_>>();
-    let mut body=col().w(w).gap(9.).child(heading(&format!("Batch to {}",c.target.to_uppercase()),23.,p))
-        .child(line(format!("{} compatible books in the current library view. Each uses its original and your current conversion settings.",list.len()),p))
-        .child(row().gap(6.).child(action("select-all","Select all",p,|s,_|{
-            s.studio.batch=s.visible.iter().map(|i|&s.books[*i]).filter(|b|targets(&b.format).contains(&s.studio.target.as_str())).map(|b|b.id.clone()).collect();
-        })).child(action("clear-all","Clear",p,|s,_|s.studio.batch.clear())));
-    let skip = c.options["skip_existing"] != false;
-    body = body.child(
-        action(
-            "skip",
-            if skip {
-                "✓ Skip existing formats"
-            } else {
-                "Create another copy"
-            },
+    let list = s.compatible_books(&c.target).collect::<Vec<_>>();
+    let count = list.iter().filter(|b| c.batch.contains(&b.id)).count();
+    let mut body = col().w(w).gap(10.);
+    let mut title = if w >= 390. { row().center_y() } else { col() };
+    title = title
+        .child(heading("Choose books", 22., p))
+        .child(el().grow(1.))
+        .child(
+            row()
+                .gap(4.)
+                .child(action("select-all", "Select all", p, |s, _| {
+                    s.studio.batch = s
+                        .compatible_books(&s.studio.target)
+                        .map(|b| b.id.clone())
+                        .collect();
+                }))
+                .child(action("clear-all", "Clear", p, |s, _| {
+                    s.studio.batch.clear()
+                })),
+        );
+    body = body.child(title);
+    if list.is_empty() {
+        return body.child(line(
+            "No compatible books in this library view. Choose another output format.",
             p,
-            move |s, _| s.studio.options["skip_existing"] = json!(!skip),
-        )
-        .border(1., p.line),
-    );
-    if !c.batch.is_empty() {
-        body = body.child(primary(
-            "enqueue",
-            &format!("Queue {} books", c.batch.len()),
-            p,
-            |s, _| {
-                let mut opts = s.studio_settings();
-                if opts["skip_existing"].is_null() {
-                    opts["skip_existing"] = json!(true)
-                }
-                let items = s
-                    .visible
-                    .iter()
-                    .map(|i| &s.books[*i])
-                    .filter(|b| {
-                        s.studio.batch.contains(&b.id)
-                            && targets(&b.format).contains(&s.studio.target.as_str())
-                    })
-                    .map(|b| Request {
-                        book: b.id.clone(),
-                        source: None,
-                        target: s.studio.target.clone(),
-                        options: opts.clone(),
-                    })
-                    .collect();
-                s.studio_send(Work::Enqueue(items))
-            },
         ));
     }
-    body = body.child(pager(c.offset, list.len(), p));
-    for i in list.into_iter().skip(c.offset).take(40) {
-        let b = &s.books[*i];
+    let skip = c.options["skip_existing"] != false;
+    let skip_button = button("skip", "Skip existing formats", p, move |s, _| {
+        s.studio.options["skip_existing"] = json!(!skip)
+    })
+    .description(if skip { "Checked" } else { "Unchecked" })
+    .gap(8.)
+    .child(
+        el().size(17., 17.)
+            .radius(4.)
+            .border(1., if skip { p.accent } else { p.line })
+            .fill(if skip { p.accent } else { p.paper })
+            .center()
+            .child(label(if skip { "✓" } else { "" }, 13., p.on)),
+    )
+    .child(label("Skip existing formats", 14., p.ink));
+    let enqueue = if count == 0 || issue.is_some() {
+        row()
+            .h(36.)
+            .px(10.)
+            .center()
+            .radius(5.)
+            .fill(p.pane)
+            .child(label("Queue books", 15., p.soft))
+    } else {
+        let name = if count == 1 {
+            "Queue 1 book".into()
+        } else {
+            format!("Queue {count} books")
+        };
+        primary("enqueue", &name, p, |s, _| {
+            let mut opts = s.studio_settings();
+            if opts["skip_existing"].is_null() {
+                opts["skip_existing"] = json!(true)
+            }
+            let items = s
+                .compatible_books(&s.studio.target)
+                .filter(|b| s.studio.batch.contains(&b.id))
+                .map(|b| Request {
+                    book: b.id.clone(),
+                    source: None,
+                    target: s.studio.target.clone(),
+                    options: options::for_book(&b.format, &s.studio.target, &opts),
+                })
+                .collect();
+            s.studio_send(Work::Enqueue(items))
+        })
+    };
+    let actions = if w >= 410. {
+        row().center_y()
+    } else {
+        col().gap(6.)
+    };
+    body = body
+        .child(
+            text("Only compatible books are shown. Each conversion uses the original file.")
+                .font(TextStyle::new(14., 450.))
+                .color(p.soft)
+                .w_full()
+                .wrap_anywhere(),
+        )
+        .child(
+            actions
+                .child(skip_button)
+                .child(el().grow(1.))
+                .child(enqueue),
+        );
+    if let Some(issue) = issue {
+        body = body.child(issue);
+    }
+    if list.len() > 40 {
+        body = body.child(pager(c.offset, list.len(), p));
+    }
+    for b in list.into_iter().skip(c.offset).take(40) {
         let id = b.id.clone();
         let on = c.batch.contains(&id);
         body = body.child(
-            action(
-                "batch-item",
-                &format!(
-                    "{}  {}  ·  {}",
-                    if on { "✓" } else { "○" },
-                    b.title,
-                    b.format.to_uppercase()
-                ),
-                p,
-                move |s, _| {
-                    if !s.studio.batch.remove(&id) {
-                        s.studio.batch.insert(id.clone());
-                    }
-                },
-            )
-            .key(format!("batch-{i}"))
+            button("batch-item", &b.title, p, move |s, _| {
+                if !s.studio.batch.remove(&id) {
+                    s.studio.batch.insert(id.clone());
+                }
+            })
+            .key(format!("batch-{}", b.id))
+            .w_full()
+            .gap(10.)
+            .h(44.)
+            .description(format!(
+                "{}, {}",
+                b.format.to_uppercase(),
+                if on { "Selected" } else { "Not selected" }
+            ))
             .fill(if on { p.selected } else { p.pane })
-            .w_full(),
+            .child(
+                label(
+                    if on { "✓" } else { "○" },
+                    16.,
+                    if on { p.accent } else { p.soft },
+                )
+                .w(16.),
+            )
+            .child(label(&b.title, 15., p.ink).grow(1.).min_w(0.).shrink())
+            .child(label(b.format.to_uppercase(), 13., p.soft)),
         );
     }
     body
@@ -681,9 +1088,12 @@ fn queue(s: &State, p: Theme, w: f32) -> El {
     } else {
         format!("Queue  ·  {done} of {total} finished")
     };
-    let mut body = col().w(w).gap(11.).child(heading(&title, 23., p))
-        .child(line("One conversion runs at a time. Paused items restart from the beginning. You can return to the library.",p));
+    let mut body = col().w(w).gap(11.).child(heading(&title, 23., p));
     if total > 0 {
+        body = body.child(line(
+            "One conversion runs at a time. Paused items restart from the beginning.",
+            p,
+        ));
         let fraction = done as f32 / total as f32;
         body = body.child(
             row()
@@ -705,68 +1115,142 @@ fn queue(s: &State, p: Theme, w: f32) -> El {
             ))
         }
     }
-    for group in [["pause", "resume", "cancel"], ["retry", "clear", ""]] {
+    let has = |states: &[&str]| c.jobs.iter().any(|t| states.contains(&t.state.as_str()));
+    let mut controls = Vec::new();
+    if has(&["pending", "running"]) {
+        controls.push(("pause", "Pause all"));
+    }
+    if has(&["paused"]) {
+        controls.push(("resume", "Resume"));
+    }
+    if total > 0 {
+        controls.push(("cancel", "Cancel all"));
+    }
+    if has(&["failed", "cancelled", "skipped"]) {
+        controls.push(("retry", "Retry unfinished"));
+    }
+    if has(&["done", "skipped", "failed", "cancelled"]) {
+        controls.push(("clear", "Clear finished"));
+    }
+    for group in controls.chunks(if w >= 630. {
+        5
+    } else if w >= 435. {
+        3
+    } else {
+        2
+    }) {
         let mut bar = row().gap(4.);
-        for cmd in group.into_iter().filter(|c| !c.is_empty()) {
-            let title = match cmd {
-                "pause" => "Pause all",
-                "resume" => "Resume",
-                "cancel" => "Cancel all",
-                "retry" => "Retry unfinished",
-                _ => "Clear finished",
-            };
+        for &(cmd, title) in group {
             bar = bar.child(
                 action("queue-action", title, p, move |s, _| {
                     s.studio_control(None, cmd)
                 })
                 .key(format!("queue-{cmd}"))
+                .px(7.)
                 .border(1., p.line),
             );
         }
         body = body.child(bar);
     }
-    body = body.child(pager(c.offset, c.jobs.len(), p));
+    if c.jobs.len() > 40 {
+        body = body.child(pager(c.offset, c.jobs.len(), p));
+    }
     for t in c.jobs.iter().skip(c.offset).take(40) {
-        let mut card = col().padding(10.).w_full().fill(p.pane).gap(6.).child(line(
-            format!(
-                "{}  →  {}  ·  {}",
-                t.title,
-                t.request.target.to_uppercase(),
-                t.state
-            ),
-            p,
-        ));
+        let (state, color) = match t.state.as_str() {
+            "running" => ("Converting", p.accent),
+            "paused" => ("Paused", p.rust),
+            "failed" => ("Failed", p.rust),
+            "done" => ("Finished", p.accent),
+            "pending" => ("Waiting", p.soft),
+            "cancelled" => ("Cancelled", p.soft),
+            _ => ("Skipped", p.soft),
+        };
+        let mut card = col()
+            .padding(12.)
+            .w_full()
+            .fill(p.pane)
+            .radius(5.)
+            .gap(6.)
+            .child(
+                row()
+                    .w_full()
+                    .gap(12.)
+                    .center_y()
+                    .child(
+                        text(t.title.clone())
+                            .font(TextStyle::new(16., 500.))
+                            .color(p.ink)
+                            .grow(1.)
+                            .shrink()
+                            .min_w(0.)
+                            .wrap_anywhere(),
+                    )
+                    .child(label(t.request.target.to_uppercase(), 14., p.soft)),
+            )
+            .child(label(state, 14., color));
         if !t.message.is_empty() && t.state != "done" {
-            card = card.child(line(&t.message, p))
+            card = card.child(line(&t.message, p));
         }
-        let actions: &[&str] = match t.state.as_str() {
-            "running" | "pending" => &["pause", "cancel"],
-            "paused" => &["resume", "cancel"],
-            "failed" | "cancelled" => &["retry"],
+        let actions: &[(&str, &str)] = match t.state.as_str() {
+            "running" | "pending" => &[("pause", "Pause"), ("cancel", "Cancel")],
+            "paused" => &[("resume", "Resume"), ("cancel", "Cancel")],
+            "failed" | "cancelled" | "skipped" => &[("retry", "Retry")],
             _ => &[],
         };
-        let mut bar = row().gap(8.);
-        for &cmd in actions {
-            let id = t.id.clone();
-            bar = bar.child(
-                action("task-control", cmd, p, move |s, _| {
-                    s.studio_control(Some(id.clone()), cmd)
-                })
-                .key(format!("{cmd}-{}", t.id)),
-            );
+        if !actions.is_empty() {
+            let mut bar = row().gap(8.);
+            for &(cmd, title) in actions {
+                let id = t.id.clone();
+                bar = bar.child(
+                    action("task-control", title, p, move |s, _| {
+                        s.studio_control(Some(id.clone()), cmd)
+                    })
+                    .label(format!("{title} {}", t.title))
+                    .key(format!("{cmd}-{}", t.id))
+                    .border(1., p.line),
+                );
+            }
+            card = card.child(bar);
         }
-        body = body.child(card.child(bar));
+        body = body.child(card);
     }
     body
 }
 fn rules(s: &State, p: Theme, w: f32) -> El {
-    let mut body=col().w(w).gap(10.).child(heading("On import",24.,p))
-        .child(line("Rules are off by default. A rule applies these settings to future imports of this format.",p));
-    if s.studio.source.is_none() && s.studio_from() != s.studio.target {
+    let mut body = col()
+        .w(w)
+        .gap(12.)
+        .child(line("Use these settings for future imports only.", p));
+    let existing = s
+        .studio
+        .rules
+        .iter()
+        .find(|(from, _, _)| from == s.studio_from());
+    if options::validation(s, p, &options::Scope::new(s)).is_some() {
+        body = body.child(line(
+            "Correct the highlighted settings before enabling a rule.",
+            p,
+        ));
+    } else if s.studio.source.is_none() && s.studio_from() != s.studio.target {
+        if let Some((from, to, _)) = existing {
+            body = body.child(line(
+                format!(
+                    "Updating replaces the current {} → {} rule.",
+                    from.to_uppercase(),
+                    to.to_uppercase()
+                ),
+                p,
+            ));
+        }
         body = body.child(primary(
             "rule-on",
             &format!(
-                "Enable {} → {}",
+                "{} {} → {}",
+                if existing.is_some() {
+                    "Update"
+                } else {
+                    "Enable"
+                },
                 s.studio_from().to_uppercase(),
                 s.studio.target.to_uppercase()
             ),
@@ -779,7 +1263,21 @@ fn rules(s: &State, p: Theme, w: f32) -> El {
                 ))
             },
         ));
+    } else {
+        body = body.child(line(
+            "Choose an original file and a different output format to create a rule.",
+            p,
+        ));
     }
+    body = body.child(el().h(1.).fill(p.line)).child(label(
+        if s.studio.rules.is_empty() {
+            "No active rules"
+        } else {
+            "Active rules"
+        },
+        15.,
+        p.soft,
+    ));
     for (from, to, _) in &s.studio.rules {
         let f = from.clone();
         body = body.child(
@@ -795,9 +1293,211 @@ fn rules(s: &State, p: Theme, w: f32) -> El {
     }
     body
 }
-pub(super) fn workspace(s: &State, p: Theme, width: f32, _height: f32) -> El {
+fn confirm_remove(s: &State, p: Theme, w: f32) -> El {
+    let Some((index, asset)) = s
+        .studio
+        .assets
+        .iter()
+        .enumerate()
+        .find(|(_, a)| !a.original && Some(&a.id) == s.studio.confirm.as_ref())
+    else {
+        return line(
+            "This copy is no longer available. Go back to review the remaining files.",
+            p,
+        );
+    };
+    let title = s.current().map_or("This edition", |b| b.title.as_str());
+    col()
+        .gap(14.)
+        .w(w)
+        .child(heading("Remove this copy?", 24., p))
+        .child(line(title, p))
+        .child(label(
+            format!(
+                "{}  ·  Copy {index}  ·  {}",
+                asset.format.to_uppercase(),
+                size(asset.size)
+            ),
+            15.,
+            p.soft,
+        ))
+        .child(line(
+            "The original and other copies will stay in your library.",
+            p,
+        ))
+        .child(
+            row()
+                .gap(10.)
+                .child(action("cancel-remove", "Cancel", p, State::studio_back).border(1., p.line))
+                .child(
+                    button("confirm-remove", "Remove copy", p, |s, _| {
+                        if let (Some(book), Some(id)) =
+                            (s.selected.clone(), s.studio.confirm.clone())
+                        {
+                            s.studio_send(Work::Remove(book, id));
+                        }
+                    })
+                    .border(1., p.rust)
+                    .child(label("Remove copy", 14., p.rust)),
+                ),
+        )
+}
+fn inspector(s: &State, p: Theme, w: f32) -> El {
+    let inner = w - 40.;
+    col()
+        .key("inspector")
+        .w(w)
+        .h_full()
+        .px(20.)
+        .child(
+            row()
+                .w(inner)
+                .h(68.)
+                .center_y()
+                .child(heading("Customize conversion", 22., p))
+                .child(el().grow(1.))
+                .child(
+                    action("close-inspector", "×", p, |s, tx| {
+                        s.studio.inspector = false;
+                        s.studio.advanced = false;
+                        tx.focus("advanced", true);
+                    })
+                    .label("Close settings"),
+                ),
+        )
+        .child(
+            col()
+                .key("inspector-scroll")
+                .w(inner)
+                .grow(1.)
+                .min_h(0.)
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(settings(s, p, inner, &options::Scope::new(s)).pb(20.)),
+        )
+}
+
+// Only mount a new preview request when the effective settings change. Text
+// editing, validation and scrolling never wait for the decoder.
+fn live_preview(s: &State, p: Theme, w: f32, valid: bool) -> El {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     let c = &s.studio;
-    let w = (width - 36.).clamp(300., if c.page == Page::Preview { 1090. } else { 740. });
+    let live = &c.live;
+    let mut caption = c.target.to_uppercase();
+    if let Some(profile) = PROFILES
+        .iter()
+        .find(|v| c.options["profile"] == v.0 && v.3 > 0)
+    {
+        caption += &format!("  ·  {}", profile.1);
+    }
+    let inner = w - 40.;
+    let mut pane = col()
+        .key("live-pane")
+        .w(w)
+        .h_full()
+        .px(20.)
+        .pb(12.)
+        .gap(8.)
+        .fill(p.pane)
+        .child(
+            row()
+                .h(56.)
+                .w(inner)
+                .center_y()
+                .child(heading("Preview", 22., p))
+                .child(el().grow(1.))
+                .child(label(caption, 14., p.soft)),
+        );
+    let mut area = col().w(inner).grow(1.).min_h(0.).center();
+    let Some(req) = s.preview_request().filter(|_| valid) else {
+        return pane
+            .child(area.child(line("Check your settings to update the preview.", p)))
+            .child(
+                el().key("invalid-preview")
+                    .on_mount(|s: &mut State, _| s.studio.live = Default::default()),
+            );
+    };
+    let mut hash = DefaultHasher::new();
+    req.book.hash(&mut hash);
+    req.target.hash(&mut hash);
+    req.source.hash(&mut hash);
+    req.options.hash(&mut hash);
+    let key = hash.finish();
+    pane = pane.child(
+        el().key(format!("live-{key}"))
+            .on_mount(move |s: &mut State, _| {
+                s.update_live(key, req.clone());
+            }),
+    );
+    if live.key != Some(key) || live.prepared.is_none() && live.error.is_none() {
+        return pane.child(area.child(label("Updating preview…", 15., p.soft)));
+    }
+    if let Some(err) = &live.error {
+        return pane.child(area.gap(12.).child(line(err, p)).child(action(
+            "retry-proof",
+            "Try again",
+            p,
+            move |s, _| {
+                if let Some(req) = s.preview_request() {
+                    s.studio.live = Default::default();
+                    s.update_live(key, req);
+                }
+            },
+        )));
+    }
+    let mut bar = row().w(inner).center_y().justify_center().gap(10.);
+    if let Some((pixels, total)) = &live.image {
+        area = area.child(
+            el().w(inner)
+                .grow(1.)
+                .min_h(0.)
+                .pixels_fit(pixels, SurfaceFit::Fit),
+        );
+        let index = live.page;
+        if index > 0 {
+            bar = bar.child(action("live-prev", "‹ Previous", p, move |s, _| {
+                s.live_page(index - 1)
+            }));
+        }
+        bar = bar.child(label(format!("Page {} of {total}", index + 1), 14., p.soft));
+        if index + 1 < *total {
+            bar = bar.child(action("live-next", "Next ›", p, move |s, _| {
+                s.live_page(index + 1)
+            }));
+        }
+    } else if let Some(book) = &live.prepared {
+        let sample = book.after.sample.trim();
+        area = area
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(line(
+                if sample.is_empty() {
+                    "No page or text sample available."
+                } else {
+                    sample
+                },
+                p,
+            ));
+        bar = bar.child(label("Text sample · page unavailable", 14., p.soft));
+    }
+    pane.child(area).child(bar.h(38.))
+}
+
+pub(super) fn workspace(s: &State, p: Theme, width: f32, height: f32) -> El {
+    let c = &s.studio;
+    let mut layer = Vec::new();
+    let w = (width - 36.).clamp(
+        284.,
+        match c.page {
+            Page::Preview => 1090.,
+            Page::Start if c.multiple => 740.,
+            Page::Start => 660.,
+            Page::Confirm => 520.,
+            _ => 740.,
+        },
+    );
     let mut header = row()
         .w_full()
         .h(57.)
@@ -818,65 +1518,109 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32, _height: f32) -> El {
             State::studio_back,
         ));
     if width > 510. {
-        header = header.child(heading("Conversion", 21., p))
+        header = header.child(heading(
+            if c.page == Page::Preview {
+                "Preview"
+            } else {
+                "Conversion"
+            },
+            21.,
+            p,
+        ))
     }
     header = header.child(el().grow(1.));
-    if c.busy.is_none() && !c.queue_only {
-        header = header
-            .child(link("studio-formats", "Formats", Page::Formats, p))
-            .child(link("studio-jobs", "Queue", Page::Queue, p));
+    if c.busy.is_none() && !c.queue_only && c.page != Page::Confirm {
+        if c.page == Page::Preview {
+            header = header.child(primary(
+                "studio-save",
+                &format!("Save {} copy", c.target.to_uppercase()),
+                p,
+                State::studio_save,
+            ));
+        } else {
+            if c.page != Page::Formats {
+                header = header.child(link("studio-formats", "Formats", Page::Formats, p));
+            }
+            if c.page != Page::Queue {
+                header = header.child(link("studio-jobs", "Queue", Page::Queue, p));
+            }
+        }
     }
+    let active = c.page == Page::Start && c.busy.is_none();
+    let wide = active && width >= 900.;
+    let side = if !wide {
+        0.
+    } else if !c.multiple {
+        (width * 0.48).clamp(370., 650.)
+    } else if c.inspector {
+        (width * 0.4).clamp(368., 480.)
+    } else {
+        0.
+    };
+    let left = width - side - if side > 0. { 1. } else { 0. };
+    let w = w.min((left - 36.).max(284.));
     let mut body = col().w(w).gap(14.).py(20.);
     if !c.note.is_empty() {
         body = body.child(line(&c.note, p))
     }
     if c.busy.is_none() {
         body = body.child(match c.page {
-            Page::Start => start(s, p, w),
+            Page::Start => start(s, p, w, &mut layer, wide),
             Page::Formats => formats(s, p, w),
             Page::Profiles => profiles(s, p, w),
-            Page::Settings if c.category == 2 => col()
-                .w(w)
-                .gap(18.)
-                .child(chapters(s, p, w))
-                .child(options::panel(s, p, w)),
-            Page::Settings => options::panel(s, p, w),
-            Page::Preview => preview(s, p, w),
-            Page::Batch => batch(s, p, w),
+            Page::Preview => preview(s, p, w, height),
             Page::Queue => queue(s, p, w),
-            Page::Rules => rules(s, p, w),
-            Page::Confirm => col()
-                .gap(12.)
-                .child(heading("Remove this copy?", 24., p))
-                .child(line(
-                    "The original and all other formats will remain in the library.",
-                    p,
-                ))
-                .child(primary(
-                    "confirm-remove",
-                    "Remove converted file",
-                    p,
-                    |s, _| {
-                        if let (Some(book), Some(id)) =
-                            (s.selected.clone(), s.studio.confirm.take())
-                        {
-                            s.studio_send(Work::Remove(book, id))
-                        }
-                    },
-                )),
+            Page::Confirm => confirm_remove(s, p, w),
         });
     }
-    col().w_full().h_full().fill(p.paper).child(header).child(
+    let mut panes = row().w_full().grow(1.).min_h(0.).child(
         col()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
+            .w(left)
+            .h_full()
             .key("studio-scroll")
             .scroll(ScrollSpec {
                 stick_bottom: false,
             })
             .child(row().w_full().justify_center().child(body)),
-    )
+    );
+    let issue = if active && !c.multiple {
+        options::validation(s, p, &options::Scope::new(s))
+    } else {
+        None
+    };
+    if side > 0. {
+        panes = panes
+            .child(el().w(1.).h_full().fill(p.line))
+            .child(if c.multiple {
+                inspector(s, p, side)
+            } else {
+                live_preview(s, p, side, issue.is_none())
+            });
+    }
+    if active && !wide {
+        panes = panes.child(el().key("compact-studio").on_mount(|s: &mut State, _| {
+            s.studio.live = Default::default();
+            s.studio.inspector = false;
+        }));
+    }
+    let mut root = col()
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .child(header)
+        .child(panes);
+    if active && !c.multiple {
+        let footer = (width - 36.).clamp(284., 1080.);
+        let actions = issue.unwrap_or_else(|| single_actions(c, p, footer, wide));
+        root = root.child(el().w_full().h(1.).fill(p.line)).child(
+            row()
+                .w_full()
+                .justify_center()
+                .py(12.)
+                .child(col().w(footer).child(actions)),
+        );
+    }
+    root.children(layer)
 }
 
 pub(super) fn folder(_: &mut State, tx: &mut Tx) {
@@ -912,22 +1656,68 @@ pub(super) fn folder(_: &mut State, tx: &mut Tx) {
         },
     );
 }
-fn chapters(s: &State, p: Theme, w: f32) -> El {
+pub(super) fn chapters(s: &State, p: Theme, w: f32, paragraph_edits: bool) -> El {
     let c = &s.studio;
-    let mut panel=col().w(w).gap(10.).child(heading("Edit contents",22.,p))
-        .child(line("Enter an exact paragraph or heading from the book. Edit the index without changing the original.",p))
-        .child(TextInput::new(&c.chapter_input).label("Existing paragraph or title").placeholder("Existing paragraph or title").width(Some(w)).on_edit(|s:&mut State|&mut s.studio.chapter_input).build(&Kit::neutral(p.dark)).key("chapter-text"))
-        .child(TextInput::new(&c.chapter_name).label("New index label").placeholder("New index label for Rename").width(Some(w)).on_edit(|s:&mut State|&mut s.studio.chapter_name).build(&Kit::neutral(p.dark)).key("chapter-title"));
+    let count = c.options["chapters"].as_array().map_or(0, Vec::len);
+    let mut panel = col().w(w).gap(10.).child(
+        button("edit-contents", "Edit contents", p, |s, _| {
+            s.studio.edit_contents = !s.studio.edit_contents
+        })
+        .description(if c.edit_contents {
+            "Expanded"
+        } else {
+            "Collapsed"
+        })
+        .gap(8.)
+        .fill(p.pane)
+        .child(label(if c.edit_contents { "▾" } else { "▸" }, 15., p.soft))
+        .child(label("Edit chapter entries", 15., p.ink).grow(1.))
+        .child(label(
+            if count > 0 {
+                format!("{count} edits")
+            } else {
+                String::new()
+            },
+            13.,
+            p.accent,
+        )),
+    );
+    if !c.edit_contents {
+        return panel;
+    }
+    panel = panel
+        .child(line(
+            "Enter the exact heading or paragraph to change in the new copy.",
+            p,
+        ))
+        .child(
+            TextInput::new(&c.chapter_input)
+                .label("Existing paragraph or title")
+                .placeholder("Existing paragraph or title")
+                .width(Some(w))
+                .on_edit(|s: &mut State| &mut s.studio.chapter_input)
+                .build(&Kit::neutral(p.dark))
+                .key("chapter-text"),
+        )
+        .child(
+            TextInput::new(&c.chapter_name)
+                .label("New index label")
+                .placeholder("New label (for Rename only)")
+                .width(Some(w))
+                .on_edit(|s: &mut State| &mut s.studio.chapter_name)
+                .build(&Kit::neutral(p.dark))
+                .key("chapter-title"),
+        );
     let mut ops = vec![
         ("add", "Add"),
         ("rename", "Rename"),
         ("remove", "Remove"),
         ("level", "Nest"),
     ];
-    if matches!(s.studio_from(), "txt" | "pdf") {
+    if paragraph_edits {
         ops.extend([("split", "Split before"), ("join", "Join")]);
     }
-    for group in ops.chunks(3) {
+    for group in ops.chunks(if w >= 490. { 6 } else { 3 }) {
         let mut bar = row().gap(5.);
         for &(op, title) in group {
             bar = bar.child(
@@ -936,8 +1726,21 @@ fn chapters(s: &State, p: Theme, w: f32) -> El {
                     let source = c.chapter_input.text.trim();
                     if source.is_empty() || op == "rename" && c.chapter_name.text.trim().is_empty()
                     {
-                        c.note = "Enter the source text and a new label for rename.".into();
-                        tx.focus("chapter-text", true);
+                        let missing = source.is_empty();
+                        c.note = if missing {
+                            "Enter the heading or paragraph first."
+                        } else {
+                            "Enter a new label for Rename."
+                        }
+                        .into();
+                        tx.focus(
+                            if missing {
+                                "chapter-text"
+                            } else {
+                                "chapter-title"
+                            },
+                            true,
+                        );
                         return;
                     }
                     let mut edit = json!({"op":op,"text":source});
@@ -960,6 +1763,8 @@ fn chapters(s: &State, p: Theme, w: f32) -> El {
                     tx.announce(c.note.clone(), rune::LiveRegion::Polite);
                 })
                 .key(format!("chapter-{op}"))
+                .px(6.)
+                .grow(1.)
                 .border(1., p.line),
             );
         }
@@ -990,4 +1795,51 @@ fn chapters(s: &State, p: Theme, w: f32) -> El {
         }
     }
     panel
+}
+
+#[test]
+fn batch_outputs_follow_visible_originals_and_preserve_compatible_selections() {
+    use hanni_desktop::catalog::Catalog;
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let path = dir.path().join("book.txt");
+    std::fs::write(&path, "An original text edition.").unwrap();
+    let plan = db.plan_import(&path).unwrap();
+    db.commit_import(plan).unwrap();
+    let book = db.library_books().unwrap().remove(0);
+    let comic = LibraryBook {
+        id: "comic".into(),
+        format: "cbz".into(),
+        ..book.clone()
+    };
+    let mut s = State::default();
+    s.replace_books(vec![book.clone(), comic.clone()]);
+    s.refresh();
+    s.selected = Some(book.id.clone());
+    assert!(!s.output_formats().contains(&"cbz"));
+    s.studio.multiple = true;
+    assert!(s.output_formats().contains(&"cbz"));
+    s.studio.batch.extend([book.id.clone(), comic.id.clone()]);
+    s.set_output("epub");
+    assert_eq!(s.studio.batch.len(), 2);
+    s.studio.options = json!({"split":true,"encoding":"utf-8","style":"custom","color":"#123","metadata":{"title":"Common","series":"Prose"}});
+    let scope = options::Scope::new(&s);
+    assert_eq!(scope.count("split"), 1);
+    assert_eq!(scope.count("metadata.title"), 2);
+    let opts = s.studio_settings();
+    assert_eq!(
+        options::for_book("cbz", "epub", &opts),
+        json!({"split":true,"metadata":{"title":"Common"}})
+    );
+    assert_eq!(
+        options::for_book("txt", "epub", &opts),
+        json!({"encoding":"utf-8","style":"custom","color":"#123","metadata":{"title":"Common","series":"Prose"}})
+    );
+    s.studio.batch.remove(&comic.id);
+    assert_eq!(options::Scope::new(&s).count("split"), 0);
+    s.studio.batch.insert(comic.id.clone());
+    s.set_output("cbz");
+    assert_eq!(s.studio.batch, [comic.id].into());
+    s.visible = vec![0];
+    assert!(!s.output_formats().contains(&"cbz"));
 }

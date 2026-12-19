@@ -164,13 +164,13 @@ impl Drop for Session {
 // Fixed layout
 
 fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usize)> {
-    // `Document::open` validates the bytes in the isolated helper and reports page count.
-    let doc = fixed::Document::open(data.to_vec()).ok()?;
-    if index >= doc.pages {
-        return None;
-    }
-    let path = fixed::helper(doc.comic)?;
-    if doc.comic {
+    let comic = !data.starts_with(b"%PDF-");
+    let path = fixed::helper(comic)?;
+    if comic {
+        let doc = fixed::Document::open(data.to_vec()).ok()?;
+        if index >= doc.pages {
+            return None;
+        }
         // The comic view protocol paints one JSON request into one full RGBA frame.
         let mut s = Session::start(path, &[], false, FIXED_SECS)?;
         s.frame(data)?;
@@ -185,6 +185,14 @@ fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usi
     // PDF batch service: "render N W H SPLIT" returns a raster fitted inside the box.
     let mut s = Session::start(path, &["batch"], false, FIXED_SECS)?;
     s.frame(data)?;
+    // The batch helper sends document metadata before the first render response.
+    s.input.flush().ok()?;
+    let pages = s.report()?["pages"]
+        .as_u64()
+        .filter(|n| (1..=10_000).contains(n))? as usize;
+    if index >= pages {
+        return None;
+    }
     s.line(&format!("render {index} {w} {h} 0"))?;
     let info = s.report()?;
     let (iw, ih) = (info["w"].as_u64()?, info["h"].as_u64()?);
@@ -192,7 +200,7 @@ fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usi
         return None;
     }
     let src = s.pixels(iw as u32, ih as u32)?;
-    Some((center(&src, iw as u32, ih as u32, w, h), doc.pages))
+    Some((center(&src, iw as u32, ih as u32, w, h), pages))
 }
 
 /// Center `src` on an opaque white canvas, flattening any transparency onto white.

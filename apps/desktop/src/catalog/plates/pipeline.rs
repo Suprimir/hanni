@@ -234,7 +234,7 @@ impl<'a> Engine<'a> {
             let (data, ch) = page.encode_png()?;
             (data, Format::Png, ch)
         } else {
-            let (data, ch) = page.encode_jpeg(self.o.quality)?;
+            let (data, ch) = page.encode_jpeg(self.o.quality.unwrap_or(85))?;
             (data, Format::Jpeg, ch)
         };
         self.store(Encoded {

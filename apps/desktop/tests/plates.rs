@@ -143,6 +143,26 @@ fn articles() -> Vec<u8> {
 }
 
 #[test]
+fn pdf_preview_renders_the_requested_page_and_reports_the_total() {
+    use hanni_desktop::catalog::proof::page;
+    if fixed::helper(false).is_none() {
+        return;
+    }
+    let data = pdf(&[
+        "1 0 0 rg 0 0 612 792 re f".into(),
+        "0 0 1 rg 0 0 612 792 re f".into(),
+    ]);
+    for (index, color) in [[255, 0, 0, 255], [0, 0, 255, 255]].iter().enumerate() {
+        let (rgba, total) = page(&data, "pdf", index, 450, 600).unwrap();
+        assert_eq!(total, 2);
+        assert_eq!(rgba.len(), 450 * 600 * 4);
+        let center = (300 * 450 + 225) * 4;
+        assert_eq!(&rgba[center..center + 4], color);
+    }
+    assert!(page(&data, "pdf", 2, 450, 600).is_none());
+}
+
+#[test]
 fn pdf_text_reads_columns_and_removes_repeated_headers() {
     if !ready() {
         return;
@@ -294,6 +314,9 @@ fn adaptation_options_change_pixels() {
     let src = cbz(&[("1.png", photo)]);
     let first = |opts: Value| pages(&run(&src, "cbz", "cbz", opts).unwrap()).remove(0).1;
 
+    let compressed = run(&src, "cbz", "cbz", json!({"quality": 20})).unwrap();
+    assert!(pages(&compressed)[0].0.ends_with(".jpg"));
+    assert_ne!(first(json!({"quality":20})), first(json!({"quality":95})));
     let small = first(json!({"width": 100, "height": 100}));
     assert_eq!((small.width(), small.height()), (67, 100));
     let gray = first(json!({"grayscale": true})).to_rgb8();

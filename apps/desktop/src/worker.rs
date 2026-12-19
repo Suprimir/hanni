@@ -135,8 +135,24 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
         });
         #[cfg(any(target_os = "linux", windows))]
         let mut session: Option<std::process::Child> = None;
+        // Coalesce edits while keeping the catalog available for foreground jobs.
+        let mut pending_preview = None;
         loop {
-            match receiver.recv() {
+            let incoming = if pending_preview.is_some() {
+                match receiver.recv_timeout(std::time::Duration::from_millis(380)) {
+                    Ok(job) => Ok(job),
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                        crate::studio::execute(&mut db, pending_preview.take().unwrap(), &ui);
+                        continue;
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                        Err(std::sync::mpsc::RecvError)
+                    }
+                }
+            } else {
+                receiver.recv()
+            };
+            match incoming {
                 Err(_) => {
                     #[cfg(any(target_os = "linux", windows))]
                     if let Some(mut child) = session.take() {
@@ -145,6 +161,9 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     return;
                 }
                 Ok(Job::Organize(work)) => crate::organize::execute(&mut db, work, &ui),
+                Ok(Job::Studio(work @ crate::studio::Work::Live(..))) => {
+                    pending_preview = Some(work)
+                }
                 Ok(Job::Studio(work)) => crate::studio::execute(&mut db, work, &ui),
                 Ok(Job::Images(dir, path)) => {
                     let result = (|| -> Result<(), hanni_desktop::catalog::Error> {

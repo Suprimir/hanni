@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 pub struct Options {
     pub width: Option<u32>,
     pub height: Option<u32>,
-    pub quality: u8,
+    pub quality: Option<u8>,
     pub grayscale: bool,
     pub rtl: Option<bool>,
     pub split: bool,
@@ -30,7 +30,7 @@ impl Default for Options {
         Self {
             width: None,
             height: None,
-            quality: 85,
+            quality: None,
             grayscale: false,
             rtl: None,
             split: false,
@@ -116,7 +116,7 @@ impl Options {
             ..Default::default()
         };
         if let Some(q) = number(map, "quality", 1.0, 100.0)? {
-            o.quality = q as u8;
+            o.quality = Some(q as u8);
         }
         o.grayscale = flag(map, "grayscale")?.unwrap_or(false);
         o.rtl = flag(map, "rtl")?;
@@ -150,7 +150,8 @@ impl Options {
 
     /// True when no page needs pixel changes, so original image bytes can be kept.
     pub fn neutral(&self) -> bool {
-        self.width.is_none()
+        self.quality.is_none()
+            && self.width.is_none()
             && self.height.is_none()
             && !self.grayscale
             && !self.split
