@@ -89,13 +89,13 @@ the final version. These are examples, not scheduled releases. Use the
    Use the same procedure for artifacts that expired after seven days.
    A different commit or a separate manual test build cannot substitute.
 3. Run again with **Create an unpublished GitHub release** checked. This stages
-   the Linux tarball, Windows ZIP and `SHA256SUMS`. Both packages are checked
-   against GitHub's artifact digests before upload. macOS is build-tested only.
+   the Linux tarball, Windows installer, portable ZIP and `SHA256SUMS`. All
+   packages are checked against GitHub's artifact digests before upload. macOS is build-tested only.
 4. Open **Releases** and review the draft, target commit, compatibility notes,
    files and pre-release checkbox. Alpha, beta and RC versions are marked as
-   pre-releases. Test the downloads. On Linux, put the three files together and
+   pre-releases. Test the downloads. On Linux, put the four files together and
    run `sha256sum -c SHA256SUMS`.
-5. Check both archives against the [distribution notices](../THIRD_PARTY.md).
+5. Check all packages against the [distribution notices](../THIRD_PARTY.md).
    Verify the shipped library versions, Qt WebEngine/Chromium attributions
    and availability of the corresponding sources, including downstream patches
    and build scripts. Supply missing notices or sources before publishing.

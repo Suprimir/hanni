@@ -6,6 +6,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Install Hanni on Windows x86-64 for the current user, with a Start menu
+  entry and optional desktop shortcut. The portable ZIP is still available.
+
 ### Changed
 
 - Find book conversions and Images to CBZ in the toolbar’s Convert menu.
