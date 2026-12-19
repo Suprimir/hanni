@@ -217,23 +217,40 @@ class Renderer : public QObject {
                     return;
                 }
                 // Let the compositor present the updated layout before capture.
-                QTimer::singleShot(fresh ? 125 : 35, this, [this] {
-                    fresh = false;
-                    const auto image =
-                        view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
-                    if (image.isNull() || image.size() != view.size()) {
-                        fail();
-                        return;
-                    }
-                    if (fwrite(image.constBits(), image.sizeInBytes(), 1, stdout) != 1 ||
-                        fflush(stdout)) {
-                        fail();
-                        return;
-                    }
-                    watchdog.stop();
-                    listen(true);
+                const auto expected = report.object().value("proofX");
+                QTimer::singleShot(fresh ? 125 : 35, this, [this, expected] {
+                    capture(expected, 30);
                 });
             });
+    }
+    void capture(QJsonValue expected, int retries) {
+        // A JS scroll can finish before Chromium has committed that viewport.
+        // Never return pixels from the preceding page under the new page number.
+        if (expected.isDouble() &&
+            qAbs(view.page()->scrollPosition().x() - expected.toDouble()) > 0.5) {
+            if (!retries) {
+                fail();
+                return;
+            }
+            QTimer::singleShot(16, this, [this, expected, retries] {
+                capture(expected, retries - 1);
+            });
+            return;
+        }
+        fresh = false;
+        const auto image =
+            view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+        if (image.isNull() || image.size() != view.size()) {
+            fail();
+            return;
+        }
+        if (fwrite(image.constBits(), image.sizeInBytes(), 1, stdout) != 1 ||
+            fflush(stdout)) {
+            fail();
+            return;
+        }
+        watchdog.stop();
+        listen(true);
     }
     void receive() {
         char buf[8192];

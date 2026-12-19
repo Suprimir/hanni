@@ -342,7 +342,10 @@ Linux or Windows, or remove a derivative. New conversions add copies to the edit
      counts indicate which settings apply to only some books. Before you
      select any books, counts refer to all compatible titles.
 3. For one book, wide windows show a preview that updates after you stop
-   editing. Use **Previous** and **Next** to turn pages. If rendering is
+   editing. The first page can appear while Hanni counts the remaining pages.
+   Once the count is ready, use **Previous** and **Next**. For faster page
+   turns, Hanni can keep the layout engine open for up to 12 seconds after
+   rendering a page. Closing the preview releases it. If rendering is
    unavailable, Hanni shows a text sample when possible. **Compare**
    (**Preview** in narrow windows) opens the full comparison. Switch between
    **Text** and **Rendered pages**; device pagination may differ. Review

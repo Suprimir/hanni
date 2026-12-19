@@ -1215,7 +1215,12 @@ fn live_preview_tracks_effective_edits_and_cancels_obsolete_work() {
     s.studio.options = serde_json::json!({"style":"custom"});
     let mut rt = Runtime::new(s, library, (1040., 740.), Env::new(false, 1.));
     rt.frame(0.);
-    let Job::Studio(crate::studio::Work::Live(_, first)) = recv.try_recv().unwrap() else {
+    let Job::Studio(crate::studio::Work::Live {
+        flag: first,
+        defer: false,
+        ..
+    }) = recv.try_recv().unwrap()
+    else {
         panic!()
     };
     rt.update(|s, _| s.studio.advanced = true);
@@ -1228,17 +1233,46 @@ fn live_preview_tracks_effective_edits_and_cancels_obsolete_work() {
     });
     rt.frame(0.1);
     assert!(first.load(Ordering::Relaxed));
-    let Job::Studio(crate::studio::Work::Live(req, second)) = recv.try_recv().unwrap() else {
+    let Job::Studio(crate::studio::Work::Live {
+        req,
+        flag: second,
+        defer: true,
+    }) = recv.try_recv().unwrap()
+    else {
         panic!()
     };
     assert_eq!(req.options["font_size"].as_f64(), Some(140.));
+    rt.update(|s, _| s.studio.options["align"] = serde_json::json!("justify"));
+    rt.frame(0.1);
+    assert!(second.load(Ordering::Relaxed));
+    let Job::Studio(crate::studio::Work::Live {
+        req,
+        flag: choice,
+        defer: false,
+    }) = recv.try_recv().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(req.options["align"], "justify");
+    rt.update(|s, _| s.studio.target = "pdf".into());
+    rt.frame(0.1);
+    assert!(choice.load(Ordering::Relaxed));
+    let Job::Studio(crate::studio::Work::Live {
+        req,
+        flag: format,
+        defer: false,
+    }) = recv.try_recv().unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(req.target, "pdf");
     rt.update(|s, _| {
         s.studio
             .fields
             .insert("font_size".into(), TextEdit::new("999"));
     });
     rt.frame(0.1);
-    assert!(second.load(Ordering::Relaxed));
+    assert!(format.load(Ordering::Relaxed));
     assert!(recv.try_recv().is_err());
 }
 

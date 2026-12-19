@@ -120,6 +120,12 @@ def check_layout(binary):
         print("Selection, four persistent highlight colors and removal passed")
         second, next_pixels = viewport(proc, "turn", delta=1)
         assert second["page"] == 2 and pixels != next_pixels
+        # Back-to-back proof requests must never capture the prior viewport.
+        for index in [0, 1] * 6:
+            proof, frame_pixels = viewport(proc, "proof", delta=index)
+            assert proof["page"] == index + 1 and proof["count"] == first["count"]
+            assert frame_pixels == (pixels if index == 0 else next_pixels), index
+        print("Proof: 12 absolute turns matched reader pixels")
         target = second["text"].split()[0]
         for pages, original, width in [(0, 1, 600), (1, 1, 500), (1, 0, 540)]:
             result, _ = viewport(proc, anchor=second["anchor"], pages=pages,
