@@ -16,7 +16,10 @@ cp build/hanni/{LICENSE,THIRD_PARTY.md,rust-notices.zip} "$dir/usr/share/doc/han
 cp "apps/desktop/assets/$id.desktop" "$dir/"
 cp apps/desktop/assets/hanni.svg "$dir/$id.svg"
 ln -s "$id.svg" "$dir/.DirIcon"
-ln -s usr/bin/hanni-desktop "$dir/AppRun"
+cp apps/desktop/AppRun "$dir/"
+chmod +x "$dir/AppRun"
+mkdir "$lib/keyboard"
+cp -L /usr/lib/x86_64-linux-gnu/{libxkbcommon.so.0,libxkbcommon-x11.so.0,libxcb-xkb.so.1} "$lib/keyboard/"
 cp "$QT_ROOT/libexec/QtWebEngineProcess" "$qt/libexec/"
 cp -r "$QT_ROOT/resources" "$qt/"
 cp -r "$QT_ROOT/translations/qtwebengine_locales" "$qt/translations/"
@@ -42,7 +45,7 @@ awk '$2 == "=>" && $3 ~ /^\// {print $3}' "$here/dependencies.txt" | sort -u |
 while read -r path; do
     case "${path##*/}" in
         libc.so.*|libm.so.*|libdl.so.*|librt.so.*|libpthread.so.*|libresolv.so.*|libutil.so.*|libnss_*.so.*) continue ;;
-        libGL*.so.*|libEGL*.so.*|libOpenGL*.so.*|libdrm*.so.*|libgbm.so.*|libwayland-*.so.*|libvulkan.so.*) continue ;;
+        libfontconfig.so.*|libGL*.so.*|libEGL*.so.*|libOpenGL*.so.*|libdrm*.so.*|libgbm.so.*|libwayland-*.so.*|libvulkan.so.*) continue ;;
     esac
     cp -L "$path" "$lib/"
 done
