@@ -8,6 +8,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Run Hanni on Linux x86-64 from a single AppImage with Qt WebEngine included.
 - Install Hanni on Windows x86-64 for the current user, with a Start menu
   entry and optional desktop shortcut. The portable ZIP is still available.
 

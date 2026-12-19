@@ -25,7 +25,11 @@ checksum in `Cargo.lock`.
 
 ## Native components
 
-Linux uses system libraries. The Windows build uses MSYS2 UCRT64 packages
+The Linux tarball uses system libraries. The AppImage bundles Qt 6.10.2
+with Qt WebEngine and native libraries from Ubuntu 24.04, including Poppler,
+libarchive, libmtp and XKB. It uses the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
+
+The Windows build uses MSYS2 UCRT64 packages
 for Qt, Qt WebEngine, Poppler, libarchive, codecs and runtime libraries.
 `msys2-packages.txt` records the installed build environment, including
 tools. `msys2-licenses/` contains license files supplied by those packages.
