@@ -238,6 +238,11 @@ impl Reader {
             error: None,
         })
     }
+    pub fn awaiting_first_page(&self) -> bool {
+        self.layout
+            .as_ref()
+            .is_some_and(|layout| layout.pixels.is_none())
+    }
     pub fn section(&self) -> usize {
         self.book
             .sections
@@ -288,7 +293,7 @@ impl State {
         self.finish_reading();
         self.open_reading(req, tx);
     }
-    fn open_reading(&mut self, req: Request, tx: &mut Tx) {
+    pub(crate) fn open_reading(&mut self, req: Request, tx: &mut Tx) {
         self.reading_busy = true;
         self.send(Job::Read(req));
         tx.announce("Opening book", LiveRegion::Polite);
@@ -504,6 +509,12 @@ impl State {
     }
     pub fn reading_key(&mut self, key: &Key, tx: &mut Tx) -> bool {
         let Some(r) = &self.reader else { return false };
+        if r.awaiting_first_page() {
+            if *key == Key::Escape {
+                self.reading_back(tx);
+            }
+            return true;
+        }
         if self.format_picker.is_open()
             || (tx.focused() == Some("reader-format-trigger") && matches!(key, Key::Up | Key::Down))
         {

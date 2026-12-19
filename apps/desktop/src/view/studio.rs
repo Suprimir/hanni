@@ -512,9 +512,7 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
                             b.title.clone(),
                         );
                         s.studio.open = false;
-                        s.reading_busy = true;
-                        s.send(Job::Read(req));
-                        tx.instant()
+                        s.open_reading(req, tx);
                     }
                 })
                 .key(format!("read-file-{i}")),
@@ -1430,6 +1428,24 @@ fn live_preview(s: &State, p: Theme, w: f32, valid: bool) -> El {
                 s.update_live(key, req.clone());
             }),
     );
+    if live.key == Some(key)
+        && let Some(first) = &live.first
+    {
+        return pane
+            .child(
+                area.child(
+                    el().w(inner)
+                        .grow(1.)
+                        .min_h(0.)
+                        .pixels_fit(first, SurfaceFit::Fit),
+                ),
+            )
+            .child(row().w(inner).h(38.).center().child(label(
+                "Page 1 · Counting pages…",
+                14.,
+                p.soft,
+            )));
+    }
     if live.key != Some(key) || live.prepared.is_none() && live.error.is_none() {
         return pane.child(area.child(label("Updating preview…", 15., p.soft)));
     }

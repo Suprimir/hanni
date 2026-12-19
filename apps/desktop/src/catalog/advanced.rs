@@ -107,6 +107,25 @@ impl Prepared {
         &self.output
     }
     pub fn render(&self, source: bool, index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usize)> {
+        self.render_with_progress(
+            &mut super::proof::Renderer::default(),
+            source,
+            index,
+            w,
+            h,
+            &|_| true,
+        )
+    }
+    /// Report the live page before pagination of later chapters completes.
+    pub fn render_with_progress(
+        &self,
+        renderer: &mut super::proof::Renderer,
+        source: bool,
+        index: usize,
+        w: u32,
+        h: u32,
+        progress: &dyn Fn(Option<&[u8]>) -> bool,
+    ) -> Option<(Vec<u8>, usize)> {
         let mut format = if source {
             self.source_format.as_str()
         } else {
@@ -120,39 +139,23 @@ impl Prepared {
         } else {
             self.bytes()
         };
-        let normalized;
-        let data = match format {
-            "mobi" | "azw3" => {
-                normalized = Decoder::Kindle.decode(data, "epub", &[], MAX).ok()?;
-                format = "epub";
-                &normalized[..]
-            }
-            "txt" => {
-                normalized =
-                    rebuild::text(data, &json!({"keep_lines":true}), &AtomicBool::new(false))
-                        .ok()?;
-                format = "epub";
-                &normalized[..]
-            }
-            "docx" | "rtf" | "html" => {
-                normalized = literature::document_epub(
-                    data,
-                    &std::path::PathBuf::from(format!("proof.{format}")),
-                    "2000-01-01T00:00:00Z",
-                )
-                .ok()?;
-                format = "epub";
-                &normalized[..]
-            }
-            "fb2" => {
-                normalized =
-                    fiction::epub(data, &AtomicBool::new(false), "2000-01-01T00:00:00Z").ok()?;
-                format = "epub";
-                &normalized[..]
-            }
-            _ => data,
-        };
-        super::proof::page(data, format, index, w, h)
+        if matches!(format, "epub" | "kepub" | "pdf" | "cbz" | "cbr") {
+            return super::proof::page_with_progress(renderer, data, format, index, w, h, progress);
+        }
+        // Rebuild the intermediate EPUB only when opening a new layout process.
+        // Several adapters generate a fresh UUID even for identical input.
+        renderer.normalized_page((format, data), index, w, h, progress, || match format {
+            "mobi" | "azw3" => Decoder::Kindle.decode(data, "epub", &[], MAX).ok(),
+            "txt" => rebuild::text(data, &json!({"keep_lines":true}), &AtomicBool::new(false)).ok(),
+            "docx" | "rtf" | "html" => literature::document_epub(
+                data,
+                &std::path::PathBuf::from(format!("proof.{format}")),
+                "2000-01-01T00:00:00Z",
+            )
+            .ok(),
+            "fb2" => fiction::epub(data, &AtomicBool::new(false), "2000-01-01T00:00:00Z").ok(),
+            _ => None,
+        })
     }
 }
 
@@ -356,8 +359,18 @@ impl Catalog {
         {
             return Err(Error::KindleLimit);
         }
-        let mut after = quality::inspect(&output, to)?;
         let before = before.ok_or(Error::Invalid)?;
+        // For prose imports the before report describes the normalized EPUB.
+        // Reuse it only when the writer produced exactly those inspected bytes.
+        let mut after = if !fixed
+            && from != "txt"
+            && to == "epub"
+            && proof_input.as_deref() == Some(output.as_slice())
+        {
+            before.clone()
+        } else {
+            quality::inspect(&output, to)?
+        };
         quality::compare(&before, &mut after);
         if from == "pdf" && pages {
             after.warn(

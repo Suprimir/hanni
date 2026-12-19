@@ -216,7 +216,7 @@ pub fn compare(before: &Report, after: &mut Report) {
     } else if !old.is_empty() && old.to_lowercase() != new.to_lowercase() {
         found.push(format!("The title changed from \"{old}\" to \"{new}\"."));
     }
-    if before.sample.len() >= 200 && after.sample.len() >= 100 {
+    if before.sample.len() >= 200 && after.sample.len() >= 100 && before.sample != after.sample {
         let (a, b) = (words_of(&before.sample), words_of(&after.sample));
         let missing = a.iter().filter(|w| !b.contains(*w)).count();
         if a.len() >= 20 && missing * 5 > a.len() {

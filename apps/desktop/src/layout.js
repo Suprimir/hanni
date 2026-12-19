@@ -53,7 +53,7 @@
     return boxes;
   }
   const boxes=lineBoxes(selection && span(selection[0],selection[1]));
-  if(q.op==='preview'){
+  if(q.op==='preview' && !q.countOnly){
     return {boxes,selection};
   }
   const [original, pages, size, sans, margin, theme, leading, spacing] = q.style;
@@ -95,6 +95,7 @@
   const end = plate ? 0 : pages ? maxX : maxY;
   const step = pages ? w : Math.max(1,h-42);
   const count = Math.ceil(end/step)+1;
+  if(q.countOnly) return {count};
   const clamp = n => Math.min(end,Math.max(0,n));
   const axis = rect => pages ? rect.left + scrollX : rect.top + scrollY;
   const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : n;
@@ -120,6 +121,7 @@
     const dest=document.getElementById(q.op==='link'?q.quote:q.fragment);
     pos=q.op==='last'?end:dest?snap(axis(dest.getBoundingClientRect())):0;
   }
+  if(q.op==='proof') pos=step*q.delta;
   if(q.op==='turn') pos+=step*q.delta;
   if(q.op==='scroll') pos+=pages?step*Math.sign(q.delta):q.delta;
   pos=pos>=end?end:clamp(snap(pos));
@@ -152,6 +154,7 @@
   }
   if(!text.trim())text=Array.from(document.images).filter(i=>visible(i.getBoundingClientRect())).map(i=>i.alt||'Illustration').join(' ');
   const page=pos>=end?count:Math.floor(pos/step)+1;
+  if(q.op==='proof') return {page,count,proofX:scrollX};
   const links=[];
   for(const a of document.querySelectorAll('a[href]')){
     try{

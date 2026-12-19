@@ -161,10 +161,15 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     return;
                 }
                 Ok(Job::Organize(work)) => crate::organize::execute(&mut db, work, &ui),
-                Ok(Job::Studio(work @ crate::studio::Work::Live(..))) => {
+                Ok(Job::Studio(work @ crate::studio::Work::Live { defer: true, .. })) => {
                     pending_preview = Some(work)
                 }
-                Ok(Job::Studio(work)) => crate::studio::execute(&mut db, work, &ui),
+                Ok(Job::Studio(work)) => {
+                    if matches!(work, crate::studio::Work::Live { .. }) {
+                        pending_preview = None;
+                    }
+                    crate::studio::execute(&mut db, work, &ui)
+                }
                 Ok(Job::Images(dir, path)) => {
                     let result = (|| -> Result<(), hanni_desktop::catalog::Error> {
                         use std::io::Write;

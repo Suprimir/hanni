@@ -4,6 +4,7 @@ use hanni_desktop::catalog::{
     Catalog,
     advanced::{Prepared, Request, targets},
     formats::Asset,
+    proof::Renderer,
     queue::Task,
 };
 use rune::{AppHandle, LiveRegion, TextEdit, Tx};
@@ -97,9 +98,12 @@ impl Studio {
 #[derive(Default)]
 pub struct LivePreview {
     pub key: Option<u64>,
+    selection: Option<u64>,
     pub prepared: Option<Box<Prepared>>,
+    renderer: Renderer,
     pub page: usize,
     pub image: Option<(rune::Pixels, usize)>,
+    pub first: Option<rune::Pixels>,
     pub error: Option<String>,
     cancel: Flag,
 }
@@ -125,7 +129,17 @@ impl State {
         }
         let mut live = LivePreview::default();
         live.key = Some(key);
-        self.studio_send(Work::Live(req, live.cancel.clone()));
+        // Text inputs live in fields, separately from the selected controls.
+        // Only debounce when those controls and the conversion route stayed put.
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut selection = DefaultHasher::new();
+        (&req.book, &req.source, &req.target, &self.studio.options).hash(&mut selection);
+        live.selection = Some(selection.finish());
+        self.studio_send(Work::Live {
+            req,
+            flag: live.cancel.clone(),
+            defer: self.studio.live.selection == live.selection,
+        });
         self.studio.live = live;
     }
 
@@ -133,12 +147,14 @@ impl State {
         let live = &mut self.studio.live;
         if let Some(book) = live.prepared.take() {
             let flag = live.cancel.clone();
-            self.studio_send(Work::LivePage(book, index, flag));
+            let renderer = std::mem::take(&mut live.renderer);
+            self.studio_send(Work::LivePage(book, index, flag, renderer));
         }
     }
 }
 
 fn render_live(
+    mut renderer: Renderer,
     prepared: Result<Box<Prepared>, hanni_desktop::catalog::Error>,
     index: usize,
     flag: Flag,
@@ -150,15 +166,37 @@ fn render_live(
     let image = prepared
         .as_ref()
         .ok()
-        .and_then(|book| book.render(false, index, 450, 600))
+        .and_then(|book| {
+            book.render_with_progress(&mut renderer, false, index, 450, 600, &|frame| {
+                if flag.load(Ordering::Relaxed) {
+                    return false;
+                }
+                if index == 0
+                    && let Some(rgba) = frame
+                {
+                    let pixels = rune::Pixels::from_rgba(450, 600, rgba.to_vec());
+                    let request = flag.clone();
+                    ui.update(move |s, tx| {
+                        let live = &mut s.studio.live;
+                        if Arc::ptr_eq(&live.cancel, &request) && live.prepared.is_none() {
+                            live.first = Some(pixels);
+                            tx.instant();
+                        }
+                    });
+                }
+                true
+            })
+        })
         .map(|(rgba, n)| (rune::Pixels::from_rgba(450, 600, rgba), n));
     ui.update(move |s, tx| {
         let live = &mut s.studio.live;
         if !Arc::ptr_eq(&live.cancel, &flag) {
             return;
         }
+        live.first = None;
         match prepared {
             Ok(book) => {
+                live.renderer = renderer;
                 live.prepared = Some(book);
                 if index == 0 || image.is_some() {
                     live.image = image;
@@ -173,8 +211,12 @@ fn render_live(
     });
 }
 pub enum Work {
-    Live(Request, Flag),
-    LivePage(Box<Prepared>, usize, Flag),
+    Live {
+        req: Request,
+        flag: Flag,
+        defer: bool,
+    },
+    LivePage(Box<Prepared>, usize, Flag, Renderer),
     Refresh,
     Preview(Request, Flag),
     Publish(Box<Prepared>, Flag),
@@ -344,14 +386,20 @@ impl State {
 }
 
 pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
-    if let Work::Live(req, flag) = work {
+    if let Work::Live { req, flag, .. } = work {
         if !flag.load(Ordering::Relaxed) {
-            render_live(db.prepare(&req, &flag).map(Box::new), 0, flag, ui);
+            render_live(
+                Renderer::default(),
+                db.prepare(&req, &flag).map(Box::new),
+                0,
+                flag,
+                ui,
+            );
         }
         return;
     }
-    if let Work::LivePage(book, index, flag) = work {
-        render_live(Ok(book), index, flag, ui);
+    if let Work::LivePage(book, index, flag, renderer) = work {
+        render_live(renderer, Ok(book), index, flag, ui);
         return;
     }
     if let Work::Pump = work {
@@ -435,7 +483,9 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 pump_next = true;
                 "Queue updated".into()
             }
-            Work::Live(..) | Work::LivePage(..) | Work::Pump | Work::Render(..) => unreachable!(),
+            Work::Live { .. } | Work::LivePage(..) | Work::Pump | Work::Render(..) => {
+                unreachable!()
+            }
         })
     })();
     if completed && result.is_err() {

@@ -1746,15 +1746,14 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     let (width, height) = cx.window_size();
     let p = palette(s.appearance.dark(cx.system_dark()));
     if s.reading_busy {
-        return col()
-            .w_full()
-            .h_full()
-            .fill(p.paper)
-            .center()
-            .child(heading("Opening book…", 24., p));
+        return reading::opening(p, None);
     }
     if let Some(r) = &s.reader {
-        return reading::view(s, r, p, width, height);
+        let reader = reading::view(s, r, p, width, height);
+        if r.awaiting_first_page() {
+            return reading::opening(p, Some(reader));
+        }
+        return reader;
     }
     if s.startup_error {
         return col()
