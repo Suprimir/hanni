@@ -62,4 +62,4 @@ jobs:
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
             --title "Hanni $VERSION" --notes-file notes.md "${flags[@]}" \
-            dist/*.tar.gz dist/*.zip dist/*.exe dist/SHA256SUMS
+            dist/*.AppImage dist/*.tar.gz dist/*.zip dist/*.exe dist/SHA256SUMS
