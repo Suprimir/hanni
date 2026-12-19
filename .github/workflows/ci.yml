@@ -18,6 +18,51 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
+  appimage:
+    if: github.event_name == 'workflow_dispatch'
+    name: Linux AppImage (x86-64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
+            libpoppler-qt6-dev libarchive-dev libnss3 libasound2t64 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 \
+            libxcb-image0 libxcb-render-util0 libxcb-randr0 libxcb-xkb1 libegl-dev libgl-dev \
+            libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxss1 libcups2t64 \
+            libpulse0 libgbm1 libfontconfig1-dev libdbus-1-dev libxkbcommon-x11-dev
+          python3 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install aqtinstall==3.3.0
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.10.2 linux_gcc_64 \
+            -O "$RUNNER_TEMP/qt" -m qtwebengine qtwebchannel qtpositioning qtshadertools qtimageformats
+          echo "QT_ROOT=$RUNNER_TEMP/qt/6.10.2/gcc_64" >> "$GITHUB_ENV"
+      - name: Build on the oldest supported glibc baseline
+        run: |
+          export PKG_CONFIG_PATH="$QT_ROOT/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$QT_ROOT/lib"
+          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6
+          helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
+            jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
+          mkdir -p build/hanni
+          cp target/release/hanni-{desktop,convert,document,kindle-book} \
+            "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+          python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
+      - name: Package and smoke test
+        run: bash .github/scripts/appimage.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name != 'pull_request'
+        with:
+          path: build/hanni-linux-x86_64.AppImage
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
   changes:
     name: Identify documentation-only changes
     runs-on: ubuntu-latest
