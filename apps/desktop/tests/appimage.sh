@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Exercise a mounted or extracted AppImage without the build tree on PATH.
+set -euo pipefail
+bin=$(realpath "${1:?Specify the AppDir}/usr/bin")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+lib="$tmp/Test Library"
+printf 'Hanni conversion test.\n%.0s' {1..30} > "$tmp/story.txt"
+cp "$tmp/story.txt" "$tmp/original"
+"$bin/hanni-desktop" --version
+cli=("$bin/hanni-convert" --library "$lib")
+book=$("${cli[@]}" import "$tmp/story.txt")
+for target in epub pdf; do
+    "${cli[@]}" convert "$book" --target "$target"
+    test -s "$(find "$lib/books" -name "*.$target" -print -quit)"
+done
+cmp "$tmp/original" "$tmp/story.txt"
+cmp "$tmp/original" "$(find "$lib/books" -name '*.txt' -print -quit)"
