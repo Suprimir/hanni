@@ -22,12 +22,8 @@ pub enum Page {
     Start,
     Formats,
     Profiles,
-    Settings,
-
     Preview,
-    Batch,
     Queue,
-    Rules,
     Confirm,
 }
 type Flag = Arc<AtomicBool>;
@@ -36,6 +32,15 @@ pub struct Studio {
     pub open: bool,
     pub page: Page,
     pub category: usize,
+    pub multiple: bool,
+    pub advanced: bool,
+    pub show_rules: bool,
+    pub inspector: bool,
+    pub live: LivePreview,
+    pub edit_contents: bool,
+    pub show_changes: bool,
+    pub file_details: Option<String>,
+    pub outputs: rune_kit::MenuState,
     pub source: Option<String>,
     pub target: String,
     pub assets: Vec<Asset>,
@@ -89,7 +94,87 @@ impl Studio {
     }
 }
 
+#[derive(Default)]
+pub struct LivePreview {
+    pub key: Option<u64>,
+    pub prepared: Option<Box<Prepared>>,
+    pub page: usize,
+    pub image: Option<(rune::Pixels, usize)>,
+    pub error: Option<String>,
+    cancel: Flag,
+}
+impl Drop for LivePreview {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+impl State {
+    pub fn preview_request(&self) -> Option<Request> {
+        Some(Request {
+            book: self.selected.clone()?,
+            source: self.studio.source.clone(),
+            target: self.studio.target.clone(),
+            options: self.studio_settings(),
+        })
+    }
+
+    pub fn update_live(&mut self, key: u64, req: Request) {
+        if self.studio.live.key == Some(key) {
+            return;
+        }
+        let mut live = LivePreview::default();
+        live.key = Some(key);
+        self.studio_send(Work::Live(req, live.cancel.clone()));
+        self.studio.live = live;
+    }
+
+    pub fn live_page(&mut self, index: usize) {
+        let live = &mut self.studio.live;
+        if let Some(book) = live.prepared.take() {
+            let flag = live.cancel.clone();
+            self.studio_send(Work::LivePage(book, index, flag));
+        }
+    }
+}
+
+fn render_live(
+    prepared: Result<Box<Prepared>, hanni_desktop::catalog::Error>,
+    index: usize,
+    flag: Flag,
+    ui: &AppHandle<State>,
+) {
+    if flag.load(Ordering::Relaxed) {
+        return;
+    }
+    let image = prepared
+        .as_ref()
+        .ok()
+        .and_then(|book| book.render(false, index, 450, 600))
+        .map(|(rgba, n)| (rune::Pixels::from_rgba(450, 600, rgba), n));
+    ui.update(move |s, tx| {
+        let live = &mut s.studio.live;
+        if !Arc::ptr_eq(&live.cancel, &flag) {
+            return;
+        }
+        match prepared {
+            Ok(book) => {
+                live.prepared = Some(book);
+                if index == 0 || image.is_some() {
+                    live.image = image;
+                    live.page = index;
+                } else {
+                    s.studio.note = "Could not render that page.".into();
+                }
+            }
+            Err(e) => live.error = Some(e.to_string()),
+        }
+        tx.instant();
+    });
+}
 pub enum Work {
+    Live(Request, Flag),
+    LivePage(Box<Prepared>, usize, Flag),
     Refresh,
     Preview(Request, Flag),
     Publish(Box<Prepared>, Flag),
@@ -131,24 +216,37 @@ impl State {
         self.studio_page(Page::Queue, tx);
     }
     pub fn studio_page(&mut self, page: Page, tx: &mut Tx) {
+        if page != Page::Start {
+            self.studio.live = LivePreview::default();
+        }
         self.studio.page = page;
         self.studio.offset = 0;
         tx.scroll_to("studio-scroll", 0., 0.);
         tx.focus(
             match page {
-                Page::Start => "studio-preview",
-                Page::Preview => "studio-save",
+                Page::Start => "output-format",
+                Page::Preview => "compare",
                 _ => "studio-back",
             },
             true,
         );
         tx.instant();
     }
+    pub fn close_settings(&mut self, tx: &mut Tx) {
+        if self.studio.advanced {
+            self.studio.advanced = false;
+            tx.focus(format!("section-{}", self.studio.category), true);
+        } else {
+            self.studio.inspector = false;
+            tx.focus("advanced", true);
+        }
+    }
     pub fn studio_back(&mut self, tx: &mut Tx) {
         if let Some(cancel) = &self.studio.busy {
             cancel.store(true, Ordering::Relaxed);
             self.studio.note = "Cancelling…".into();
         } else if self.studio.queue_only || self.studio.page == Page::Start {
+            self.studio.live = LivePreview::default();
             self.studio.open = false;
             self.studio.preview = None;
             self.status.clear();
@@ -198,17 +296,28 @@ impl State {
         self.studio_send(Work::Control(id, action.to_owned()));
     }
     pub fn studio_preview(&mut self, tx: &mut Tx) {
-        let Some(book) = self.selected.clone() else {
+        let Some(req) = self.preview_request() else {
             return;
         };
+        if self
+            .studio
+            .live
+            .prepared
+            .as_ref()
+            .is_some_and(|p| p.matches_request(&req))
+        {
+            self.studio.preview = self.studio.live.prepared.take();
+            self.studio.preview_page = 0;
+            self.studio.visual = false;
+            self.studio.proof = [None, None];
+            self.studio.show_changes = false;
+            self.studio.note.clear();
+            self.studio_page(Page::Preview, tx);
+            return;
+        }
+        self.studio.live = LivePreview::default();
         let flag = Flag::default();
         self.studio.busy = Some(flag.clone());
-        let req = Request {
-            book,
-            source: self.studio.source.clone(),
-            target: self.studio.target.clone(),
-            options: self.studio_settings(),
-        };
         self.studio_send(Work::Preview(req, flag));
         self.studio.note = "Preparing and checking your preview…".into();
         tx.focus("studio-back", true);
@@ -235,6 +344,16 @@ impl State {
 }
 
 pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
+    if let Work::Live(req, flag) = work {
+        if !flag.load(Ordering::Relaxed) {
+            render_live(db.prepare(&req, &flag).map(Box::new), 0, flag, ui);
+        }
+        return;
+    }
+    if let Work::LivePage(book, index, flag) = work {
+        render_live(Ok(book), index, flag, ui);
+        return;
+    }
     if let Work::Pump = work {
         pump(db, ui);
         return;
@@ -261,7 +380,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 "Showing text comparison"
             }
             .into();
-            tx.focus("studio-save", true);
+            tx.focus("compare", true);
             tx.instant();
         });
         return;
@@ -316,7 +435,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 pump_next = true;
                 "Queue updated".into()
             }
-            Work::Pump | Work::Render(..) => unreachable!(),
+            Work::Live(..) | Work::LivePage(..) | Work::Pump | Work::Render(..) => unreachable!(),
         })
     })();
     if completed && result.is_err() {
@@ -347,6 +466,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         if let Some(p) = preview {
             s.studio.preview = Some(p);
             s.studio.visual = false;
+            s.studio.show_changes = false;
             s.studio.proof = [None, None];
             s.studio.preview_page = 0
         }
@@ -359,7 +479,11 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             }
             if !note.is_empty() {
                 tx.announce(note.clone(), LiveRegion::Polite);
-                s.studio.note = note;
+                if page == Some(Page::Preview) {
+                    s.studio.note.clear();
+                } else {
+                    s.studio.note = note;
+                }
             }
             if let Some(id) = s.selected.clone() {
                 s.send(Job::Formats(id))

@@ -62,7 +62,8 @@ fn string(map: &Map<String, Value>, key: &str, max: usize) -> Result<Option<Stri
     match map.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => {
-            let s = s.trim();
+            // Whitespace is significant in literal searches and regular expressions.
+            let s = if key == "find" { s.as_str() } else { s.trim() };
             if s.chars().count() > max || s.chars().any(char::is_control) {
                 return Err(Error::Invalid);
             }

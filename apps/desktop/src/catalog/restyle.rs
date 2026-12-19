@@ -24,6 +24,11 @@ use std::{
 };
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
+/// Validate a single override with the same rules used when writing the book.
+pub fn valid_metadata_field(key: &str, value: &Value) -> bool {
+    options::Options::parse(&serde_json::json!({"metadata":{(key):value}})).is_ok()
+}
+
 const MAX_INPUT: usize = 64 << 20;
 const MAX_UNPACKED: u64 = 256 << 20;
 const MAX_ENTRIES: usize = 10_000;

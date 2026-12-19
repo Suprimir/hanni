@@ -1,6 +1,6 @@
 //! End-to-end conversion planning and publication.
 use serde::{Deserialize, Serialize};
-#[derive(Clone, Debug, Serialize, Deserialize, Default)]
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
 #[serde(default)]
 pub struct Request {
     pub book: String,
@@ -38,6 +38,12 @@ pub const PROFILES: &[(&str, &str, &str, u32, u32, bool)] = &[
     ("print", "Print", "pdf", 2480, 3508, false),
     ("custom", "Custom", "epub", 0, 0, false),
 ];
+
+/// Whether the conversion renders page images rather than rebuilding text.
+pub fn page_output(from: &str, to: &str, fixed_epub: bool) -> bool {
+    matches!(from, "cbz" | "cbr")
+        || (from == "pdf" && (matches!(to, "cbz" | "pdf") || to == "epub" && fixed_epub))
+}
 
 pub fn targets(from: &str) -> Vec<&'static str> {
     let mut formats = match from {
@@ -94,6 +100,9 @@ pub struct Prepared {
 }
 
 impl Prepared {
+    pub fn matches_request(&self, request: &Request) -> bool {
+        &self.request == request
+    }
     pub fn bytes(&self) -> &[u8] {
         &self.output
     }
@@ -242,10 +251,7 @@ impl Catalog {
         if fixed && let Some(percent) = opts["contrast"].as_f64() {
             opts["contrast"] = json!((1. + percent / 100.).clamp(0.2, 3.));
         }
-        let pages = fixed
-            && (to == "cbz"
-                || to == "pdf"
-                || to == "epub" && (from != "pdf" || opts["fixed"] == true));
+        let pages = page_output(from, to, opts["fixed"] == true);
         let mut before = if fixed || from == "txt" && std::str::from_utf8(&data).is_ok() {
             Some(quality::inspect(&data, from)?)
         } else {

@@ -265,6 +265,8 @@ fn normalization_quotes_and_find_replace() {
         smart(json!({"quotes":"straight","find":"Segundo","replace":"Tercero"}))
             .contains("Tercero")
     );
+    assert!(smart(json!({"find":"   ","replace":" "})).contains("Segundo parrafo  con"));
+    assert!(smart(json!({"find":"  con  ","replace":"+"})).contains("parrafo+espacios"));
     // Plain mode keeps the combining sequence.
     assert!(smart(json!({})).contains("Cafe\u{301}"));
     let regex = smart(

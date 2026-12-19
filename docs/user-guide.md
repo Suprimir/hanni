@@ -318,20 +318,43 @@ Choose **Formats** to read, export or
 reconvert a specific copy, review its history, send an AZW3 to Kindle on
 Linux or Windows, or remove a derivative. New conversions add copies to the edition.
 
-1. Choose the output or a device profile. Profiles suggest dimensions,
+![Conversion settings alongside a PDF preview](../apps/desktop/assets/conversion-workspace.webp)
+
+1. Choose **One book** or **Multiple books**, then select an **Output format**
+   or a **Device profile**. Profiles suggest dimensions,
    color and a destination. Adjust the settings and save a named preset.
-2. Customize appearance, cleanup, contents, images, metadata or PDF and
-   comic handling. For older TXT files, set the encoding under **Text cleanup**.
-   To rename an index entry, enter its exact heading and the replacement
-   under **Contents**, then choose **Rename**.
-3. **Preview** compares text, counts and warnings. **Compare rendered pages**
-   shows the local reader's interpretation; device pagination may differ.
-   Save the reviewed copy or press **Esc** to discard it. **Convert** sends
-   the job straight to the queue instead.
-4. **Convert multiple books** uses the original of each selected edition.
-   Existing outputs are skipped by default in this mode. Pausing stops the
-   current attempt; resuming starts it again. **Automatic conversions**
-   applies an opt-in rule to future imports of a given type.
+2. Select a section below the format to expand it. Each row summarizes
+   its current settings. Select it again or press **Esc** to collapse it.
+   **Reset** restores just that section. In a wide batch window, open
+   **Customize conversion** to adjust settings alongside the book list.
+   Sections follow the input, output and PDF mode. Changing formats keeps
+   your edits, but only applicable settings are checked and sent to each book.
+   - For reflowable EPUB or AZW3, choose **Appearance → Custom** for fonts,
+     spacing and colors. **Page layout** sets paper size, font size and
+     margins for printed PDF, DOCX and RTF.
+   - **Text cleanup** includes find and replace. Encoding is for TXT input.
+     For reflowable EPUB or AZW3, use **Contents → Edit chapter entries**
+     to rename headings.
+   - **Images** controls covers, dimensions and compression where supported.
+     Use **Page processing** for cropping or splitting fixed pages, and
+     **Volumes** to divide a CBZ into smaller archives.
+   - **Metadata** shows the fields the output can store. In a mixed batch,
+     counts indicate which settings apply to only some books. Before you
+     select any books, counts refer to all compatible titles.
+3. For one book, wide windows show a preview that updates after you stop
+   editing. Use **Previous** and **Next** to turn pages. If rendering is
+   unavailable, Hanni shows a text sample when possible. **Compare**
+   (**Preview** in narrow windows) opens the full comparison. Switch between
+   **Text** and **Rendered pages**; device pagination may differ. Review
+   warnings and expand **Conversion details** for change counts when available.
+   Save the reviewed copy or press **Esc** to discard it. **Convert to…**
+   sends the job straight to the queue instead.
+4. In **Multiple books**, choose compatible titles from the current library
+   view and queue them together. Each uses its original file. Changing the
+   output keeps compatible selections. Existing outputs are skipped by default.
+   Pausing stops the current attempt; resuming starts it again.
+
+For future imports of a given type, open **One book → Automatic conversions** and enable a rule.
 
 Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF.
 EPUB is the working format. Export to a different format can simplify
@@ -340,7 +363,7 @@ from a folder. CBZ/CBR can produce CBZ volumes, PDF, fixed EPUB and
 illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
 text. Rasterizing a PDF removes the selectable text layer.
 
-For scans choose a reflowable target and turn on OCR under **PDF & comics**.
+For scans choose a reflowable target and turn on OCR under **Text extraction**.
 Install Tesseract and the language models you need separately. For example,
 use the English and Spanish [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
 models (Apache-2.0). Set `TESSDATA_PREFIX` if your trained data is outside
