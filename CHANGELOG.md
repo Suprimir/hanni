@@ -8,12 +8,16 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Changed
 
+- Keep one opening screen until the first page is ready to read.
 - Find book conversions and Images to CBZ in the toolbar’s Convert menu.
   The queue button beside Add books shows progress and opens even when no
   book is selected.
 - Switch between one book and multiple books in the conversion workspace.
   Preview pages beside the settings for one book, or open a side panel
   beside a batch. Narrow windows show expandable sections inline.
+- Show the first conversion preview page while the remaining chapters are
+  counted. Reuse the layout engine for page turns within the same book
+  and revisit recent pages without rendering them again.
 - Show only applicable settings for the source, output and PDF mode. Mixed
   batches show how many books an option affects and apply it per book.
 - Navigate conversion settings by category, compare text or rendered pages

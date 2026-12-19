@@ -512,9 +512,7 @@ fn formats(s: &State, p: Theme, w: f32) -> El {
                             b.title.clone(),
                         );
                         s.studio.open = false;
-                        s.reading_busy = true;
-                        s.send(Job::Read(req));
-                        tx.instant()
+                        s.open_reading(req, tx);
                     }
                 })
                 .key(format!("read-file-{i}")),

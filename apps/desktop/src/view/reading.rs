@@ -351,6 +351,24 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
         .child(footer)
 }
 
+pub(super) fn opening(p: Theme, reader: Option<El>) -> El {
+    // Let the real viewport request its first frame, including the space
+    // needed for the toolbar and footer, without exposing provisional controls.
+    let message = col()
+        .key("reader-opening")
+        .absolute(0., 0.)
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .center()
+        .child(heading("Opening book…", 24., p));
+    col()
+        .w_full()
+        .h_full()
+        .children(reader.map(|view| view.inert().a11y_hidden()))
+        .child(message)
+}
+
 pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
     if let Some(l) = &r.layout
         && l.full
@@ -751,10 +769,6 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 .pixels_fit(frame, SurfaceFit::Fit)
                 .transition(rune::Transition::opacity()),
         );
-    } else {
-        surface = surface
-            .center()
-            .child(label("Preparing book…", 17., p.soft))
     }
     for (i, [x, y, w, h]) in l.tools.preview.iter().copied().enumerate() {
         surface = surface.child(

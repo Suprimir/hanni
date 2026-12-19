@@ -566,8 +566,7 @@ mod tests {
     use hanni_desktop::catalog::{Catalog, ImportOutcome};
     use rune::{Env, Runtime};
 
-    #[test]
-    fn auto_follows_the_window_without_overwriting_the_book_theme() {
+    fn reader_with_layout() -> (Reader, mpsc::Receiver<Value>) {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("sample.txt");
         std::fs::write(&file, "Chapter 1\n\nA walk by the river.").unwrap();
@@ -580,6 +579,56 @@ mod tests {
         let mut book = db.layout(&reader.book).unwrap();
         let (send, frames) = mpsc::channel();
         reader.layout = Some(Layout::new(&mut book, send));
+        (reader, frames)
+    }
+
+    #[test]
+    fn opening_stays_until_the_first_frame_and_uses_the_final_viewport() {
+        let (reader, frames) = reader_with_layout();
+        let state = State {
+            reading_busy: true,
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (480., 640.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        let opening = ui.presented("reader-opening").unwrap().0;
+        ui.update(|s, _| {
+            s.reading_busy = false;
+            s.reader = Some(reader);
+        });
+        ui.frame(0.);
+        ui.frame(0.);
+        assert_eq!(ui.presented("reader-opening").unwrap().0, opening);
+        assert!(
+            ui.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("book-page") && e.inert)
+        );
+        let request = frames.try_recv().unwrap();
+        ui.update(|s, tx| {
+            assert!(s.reading_key(&rune::Key::Right, tx));
+            let l = s.layout_mut().unwrap();
+            assert!(l.pending.is_none());
+            l.busy = false;
+            l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        });
+        ui.frame(0.);
+        ui.frame(0.);
+        assert!(ui.find("reader-opening").is_none());
+        let [_, _, w, h] = ui.presented("book-page").unwrap().0;
+        assert_eq!(request["w"], w as u32);
+        assert_eq!(request["h"], h as u32);
+        assert!(frames.try_recv().is_err());
+    }
+
+    #[test]
+    fn auto_follows_the_window_without_overwriting_the_book_theme() {
+        let (reader, frames) = reader_with_layout();
         let state = State {
             reader: Some(reader),
             ..State::default()
@@ -604,6 +653,10 @@ mod tests {
         ui.frame(0.);
         assert_eq!(frames.try_recv().unwrap()["style"][5], 0);
         ui.state.layout_mut().unwrap().busy = false;
+        ui.update(|s, _| {
+            s.layout_mut().unwrap().pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        });
+        ui.frame(0.);
         ui.click("reader-style");
         ui.frame(0.);
         ui.click("warm");
