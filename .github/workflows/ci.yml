@@ -143,7 +143,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
+            dbus-daemon python3-gi qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
             libqt6webenginecore6-bin libpoppler-qt6-dev libarchive-dev \
             fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
           pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6 libarchive libmtp glib-2.0

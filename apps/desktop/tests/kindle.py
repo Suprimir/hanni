@@ -1,4 +1,4 @@
-"""Run with python3 apps/desktop/tests/kindle.py on Linux with libmtp headers."""
+"""Run with python3 apps/desktop/tests/kindle.py on Linux with libmtp/GIO headers, dbus-run-session and PyGObject."""
 import hashlib
 import os
 import signal
@@ -10,12 +10,15 @@ here = Path(__file__).resolve().parent
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp) / "hanni-mtp"
     flags = subprocess.check_output(
-        ["pkg-config", "--cflags", "--libs", "libmtp", "glib-2.0"], text=True
+        ["pkg-config", "--cflags", "--libs", "libmtp", "gio-unix-2.0"], text=True
     ).split()
     usb = Path(tmp) / "usb"
     usb.mkdir()
-    subprocess.run(["cc", f'-DHANNI_USB_ROOT="{usb}"', here.parent / "src/kindle.c", here / "fake_mtp.c",
+    subprocess.run(["cc", f'-DHANNI_USB_ROOT="{usb}"', f'-DHANNI_SYS_ROOT="{tmp}"',
+                    here.parent / "src/kindle.c", here.parent / "src/kindle_kio.c", here / "fake_mtp.c",
                     "-o", exe, *flags], check=True)
+    subprocess.run(["dbus-run-session", "--", "/usr/bin/python3", here / "kindle_kio.py", exe, tmp],
+                   check=True)
     token, free = subprocess.check_output([exe, "probe"]).split()
     assert free == b"9999999"
 

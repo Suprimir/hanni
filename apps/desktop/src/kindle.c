@@ -1,5 +1,6 @@
 // Private Linux helper. One bounded MTP session per request. Keep libmtp's
 // diagnostics (which may include device identifiers) off the protocol pipe.
+#include "kindle_kio.h"
 #include <errno.h>
 #include <glib.h>
 #include <inttypes.h>
@@ -28,6 +29,27 @@ enum result {
 };
 static FILE *reply;
 
+struct reader {
+    LIBMTP_mtpdevice_t *native;
+    Kio *kio;
+    LIBMTP_devicestorage_t *storage;
+};
+
+static LIBMTP_file_t *list_files(struct reader *dev, uint32_t parent, gboolean *failed) {
+    if (dev->kio)
+        return kio_list(dev->kio, parent, failed);
+    LIBMTP_Clear_Errorstack(dev->native);
+    LIBMTP_file_t *files = LIBMTP_Get_Files_And_Folders(dev->native, dev->storage->id, parent);
+    *failed = LIBMTP_Get_Errorstack(dev->native) != NULL;
+    return files;
+}
+
+static int read_file(struct reader *dev, uint32_t id, uint64_t size, MTPDataPutFunc put, void *ctx) {
+    if (dev->kio)
+        return kio_read(dev->kio, id, size, put, ctx);
+    return LIBMTP_Get_File_To_Handler(dev->native, id, put, ctx, NULL, NULL);
+}
+
 static char *key(const char *name) {
     if (!name || !g_utf8_validate(name, -1, NULL))
         return NULL;
@@ -43,12 +65,12 @@ struct entry {
 
 // Enumerate only the requested directory. An ambiguous listing is not an
 // empty directory.
-static int lookup(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name, struct entry *out) {
+static int lookup(struct reader *dev, uint32_t parent, const char *name, struct entry *out) {
     g_autofree char *wanted = key(name);
     if (!wanted)
         return INVALID_INPUT;
-    LIBMTP_Clear_Errorstack(dev);
-    LIBMTP_file_t *f = LIBMTP_Get_Files_And_Folders(dev, dev->storage->id, parent);
+    gboolean failed;
+    LIBMTP_file_t *f = list_files(dev, parent, &failed);
     int status = OK;
     *out = (struct entry){0};
     while (f) {
@@ -65,7 +87,7 @@ static int lookup(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name, st
         LIBMTP_destroy_file_t(f);
         f = next;
     }
-    return LIBMTP_Get_Errorstack(dev) ? LIST : status;
+    return failed ? LIST : status;
 }
 
 struct compare {
@@ -118,7 +140,7 @@ static char *usb_serial(uint32_t bus, uint8_t number) {
 
 // A handle alone is not a persistent identity. Require the same reader,
 // destination, source, recent create receipt and a complete prefix readback.
-static char *journal_path(LIBMTP_mtpdevice_t *dev, const char *name, const char *serial) {
+static char *journal_path(struct reader *dev, const char *name, const char *serial) {
     if (!serial || strlen(serial) < 6 || strspn(serial, "0 ") == strlen(serial))
         return NULL;
     // The documents folder handle changes on USB reconnect. Only books are journaled.
@@ -159,10 +181,10 @@ static uint16_t supply(void *params, void *ctx, uint32_t requested, unsigned cha
     return LIBMTP_HANDLER_RETURN_OK;
 }
 
-static int clear_partial(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name,
+static int clear_partial(struct reader *dev, uint32_t parent, const char *name,
                          struct entry target, const unsigned char *data, size_t size,
                          const char *path, const char *digest) {
-    if (!path || !target.exact || target.id == UINT32_MAX || !target.size || target.size >= size)
+    if (!dev->native || !path || !target.exact || target.id == UINT32_MAX || !target.size || target.size >= size)
         return NAME_TAKEN;
     g_autofree char *expected = g_strdup_printf("%u:%s", target.id, digest);
     g_autofree char *record = NULL;
@@ -177,7 +199,7 @@ static int clear_partial(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *n
     if (dev->storage->FreeSpaceInBytes < size + 1048576)
         return FULL;
     struct compare c = {data, target.size, false};
-    if (LIBMTP_Get_File_To_Handler(dev, target.id, compare_chunk, &c, NULL, NULL) || c.left)
+    if (read_file(dev, target.id, target.size, compare_chunk, &c) || c.left)
         return UNCERTAIN;
     if (c.different)
         return NAME_TAKEN;
@@ -185,12 +207,12 @@ static int clear_partial(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *n
     if (lookup(dev, parent, name, &current) || current.id != target.id || current.folder ||
         !current.exact || current.size != target.size)
         return CHANGED;
-    if (LIBMTP_Delete_Object(dev, target.id) || lookup(dev, parent, name, &current) || current.id)
+    if (LIBMTP_Delete_Object(dev->native, target.id) || lookup(dev, parent, name, &current) || current.id)
         return UNCERTAIN;
     return OK;
 }
 
-static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *name,
+static int put_verified(struct reader *dev, uint32_t parent, const char *name,
                         const unsigned char *data, size_t size, LIBMTP_filetype_t type,
                         const char *digest, const char *serial) {
     struct entry target;
@@ -223,7 +245,8 @@ static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *na
         // The tested Paperwhite rejects SetObjectPropValue (rename). Issue
         // one create, never a second upload to the same name after failure.
         struct upload u = {file, data, 0, path, digest};
-        int sent = LIBMTP_Send_File_From_Handler(dev, supply, &u, file, NULL, NULL);
+        int sent = dev->kio ? kio_send(dev->kio, file, data)
+                            : LIBMTP_Send_File_From_Handler(dev->native, supply, &u, file, NULL, NULL);
         uint32_t created = file->item_id;
         LIBMTP_destroy_file_t(file);
         if (sent || !created || lookup(dev, parent, name, &target) || target.id != created ||
@@ -231,7 +254,7 @@ static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *na
             return UNCERTAIN;
     }
     struct compare c = {data, size, false};
-    if (LIBMTP_Get_File_To_Handler(dev, target.id, compare_chunk, &c, NULL, NULL) || c.left)
+    if (read_file(dev, target.id, target.size, compare_chunk, &c) || c.left)
         return UNCERTAIN;
     if (c.different)
         return existing ? NAME_TAKEN : UNCERTAIN;
@@ -240,7 +263,7 @@ static int put_verified(LIBMTP_mtpdevice_t *dev, uint32_t parent, const char *na
     return existing ? SAME : OK;
 }
 
-static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token, uint32_t bus,
+static int transfer(struct reader *dev, uint32_t docs, const char *token, uint32_t bus,
                     uint8_t number) {
     char expected[80], name[256], hash[80];
     if (!fgets(expected, sizeof expected, stdin) || !fgets(name, sizeof name, stdin) ||
@@ -282,8 +305,9 @@ static int transfer(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token, u
     g_autofree char *actual = g_compute_checksum_for_data(G_CHECKSUM_SHA256, data, size);
     if (strcmp(hash, actual))
         return INVALID_INPUT;
-    g_autofree char *serial = LIBMTP_Get_Serialnumber(dev);
-    if (!serial || !*serial) {
+    // KMTPd has no early create receipt: never journal or replace a partial via KIO.
+    g_autofree char *serial = dev->native ? LIBMTP_Get_Serialnumber(dev->native) : NULL;
+    if (dev->native && (!serial || !*serial)) {
         g_free(serial);
         serial = usb_serial(bus, number);
     }
@@ -344,20 +368,20 @@ static uint16_t hash_chunk(void *params, void *opaque, uint32_t len, unsigned ch
     *used = len;
     return LIBMTP_HANDLER_RETURN_OK;
 }
-static char *fingerprint(LIBMTP_mtpdevice_t *dev, uint32_t id, uint64_t size) {
+static char *fingerprint(struct reader *dev, uint32_t id, uint64_t size) {
     if (!size || size > 64 * 1024 * 1024 || !id || id == UINT32_MAX)
         return NULL;
     g_autoptr(GChecksum) sum = g_checksum_new(G_CHECKSUM_SHA256);
     struct fingerprint fp = {sum, size};
-    if (LIBMTP_Get_File_To_Handler(dev, id, hash_chunk, &fp, NULL, NULL) || fp.left)
+    if (read_file(dev, id, size, hash_chunk, &fp) || fp.left)
         return NULL;
     return g_strdup(g_checksum_get_string(sum));
 }
 
-static int inventory(LIBMTP_mtpdevice_t *dev, uint32_t docs, bool verify) {
-    LIBMTP_Clear_Errorstack(dev);
-    LIBMTP_file_t *f = LIBMTP_Get_Files_And_Folders(dev, dev->storage->id, docs);
-    int result = LIBMTP_Get_Errorstack(dev) ? LIST : OK;
+static int inventory(struct reader *dev, uint32_t docs, bool verify) {
+    gboolean failed;
+    LIBMTP_file_t *f = list_files(dev, docs, &failed);
+    int result = failed ? LIST : OK;
     size_t count = 0;
     while (f) {
         LIBMTP_file_t *next = f->next;
@@ -384,7 +408,7 @@ static int inventory(LIBMTP_mtpdevice_t *dev, uint32_t docs, bool verify) {
 
 // One confirmed document per request. Never trust a handle from an earlier
 // session alone, and never follow a name into another directory.
-static int remove_copy(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token) {
+static int remove_copy(struct reader *dev, uint32_t docs, const char *token) {
     char expected[80], name[256], hash[80], handle[32];
     if (!fgets(expected, sizeof expected, stdin) || !fgets(handle, sizeof handle, stdin) ||
         !fgets(hash, sizeof hash, stdin) || !fgets(name, sizeof name, stdin))
@@ -406,16 +430,15 @@ static int remove_copy(LIBMTP_mtpdevice_t *dev, uint32_t docs, const char *token
     if (lookup(dev, docs, name, &current) || current.folder || !current.exact || current.id != id ||
         current.size != target.size)
         return CHANGED;
-    if (LIBMTP_Delete_Object(dev, target.id) || lookup(dev, docs, name, &current) || current.id)
+    int removed = dev->kio ? kio_delete(dev->kio, target.id)
+                           : LIBMTP_Delete_Object(dev->native, target.id);
+    if (removed || lookup(dev, docs, name, &current) || current.id)
         return UNCERTAIN;
     fprintf(reply, "%s\n", actual);
     return OK;
 }
 
-static int session(LIBMTP_mtpdevice_t *dev, uint32_t bus, uint8_t number, const char *command) {
-    if (LIBMTP_Get_Storage(dev, 0) < 0 || !dev->storage || dev->storage->next ||
-        dev->storage->AccessCapability)
-        return STORAGE;
+static int session(struct reader *dev, uint32_t bus, uint8_t number, const char *command) {
     struct entry docs;
     if (lookup(dev, LIBMTP_FILES_AND_FOLDERS_ROOT, "documents", &docs) || !docs.id || !docs.folder)
         return LIST;
@@ -469,13 +492,26 @@ int main(int argc, char **argv) {
     // can kick a Paperwhite out of USB mode. Keep normal MTP teardown.
     const uint32_t reset_on_close = UINT32_C(0x10000000);
     chosen->device_entry.device_flags &= ~reset_on_close;
-    LIBMTP_mtpdevice_t *dev = LIBMTP_Open_Raw_Device_Uncached(chosen);
-    if (!dev) {
-        free(raw);
-        return BUSY;
+    struct reader reader = {.native = LIBMTP_Open_Raw_Device_Uncached(chosen)};
+    LIBMTP_devicestorage_t storage = {0};
+    int status = BUSY;
+    if (reader.native) {
+        if (LIBMTP_Get_Storage(reader.native, 0) < 0 || !reader.native->storage ||
+            reader.native->storage->next || reader.native->storage->AccessCapability) {
+            status = STORAGE;
+        } else {
+            reader.storage = reader.native->storage;
+            status = session(&reader, chosen->bus_location, chosen->devnum, argv[1]);
+        }
+        LIBMTP_Release_Device(reader.native);
+    } else {
+        reader.kio = kio_open(chosen->bus_location, chosen->devnum, &storage);
+        if (reader.kio) {
+            reader.storage = &storage;
+            status = session(&reader, chosen->bus_location, chosen->devnum, argv[1]);
+            kio_close(reader.kio);
+        }
     }
-    int status = session(dev, chosen->bus_location, chosen->devnum, argv[1]);
-    LIBMTP_Release_Device(dev);
     free(raw);
     fclose(reply);
     return status;

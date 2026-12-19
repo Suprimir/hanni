@@ -13,6 +13,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Changed
 
+- Connect to a Kindle already opened by KDE’s MTP service, or release its
+  GNOME Files mount from Hanni after confirmation.
 - Keep one opening screen until the first page is ready to read.
 - Find book conversions and Images to CBZ in the toolbar’s Convert menu.
   The queue button beside Add books shows progress and opens even when no

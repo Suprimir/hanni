@@ -132,6 +132,8 @@ LIBMTP_error_number_t LIBMTP_Detect_Raw_Devices(LIBMTP_raw_device_t **raw, int *
 LIBMTP_mtpdevice_t *LIBMTP_Open_Raw_Device_Uncached(LIBMTP_raw_device_t *raw) {
     if (raw->device_entry.device_flags != 0x08008106)
         abort();
+    if (scenario("kio"))
+        return NULL;
     return &device;
 }
 void LIBMTP_Release_Device(LIBMTP_mtpdevice_t *dev) {}

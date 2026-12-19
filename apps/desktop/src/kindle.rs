@@ -198,7 +198,7 @@ const MISSING: &str =
 #[cfg(windows)]
 const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and verify the device library before retrying. A partial copy will not be overwritten.";
 #[cfg(not(windows))]
-const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and retry the same book and filename within 24 hours. Hanni checks for a complete copy or restarts a matching interrupted upload.";
+const INTERRUPTED: &str = "Could not verify the transfer. Reconnect and verify the device library. For direct USB transfers, retry the same book and filename within 24 hours. KDE keeps incomplete copies as conflicts.";
 
 fn command() -> Result<Command, String> {
     let command = Command::new(helper()?);
