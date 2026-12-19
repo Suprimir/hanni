@@ -15,6 +15,9 @@ int main(int argc, char **argv) {
     alarm(12);
     g_autofree char *device = g_strconcat("/dev/bus/usb/", argv[2], NULL);
     g_autoptr(GVolumeMonitor) monitor = g_volume_monitor_get();
+    // GVfs links MTP volumes to their shadow mounts in an idle callback.
+    while (g_main_context_iteration(NULL, FALSE))
+        ;
     g_autolist(GVolume) volumes = g_volume_monitor_get_volumes(monitor);
     g_autoptr(GMount) match = NULL;
     for (GList *it = volumes; it; it = it->next) {
