@@ -31,7 +31,7 @@ Hanni is in **alpha**. Try it with a separate library and a few DRM-free books f
 
 | Platform | How to try Hanni |
 | --- | --- |
-| Linux x86-64 | [Build from source](#build-on-linux). This is the primary desktop platform. |
+| Linux x86-64 | [Build from source](#build-on-linux). [Experimental AppImage](docs/appimage.md) for x86-64. |
 | Windows x86-64 | Use the per-user setup `.exe` when available, or extract the entire portable ZIP. [Windows instructions](docs/windows.md). |
 | macOS | CI builds the Rust binaries and tests the core. The desktop, renderers and VoiceOver still need hands-on testing. |
 
