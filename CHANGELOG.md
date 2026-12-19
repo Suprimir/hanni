@@ -6,6 +6,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Install Hanni on Windows x86-64 for the current user, with a Start menu
+  entry and optional desktop shortcut. The portable ZIP is still available.
+
 ### Changed
 
 - Keep one opening screen until the first page is ready to read.

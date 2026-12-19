@@ -33,7 +33,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Render notes and verify both CI artifacts
+      - name: Render notes and verify CI artifacts
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
@@ -62,4 +62,4 @@ jobs:
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
             --title "Hanni $VERSION" --notes-file notes.md "${flags[@]}" \
-            dist/*.tar.gz dist/*.zip dist/SHA256SUMS
+            dist/*.tar.gz dist/*.zip dist/*.exe dist/SHA256SUMS
