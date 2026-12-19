@@ -6,6 +6,12 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Changed
+
+- Find book conversions and Images to CBZ in the toolbar’s Convert menu.
+  The queue button beside Add books shows progress and opens even when no
+  book is selected.
+
 ## [0.12.0-alpha.1] - 2026-12-17
 
 This first public preview brings the library, reader and converter together.

@@ -51,6 +51,11 @@ pub struct Studio {
     pub proof: [Option<(rune::Pixels, usize)>; 2],
     pub visual: bool,
     pub jobs: Vec<Task>,
+    pub queue_only: bool,
+    // Keep completed items in the denominator until this run ends.
+    run: HashSet<String>,
+    remaining: usize,
+    pub paused: bool,
     pub batch: HashSet<String>,
     pub note: String,
     pub busy: Option<Flag>,
@@ -60,6 +65,30 @@ pub struct Studio {
     pub chapter_input: TextEdit,
     pub chapter_name: TextEdit,
 }
+impl Studio {
+    fn update_jobs(&mut self, jobs: Vec<Task>) {
+        self.remaining = 0;
+        self.paused = true;
+        for job in &jobs {
+            if matches!(job.state.as_str(), "pending" | "running" | "paused") {
+                self.remaining += 1;
+                self.paused &= job.state == "paused";
+                if !self.run.contains(&job.id) {
+                    self.run.insert(job.id.clone());
+                }
+            }
+        }
+        if self.remaining == 0 {
+            self.run.clear();
+        }
+        self.jobs = jobs;
+    }
+
+    pub fn run_progress(&self) -> (usize, usize) {
+        (self.run.len() - self.remaining, self.run.len())
+    }
+}
+
 pub enum Work {
     Refresh,
     Preview(Request, Flag),
@@ -86,10 +115,20 @@ impl State {
             options: json!({}),
             active: self.studio.active.take(),
             jobs: std::mem::take(&mut self.studio.jobs),
+            run: std::mem::take(&mut self.studio.run),
+            remaining: self.studio.remaining,
+            paused: self.studio.paused,
             ..Default::default()
         };
         self.studio_send(Work::Refresh);
         self.studio_page(Page::Start, tx);
+    }
+    pub fn open_queue(&mut self, tx: &mut Tx) {
+        self.studio.open = true;
+        self.studio.queue_only = true;
+        self.studio.note.clear();
+        self.studio_send(Work::Refresh);
+        self.studio_page(Page::Queue, tx);
     }
     pub fn studio_page(&mut self, page: Page, tx: &mut Tx) {
         self.studio.page = page;
@@ -109,11 +148,18 @@ impl State {
         if let Some(cancel) = &self.studio.busy {
             cancel.store(true, Ordering::Relaxed);
             self.studio.note = "Cancelling…".into();
-        } else if self.studio.page == Page::Start {
+        } else if self.studio.queue_only || self.studio.page == Page::Start {
             self.studio.open = false;
             self.studio.preview = None;
             self.status.clear();
-            tx.focus("book-more", true);
+            tx.focus(
+                if self.studio.queue_only {
+                    "queue"
+                } else {
+                    "book-more"
+                },
+                true,
+            );
         } else {
             self.studio.preview = None;
             self.studio.note.clear();
@@ -287,7 +333,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             s.refresh()
         }
         if let Ok(list) = jobs {
-            s.studio.jobs = list
+            s.studio.update_jobs(list)
         }
         if let Ok(list) = profiles {
             s.studio.profiles = list
@@ -333,7 +379,7 @@ fn pump(db: &mut Catalog, ui: &AppHandle<State>) {
         let jobs = db.jobs();
         ui.update(move |s, tx| {
             if let Ok(list) = jobs {
-                s.studio.jobs = list
+                s.studio.update_jobs(list)
             }
             if let Err(e) = next {
                 s.status = e.to_string();
@@ -349,7 +395,7 @@ fn pump(db: &mut Catalog, ui: &AppHandle<State>) {
     ui.update(move |s, tx| {
         s.studio.active = Some(active);
         if let Ok(list) = list {
-            s.studio.jobs = list
+            s.studio.update_jobs(list)
         }
         tx.instant();
     });
@@ -376,7 +422,7 @@ fn pump(db: &mut Catalog, ui: &AppHandle<State>) {
         s.studio.active = None;
         s.studio.seconds = started.elapsed().as_secs_f64();
         if let Ok(list) = list {
-            s.studio.jobs = list
+            s.studio.update_jobs(list)
         }
         if let Ok(list) = books {
             s.replace_books(list);
@@ -399,4 +445,36 @@ fn pump(db: &mut Catalog, ui: &AppHandle<State>) {
         }
         tx.instant();
     });
+}
+
+#[test]
+fn queue_progress_excludes_previous_runs() {
+    let task = |id: &str, state: &str| Task {
+        id: id.into(),
+        state: state.into(),
+        request: Request::default(),
+        title: String::new(),
+        message: String::new(),
+    };
+    let mut studio = Studio::default();
+    studio.update_jobs(vec![
+        task("old", "done"),
+        task("a", "running"),
+        task("b", "pending"),
+    ]);
+    assert_eq!(studio.run_progress(), (0, 2));
+    studio.update_jobs(vec![
+        task("old", "done"),
+        task("a", "done"),
+        task("b", "paused"),
+    ]);
+    assert_eq!(studio.run_progress(), (1, 2));
+    assert!(studio.paused);
+    studio.update_jobs(vec![task("b", "running")]);
+    assert_eq!(studio.run_progress(), (1, 2));
+    assert!(!studio.paused);
+    studio.update_jobs(vec![task("b", "failed")]);
+    assert_eq!(studio.run_progress(), (0, 0));
+    studio.update_jobs(vec![task("b", "pending")]);
+    assert_eq!(studio.run_progress(), (0, 1));
 }

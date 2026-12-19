@@ -151,13 +151,92 @@ fn theme_icon(theme: crate::appearance::Appearance) -> &'static rune::Icon {
     }
 }
 
-fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
+fn queue_button(s: &State, p: Theme) -> El {
+    use rune::{LineCap::Round, Path, Shape, canvas};
+    use std::f32::consts::{FRAC_PI_2, TAU};
+
+    let c = &s.studio;
+    let (finished, total) = c.run_progress();
+    let mut name = "Conversion queue".to_owned();
+    let mut icon = Shape::new();
+    if total == 0 {
+        icon = icon.stroke_svg(
+            "M5 7h1 M10 7h13 M5 14h1 M10 14h13 M5 21h1 M10 21h9",
+            2.,
+            Round,
+            p.ink,
+        );
+    } else {
+        name = format!("Conversion queue, {finished} of {total} finished");
+        let arc = |fraction| Path::arc([14., 14.], 12., -FRAC_PI_2, TAU * fraction - FRAC_PI_2);
+        icon = icon.stroke_path(&arc(1.), 2., Round, p.line);
+        let color = if c.paused { p.rust } else { p.accent };
+        if finished > 0 {
+            icon = icon.stroke_path(&arc(finished as f32 / total as f32), 2.5, Round, color);
+        }
+        if c.paused {
+            name.push_str(", paused");
+            icon = icon.stroke_svg("M11 10v8 M17 10v8", 2.5, Round, color);
+        } else {
+            icon = icon.stroke_svg("M9 10h10 M9 14h10 M9 18h6", 2., Round, color);
+        }
+    }
+    button("queue", &name, p, State::open_queue)
+        .help(name)
+        .w(36.)
+        .px(0.)
+        .child(canvas(icon).size(28., 28.))
+}
+
+fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
+    let small = w < 510.;
+    let gap = if small { 4. } else { 10. };
+    let trigger = row()
+        .key("conversions")
+        .role("button")
+        .label("Convert")
+        .help("Convert")
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
+        .h(36.)
+        .px(if small { 5. } else { 10. })
+        .radius(5.)
+        .center()
+        .fill(if s.conversion_menu.is_open() {
+            p.selected
+        } else {
+            p.paper
+        })
+        .hover(p.selected)
+        .child(label(if small { "⇄ ▾" } else { "Convert ▾" }, 15., p.ink));
+    let menu = rune_kit::Menu::new("conversion-menu")
+        .label("Convert")
+        .trigger(trigger)
+        .open_state(&s.conversion_menu, |s: &mut State| &mut s.conversion_menu)
+        .standard()
+        .min_width(220.)
+        .item(
+            rune_kit::MenuItem::new("Convert books…")
+                .key("convert-books")
+                .shortcut("Ctrl+G")
+                .disabled(s.current().is_none() || s.edit.is_some())
+                .on_select_tx(State::start_studio),
+        )
+        .item(
+            rune_kit::MenuItem::new("Images to CBZ…")
+                .key("folder-cbz")
+                .on_select_tx(studio::folder),
+        )
+        .surface_fill(p.paper)
+        .border_color(p.line)
+        .build(&Kit::neutral(p.dark), layer);
     let mut bar = row()
         .w_full()
         .h(67.)
         .center_y()
-        .gap(12.)
-        .pr(14.)
+        .gap(gap)
+        .pr(if small { 4. } else { 14. })
         .fill(p.paper);
     if rail > 0. {
         bar = bar.child(
@@ -177,6 +256,8 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
                 s.show_filters = !s.show_filters;
                 s.inspect = false
             })
+            .w(36.)
+            .px(0.)
             .child(label("☰", 21., p.ink)),
         )
     }
@@ -193,7 +274,9 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
         } else {
             "Search books, authors, tags…"
         })
-        .width(Some((w - rail - 260.).clamp(80., 470.)))
+        .width(Some(
+            (w - rail.max(36.) - if small { 214. } else { 360. }).clamp(54., 470.),
+        ))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {
             s.inspect = false;
@@ -205,6 +288,8 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
         .key("search");
     bar.child(search)
         .child(el().grow(1.))
+        .child(menu)
+        .child(queue_button(s, p))
         .child(primary(
             "add",
             if w < 510. { "+ Add" } else { "+ Add books" },
@@ -223,6 +308,8 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32) -> El {
                     rune::LiveRegion::Polite,
                 );
             })
+            .w(36.)
+            .px(0.)
             .help(hint)
             .child(rune::icon(theme_icon(theme), 21.).color(p.ink)),
         )
@@ -363,24 +450,6 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             );
         }
     }
-    body = body
-        .child(el().h(10.))
-        .child(el().h(1.).fill(p.line))
-        .child(label("Conversions", 13., p.soft).pl(10.));
-    if s.current().is_some() {
-        body = body
-            .child(action(
-                "conversions",
-                "Convert books…",
-                p,
-                State::start_studio,
-            ))
-            .child(action("queue", "Queue", p, |s, tx| {
-                s.start_studio(tx);
-                s.studio_page(crate::studio::Page::Queue, tx)
-            }));
-    }
-    body = body.child(action("folder-cbz", "Images to CBZ…", p, studio::folder));
     if !authors.is_empty() {
         body = body
             .child(el().h(12.))
@@ -1792,7 +1861,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(p.paper)
-        .child(toolbar(s, p, width, rail))
+        .child(toolbar(s, p, width, rail, &mut layer))
         .child(el().h(1.).fill(p.line))
         .child(content)
         .child(el().h(1.).fill(p.line))
@@ -1825,4 +1894,45 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                 }),
         )
         .children(layer)
+}
+
+#[test]
+fn conversion_toolbar_without_a_selection() {
+    use rune::{Env, Runtime};
+    for width in [320., 510., 800., 1200.] {
+        let mut rt = Runtime::new(
+            State::default(),
+            library,
+            (width, 700.),
+            Env::new(false, 1.),
+        );
+        rt.frame(0.);
+        let rect = |rt: &Runtime<State>, key: &str| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.key.as_deref() == Some(key))
+                .unwrap_or_else(|| panic!("missing {key}"))
+                .target
+        };
+        let click = |rt: &mut Runtime<State>, key: &str| {
+            let [x, y, w, h] = rect(rt, key);
+            let (x, y) = (x + w / 2., y + h / 2.);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            for _ in 0..4 {
+                rt.frame(0.1);
+            }
+        };
+        let theme = rect(&rt, "theme");
+        assert!(theme[0] + theme[2] <= width, "{width} {theme:?}");
+        click(&mut rt, "queue");
+        assert!(rt.state.studio.open && rt.state.studio.queue_only);
+        click(&mut rt, "studio-back");
+        assert!(!rt.state.studio.open);
+        click(&mut rt, "conversion-menu-trigger");
+        assert!(rt.state.conversion_menu.is_open());
+        click(&mut rt, "folder-cbz");
+        assert!(!rt.state.conversion_menu.is_open());
+    }
 }
