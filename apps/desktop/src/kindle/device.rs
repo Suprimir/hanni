@@ -180,12 +180,16 @@ pub struct Panel {
     pub only_remote: bool,
     pub stop: Option<Arc<AtomicBool>>,
     pub note: String,
+    pub mounted: Option<Task>,
     pub results: Vec<(String, String)>,
     pub show_status: bool,
 }
 impl Panel {
     pub fn usb_changed(&mut self, usb: super::usb::Presence) {
         self.usb = usb;
+        if self.mounted.take().is_some() {
+            self.note = message(Some(6), false).into();
+        }
         self.snapshot = None;
         self.marked.clear();
         if self.open && self.stop.is_none() {
@@ -246,6 +250,7 @@ pub enum Task {
 pub struct Work {
     usb: super::usb::Presence,
     task: Task,
+    release: bool,
     books: Vec<LibraryBook>,
     stems: HashMap<String, String>,
     files: Vec<Document>,
@@ -267,6 +272,7 @@ impl State {
         if self.device.stop.is_some() {
             return;
         }
+        self.device.mounted = None;
         self.device.page = page;
         self.device.filter = TextEdit::default();
         self.device.note.clear();
@@ -289,6 +295,7 @@ impl State {
             self.device.page = Page::Device;
             tx.focus("device-search", true);
         } else {
+            self.device.mounted = None;
             self.device.open = false;
             self.device.marked.clear();
             self.status.clear();
@@ -303,7 +310,15 @@ impl State {
         }
         tx.instant();
     }
+    pub fn connect_device(&mut self, tx: &mut Tx) {
+        if let Some(task) = self.device.mounted.take() {
+            self.begin_task(task, true, tx);
+        }
+    }
     pub fn device_task(&mut self, task: Task, tx: &mut Tx) {
+        self.begin_task(task, false, tx);
+    }
+    fn begin_task(&mut self, task: Task, release: bool, tx: &mut Tx) {
         let d = &mut self.device;
         if d.stop.is_some() {
             return;
@@ -349,6 +364,7 @@ impl State {
         self.send(Job::Device(Work {
             usb,
             task,
+            release,
             stems,
             books,
             files,
@@ -398,6 +414,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let Work {
         usb,
         task,
+        release,
         stems,
         books,
         files,
@@ -405,6 +422,38 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         stop,
     } = work;
     let stopped = || stop.load(Ordering::Relaxed);
+    // Never replay a write or removal as part of a desktop handoff.
+    if matches!(task, Task::Scan(_) | Task::Prepare) && !stopped() {
+        let result = super::mounted(&usb, release);
+        if !matches!(result, Ok(false)) {
+            ui.update(move |s, tx| {
+                let d = &mut s.device;
+                d.stop = None;
+                d.snapshot = None;
+                d.note = if usb != d.usb {
+                    message(Some(6), false).into()
+                } else if let Err(error) = result {
+                    error
+                } else if stop.load(Ordering::Relaxed) {
+                    "Stopped.".into()
+                } else {
+                    d.mounted = Some(task);
+                    super::MOUNTED.into()
+                };
+                tx.announce(d.note.clone(), LiveRegion::Polite);
+                tx.focus(
+                    if d.mounted.is_some() {
+                        "device-connect"
+                    } else {
+                        "device-back"
+                    },
+                    true,
+                );
+                tx.instant();
+            });
+            return;
+        }
+    }
     let mut results = Vec::new();
     let mut done = Vec::new();
     let mut failure = None;
@@ -641,6 +690,60 @@ mod tests {
         }
         // Rendering the book may request its cover, never an MTP operation.
         assert!(jobs.try_iter().all(|job| matches!(job, Job::Cover(_))));
+    }
+
+    #[test]
+    fn desktop_handoff_requires_confirmation_for_the_same_reader() {
+        use super::super::usb::Presence;
+        use rune::{Env, Runtime};
+        let (send, jobs) = std::sync::mpsc::channel();
+        let reader = Presence::One("001/003".into());
+        let state = State {
+            ready: true,
+            jobs: Some(send),
+            device: Panel {
+                open: true,
+                page: Page::Device,
+                usb: reader.clone(),
+                mounted: Some(Task::Scan(true)),
+                ..Panel::default()
+            },
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1024., 768.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        assert!(
+            ui.elements()
+                .iter()
+                .any(|e| e.key.as_deref() == Some("device-connect"))
+        );
+        ui.update(|s, tx| {
+            s.close_device(tx);
+            s.connect_device(tx);
+        });
+        assert!(jobs.try_recv().is_err());
+        ui.update(|s, tx| {
+            s.device.open = true;
+            s.device.mounted = Some(Task::Scan(true));
+            s.usb_changed(Presence::One("001/004".into()), tx);
+            s.connect_device(tx);
+        });
+        assert!(jobs.try_recv().is_err());
+        ui.update(|s, tx| {
+            s.usb_changed(reader.clone(), tx);
+            s.device.mounted = Some(Task::Scan(true));
+            s.connect_device(tx);
+            s.connect_device(tx);
+        });
+        assert!(matches!(jobs.try_recv(), Ok(Job::Device(Work {
+            usb, release: true, task: Task::Scan(true), ..
+        })) if usb == reader));
+        assert!(jobs.try_recv().is_err());
     }
 
     #[test]

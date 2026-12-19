@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+pub(crate) use linux::current;
+#[cfg(target_os = "linux")]
 pub use linux::watch;
 #[cfg(windows)]
 mod windows;

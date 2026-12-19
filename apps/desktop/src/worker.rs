@@ -306,6 +306,10 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         if let Some(k) = s.kindle.as_mut() {
                             let focus = match &phase {
                                 Phase::Ready { .. } => "kindle-name",
+                                Phase::Mounted(_) => {
+                                    tx.announce(crate::kindle::MOUNTED, rune::LiveRegion::Polite);
+                                    "kindle-retry"
+                                }
                                 Phase::Failed(_) => "kindle-retry",
                                 _ => "kindle-close",
                             };

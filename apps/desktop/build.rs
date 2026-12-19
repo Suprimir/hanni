@@ -75,6 +75,22 @@ fn main() {
         .status()
         .expect("compile Kindle helper");
     assert!(status.success(), "failed to build Kindle helper");
+    // GVfs must load modules from the host, outside the bundled MTP runtime.
+    println!("cargo:rerun-if-changed=src/kindle_gvfs.c");
+    let gvfs = out.with_file_name("hanni-gvfs");
+    let flags = Command::new("pkg-config")
+        .args(["--cflags", "--libs", "gio-2.0"])
+        .output()
+        .expect("query GIO flags");
+    assert!(flags.status.success(), "GIO development files required");
+    let status = Command::new(env::var_os("CC").unwrap_or_else(|| "cc".into()))
+        .args(["-std=gnu11", "-O2", "-Wall", "-Wextra", "-o"])
+        .arg(gvfs)
+        .arg("src/kindle_gvfs.c")
+        .args(String::from_utf8(flags.stdout).unwrap().split_whitespace())
+        .status()
+        .expect("compile GVfs helper");
+    assert!(status.success(), "failed to build GVfs helper");
     println!("cargo:rustc-env=HANNI_MTP_BUILD={}", out.display());
 }
 

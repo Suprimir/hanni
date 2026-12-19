@@ -55,7 +55,7 @@ jobs:
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
           cp target/release/hanni-{desktop,convert,document,kindle-book} \
-            "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+            "$helpers"/hanni-{layout,print,pdf,comic,mtp,gvfs} LICENSE build/hanni/
           python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
       - name: Package and smoke test
         run: bash .github/scripts/appimage.sh
@@ -174,7 +174,7 @@ jobs:
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
           cp target/release/hanni-{desktop,convert,document,kindle-book} \
-            "$helpers"/hanni-{layout,print,pdf,comic,mtp} LICENSE build/hanni/
+            "$helpers"/hanni-{layout,print,pdf,comic,mtp,gvfs} LICENSE build/hanni/
           id=$(cat apps/desktop/app-id)
           cp "apps/desktop/assets/$id.desktop" apps/desktop/assets/hanni.svg build/hanni/
           build/hanni/hanni-convert --help

@@ -11,7 +11,7 @@ id=$(cat apps/desktop/app-id)
 mkdir "$dir"
 : > "$here/dependencies.txt"
 mkdir -p "$bin" "$lib/hanni" "$qt"/{libexec,plugins,translations} "$dir/usr/share/doc/hanni"
-cp build/hanni/hanni-{desktop,convert,document,kindle-book} "$bin/"
+cp build/hanni/hanni-{desktop,convert,document,kindle-book,gvfs} "$bin/"
 cp build/hanni/{LICENSE,THIRD_PARTY.md,rust-notices.zip} "$dir/usr/share/doc/hanni/"
 cp "apps/desktop/assets/$id.desktop" "$dir/"
 cp apps/desktop/assets/hanni.svg "$dir/$id.svg"

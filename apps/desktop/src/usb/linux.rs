@@ -39,6 +39,10 @@ fn scan(root: &Path) -> io::Result<Presence> {
     Ok(found)
 }
 
+pub(crate) fn current() -> Presence {
+    scan(Path::new("/sys/bus/usb/devices")).unwrap_or_default()
+}
+
 fn subscribe() -> io::Result<File> {
     // SAFETY: socket takes scalar arguments. A successful descriptor is new
     // and is transferred exactly once to File, including on bind failure.
