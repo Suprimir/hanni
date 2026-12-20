@@ -6,6 +6,7 @@ use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
     Organize(crate::organize::Work),
+    Collection(crate::organize::CollectionAction, String),
     Studio(crate::studio::Work),
     Formats(String),
     Images(PathBuf, PathBuf),
@@ -64,6 +65,7 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         #[cfg(target_os = "linux")]
         Job::Drives | Job::Unmount(_) => unreachable!(),
         Job::Organize(_)
+        | Job::Collection(..)
         | Job::Studio(_)
         | Job::Images(..)
         | Job::Formats(_)
@@ -154,6 +156,13 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         let _ = child.wait();
                     }
                     return;
+                }
+                Ok(Job::Collection(action, name)) => {
+                    let result = action.apply(&mut db, &name);
+                    let books = db.library_books();
+                    ui.update(move |s, tx| {
+                        action.finish(s, tx, name, result, books);
+                    });
                 }
                 Ok(Job::Organize(work)) => crate::organize::execute(&mut db, work, &ui),
                 Ok(Job::Studio(work @ crate::studio::Work::Live { defer: true, .. })) => {

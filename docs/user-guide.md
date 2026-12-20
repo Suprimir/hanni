@@ -84,6 +84,13 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 
 ### Organize your library (Ctrl+O)
 
+Right-click a book in **List** or **Covers** and choose **Add to collection**.
+Pick a collection, or choose **Create collection…**, enter a name and select
+**Create and add**. A check mark identifies collections that already contain
+the book. Right-click a collection in the sidebar and choose **Rename collection…**
+to update its name for all its books. Use **Review last edit for undo** in
+**Organize library** to reverse a change.
+
 Select an edition, open **Organize library** and choose **Edit metadata**.
 Use comma-separated names for tags and collections. A book can belong to
 several collections. Reading status is your own label, independent of the

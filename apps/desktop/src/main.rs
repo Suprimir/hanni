@@ -283,6 +283,9 @@ struct State {
     reading_busy: bool,
     book_menu: rune_kit::MenuState,
     book_context: rune_kit::MenuState,
+    collection_context: rune_kit::MenuState,
+    collection_target: (String, String),
+    collection_dialog: Option<organize::CollectionDialog>,
     context_point: (f32, f32),
     conversion_menu: rune_kit::MenuState,
     format_picker: rune_kit::SelectState,
@@ -554,6 +557,8 @@ fn main() {
         on_key: Some(|s: &mut State, e, tx| {
             if s.book_menu.is_open()
                 || s.book_context.is_open()
+                || s.collection_context.is_open()
+                || s.collection_dialog.is_some()
                 || s.conversion_menu.is_open()
                 || s.studio.outputs.is_open()
             {
