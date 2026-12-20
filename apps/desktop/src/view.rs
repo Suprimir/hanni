@@ -268,10 +268,17 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         theme.label(),
         theme.next().label()
     );
+    let in_collection = matches!(s.filter, Filter::Collection(_));
     let search = TextInput::new(&s.search)
-        .label("Search books, authors, tags…")
+        .label(if in_collection {
+            "Search this collection"
+        } else {
+            "Search books, authors, tags…"
+        })
         .placeholder(if w < 600. {
             "Search"
+        } else if in_collection {
+            "Search this collection…"
         } else {
             "Search books, authors, tags…"
         })
@@ -340,9 +347,12 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
                     Sort::Title
                 };
                 s.reverse = false;
-                if f == Filter::All {
+                if matches!(f, Filter::All | Filter::Collection(_))
+                    || matches!(s.filter, Filter::Collection(_))
+                {
                     s.search = TextEdit::default();
                 }
+                s.pending_details = None;
                 s.filter = f.clone();
                 s.show_filters = false;
                 s.inspect = false;
@@ -380,48 +390,39 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             .description("Organize library · Ctrl O")
             .border(1., p.line),
     );
-    for (kind, items) in [
-        (
-            "Smart shelves",
-            s.shelves.iter().take(6).cloned().collect::<Vec<_>>(),
-        ),
-        (
-            "Collections",
-            s.collections
-                .iter()
-                .map(|(name, n)| {
-                    (
-                        format!("{name}  ·  {n}"),
-                        organize::tag_term("collection", name),
-                    )
-                })
-                .collect(),
-        ),
-    ] {
-        if items.is_empty() {
-            continue;
-        }
+    if !s.shelves.is_empty() {
         body = body
             .child(el().h(7.))
-            .child(label(kind, 13., p.soft).pl(10.));
-        for (i, (name, q)) in items.into_iter().enumerate() {
-            let on = s.search.text == q && s.filter == Filter::All;
-            let mut entry = button("quick-shelf", &name, p, move |s, tx| {
-                s.use_query(q.clone(), Sort::Title, tx)
-            })
-            .child(label(name, 14., p.ink).min_w(0.).shrink().grow(1.))
-            .key(format!("{kind}-{i}"))
-            .fill(if on { p.selected } else { p.rail });
-            if kind == "Collections" {
-                let old = s.collections[i].0.clone();
-                entry = entry.on_secondary_press(move |s: &mut State, point, _| {
-                    s.pending_details = None;
-                    s.collection_target = (format!("Collections-{i}"), old.clone());
-                    s.context_point = (point.x, point.y);
-                    s.collection_context.open();
-                });
-            }
-            body = body.child(entry);
+            .child(label("Smart shelves", 13., p.soft).pl(10.));
+        for (i, (name, q)) in s.shelves.iter().take(6).enumerate() {
+            let on = s.filter == Filter::All && s.search.text == *q;
+            let q = q.clone();
+            body = body.child(
+                button("quick-shelf", name, p, move |s, tx| {
+                    s.use_query(q.clone(), Sort::Title, tx)
+                })
+                .child(label(name, 14., p.ink).min_w(0.).shrink().grow(1.))
+                .key(format!("Smart shelves-{i}"))
+                .fill(if on { p.selected } else { p.rail }),
+            );
+        }
+    }
+    if !s.collections.is_empty() {
+        body = body
+            .child(el().h(7.))
+            .child(label("Collections", 13., p.soft).pl(10.));
+        for (i, (name, n)) in s.collections.iter().enumerate() {
+            let old = name.clone();
+            body = body.child(
+                entry(Filter::Collection(name.clone()), *n)
+                    .key(format!("Collections-{i}"))
+                    .on_secondary_press(move |s: &mut State, point, _| {
+                        s.pending_details = None;
+                        s.collection_target = (format!("Collections-{i}"), old.clone());
+                        s.context_point = (point.x, point.y);
+                        s.collection_context.open();
+                    }),
+            );
         }
     }
     #[cfg(any(target_os = "linux", windows))]
@@ -583,6 +584,22 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
         );
     }
     menu = menu.item(collections::submenu(s, b));
+    if let Filter::Collection(name) = &s.filter {
+        let id = b.id.clone();
+        let name = name.clone();
+        menu = menu.item(
+            MenuItem::new("Remove from collection")
+                .key("remove-from-collection")
+                .icon(&rune_kit::glyphs::MINUS)
+                .help(format!("Remove from “{name}” and keep in All books"))
+                .on_select(move |s: &mut State| {
+                    s.send(Job::Collection(
+                        crate::organize::CollectionAction::Remove(id.clone()),
+                        name.clone(),
+                    ))
+                }),
+        );
+    }
     book_actions(menu.separator(), p).build_overlay(&Kit::neutral(p.dark), layer);
 }
 
@@ -835,17 +852,24 @@ fn center(s: &State, p: Theme, w: f32) -> El {
             .iter()
             .find(|(_, q)| q == &s.search.text)
             .map(|(n, _)| n.as_str())
-            .or_else(|| {
-                s.collections
-                    .iter()
-                    .find(|(n, _)| organize::tag_term("collection", n) == s.search.text)
-                    .map(|(n, _)| n.as_str())
-            })
             .unwrap_or("Search results")
     } else {
         s.filter.name()
     };
-    let mut head = row().h(65.).center_y().px(14.).gap(6.).child(
+    let mut head = row().h(65.).center_y().px(14.).gap(6.);
+    if matches!(s.filter, Filter::Collection(_)) {
+        head = head.child(
+            action(
+                "collection-back",
+                if w >= 650. { "‹ All books" } else { "‹" },
+                p,
+                |s, tx| s.open_library_view(Filter::All, String::new(), Sort::Title, tx),
+            )
+            .label("Back to All books")
+            .help("Back to All books"),
+        );
+    }
+    head = head.child(
         heading(caption, if w < 500. { 21. } else { 26. }, p)
             .truncate()
             .shrink()

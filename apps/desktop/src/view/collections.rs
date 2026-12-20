@@ -116,7 +116,7 @@ pub(super) fn overlays(s: &State, p: Theme, layer: &mut Vec<El>) {
             "Rename",
             format!("Change “{old}” for all books in this collection."),
         ),
-        CollectionAction::Add(_) => return,
+        CollectionAction::Add(_) | CollectionAction::Remove(_) => return,
     };
     let mut body = col()
         .w_full()
@@ -170,7 +170,11 @@ pub(super) fn overlays(s: &State, p: Theme, layer: &mut Vec<El>) {
 
 impl State {
     pub(crate) fn follow_rename(&mut self, old: &str, new: &str) {
-        if self.search.text == organize::tag_term("collection", old) {
+        if matches!(&self.filter, Filter::Collection(name) if fold(name)==fold(old)) {
+            self.filter = Filter::Collection(new.to_owned());
+        } else if self.filter == Filter::All
+            && self.search.text == organize::tag_term("collection", old)
+        {
             self.search = TextEdit::new(organize::tag_term("collection", new));
         }
     }
@@ -201,6 +205,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn clearing_search_stays_in_the_collection_until_back() {
+        let mut books = sample_books();
+        books[0].details.collections = vec!["Manga".into()];
+        let mut s = State {
+            ready: true,
+            ..Default::default()
+        };
+        s.replace_books(books);
+        s.search = TextEdit::new("Beta");
+        s.refresh();
+        let mut rt = Runtime::new(s, library, (1200., 800.), Env::new(false, 1.));
+        for _ in 0..4 {
+            rt.frame(0.08);
+        }
+        click(&mut rt, "Collections-0", false);
+        assert!(rt.state.search.text.is_empty());
+        assert_eq!(rt.state.visible, [0]);
+        rt.update(|s, tx| {
+            s.search = TextEdit::new("Beta");
+            s.reset(tx);
+        });
+        assert!(rt.state.visible.is_empty());
+        rt.update(|s, tx| {
+            s.search = TextEdit::default();
+            s.reset(tx);
+        });
+        assert_eq!(rt.state.visible, [0]);
+        assert!(rt.state.filter == Filter::Collection("Manga".into()));
+        click(&mut rt, "Covers", false);
+        assert_eq!(rt.state.visible, [0]);
+        click(&mut rt, "collection-back", false);
+        assert!(rt.state.filter == Filter::All);
+        assert_eq!(rt.state.visible.len(), 2);
+        assert!(rt.state.grid);
+    }
     #[test]
     fn create_add_and_rename_from_the_library() {
         let dir = tempfile::tempdir().unwrap();
@@ -274,6 +314,7 @@ mod tests {
             rt.frame(0.08);
         }
         click(&mut rt, &a, true);
+        assert!(rt.presented("remove-from-collection").is_none());
         click(&mut rt, "add-to-collection", false);
         assert!(rt.presented("collection-create").is_some());
         click(&mut rt, "collection-add-0", false);
@@ -293,10 +334,25 @@ mod tests {
         apply(&mut rt, &mut db);
         assert_eq!(rt.state.collections, [("My manga".into(), 2)]);
         assert_eq!(rt.state.visible.len(), 2);
+        assert!(rt.state.filter == Filter::Collection("My manga".into()));
+        assert!(rt.state.search.text.is_empty());
+        CollectionAction::Create(b.clone())
+            .apply(&mut db, "Other")
+            .unwrap();
+        click(&mut rt, &b, true);
+        click(&mut rt, "remove-from-collection", false);
+        apply(&mut rt, &mut db);
         assert_eq!(
-            rt.state.search.text,
-            organize::tag_term("collection", "My manga")
+            rt.state.collections,
+            [("My manga".into(), 1), ("Other".into(), 1)]
         );
+        assert_eq!(rt.state.visible.len(), 1);
+        assert_eq!(rt.state.current().unwrap().id, a);
+        assert_eq!(db.details(&b).unwrap().collections, ["Other"]);
+        assert!(db.verified_path(&b).unwrap().is_file());
+        db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+        assert_eq!(db.details(&b).unwrap().collections, ["My manga", "Other"]);
+        db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
         db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
         assert!(
             db.library_books()

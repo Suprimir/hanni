@@ -87,7 +87,16 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 Right-click a book in **List** or **Covers** and choose **Add to collection**.
 Pick a collection, or choose **Create collection…**, enter a name and select
 **Create and add**. A check mark identifies collections that already contain
-the book. Right-click a collection in the sidebar and choose **Rename collection…**
+the book.
+
+Select a collection in the sidebar to browse its books in **List** or
+**Covers**. Search within the collection and clear the search to show all
+its members. Use the back arrow beside the collection title or select
+**All books** to return to the full library. Right-click a book in a collection
+and choose **Remove from collection** to keep it in the library and any other
+collections. Removing the last member returns you to **All books**.
+
+Right-click a collection in the sidebar and choose **Rename collection…**
 to update its name for all its books. Use **Review last edit for undo** in
 **Organize library** to reverse a change.
 

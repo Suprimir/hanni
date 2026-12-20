@@ -165,8 +165,12 @@ impl State {
         }
     }
     pub fn use_query(&mut self, query: String, order: Sort, tx: &mut Tx) {
+        self.open_library_view(Filter::All, query, order, tx);
+    }
+    pub fn open_library_view(&mut self, filter: Filter, query: String, order: Sort, tx: &mut Tx) {
+        self.pending_details = None;
         self.desk = Desk::default();
-        self.filter = Filter::All;
+        self.filter = filter;
         self.show_filters = false;
         self.inspect = false;
         self.order = order;
@@ -423,6 +427,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
 #[derive(Clone)]
 pub enum CollectionAction {
     Add(String),
+    Remove(String),
     Create(String),
     Rename(String),
 }
@@ -443,7 +448,7 @@ impl CollectionAction {
         result: Result<String, Error>,
         books: Result<Vec<crate::LibraryBook>, Error>,
     ) {
-        let dialog = !matches!(self, Self::Add(_));
+        let dialog = matches!(self, Self::Create(_) | Self::Rename(_));
         match result {
             Ok(msg) => {
                 if let Self::Rename(old) = self {
@@ -484,14 +489,16 @@ impl CollectionAction {
                 "Enter one collection name, up to 200 characters, without commas.".into(),
             ));
         }
-        // Check against the worker's latest snapshot, even for consecutive menu actions.
-        let books = db.library_books()?;
-        let existing = books
-            .iter()
-            .flat_map(|b| &b.details.collections)
-            .any(|n| fold(n) == key);
+        // Removing membership only needs the selected edition.
+        let exists = |books: &[crate::LibraryBook]| {
+            books
+                .iter()
+                .flat_map(|b| &b.details.collections)
+                .any(|n| fold(n) == key)
+        };
         let (items, message) = match self {
             Self::Add(id) | Self::Create(id) => {
+                let existing = exists(&db.library_books()?);
                 if matches!(self, Self::Create(_)) && existing {
                     return Err(Error::Organization(
                         "That collection already exists. Choose another name.".into(),
@@ -505,9 +512,17 @@ impl CollectionAction {
                 let patch = Patch::from([("add_collections".into(), name.into())]);
                 (vec![(id.clone(), patch)], format!("Added to {name}."))
             }
+            Self::Remove(id) => {
+                let patch = Patch::from([("remove_collections".into(), name.into())]);
+                (
+                    vec![(id.clone(), patch)],
+                    format!("Removed from {name}. Kept in All books."),
+                )
+            }
             Self::Rename(old) => {
                 let old_key = fold(old);
-                if existing && key != old_key {
+                let books = db.library_books()?;
+                if exists(&books) && key != old_key {
                     return Err(Error::Organization(
                         "That collection already exists. Choose another name.".into(),
                     ));
