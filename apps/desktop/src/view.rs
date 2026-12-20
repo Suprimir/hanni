@@ -577,17 +577,18 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
     book_actions(menu.separator(), p).build_overlay(&Kit::neutral(p.dark), layer);
 }
 
+static EDIT: rune::Icon = rune::Icon {
+    name: "hanni-edit",
+    view: 24.,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>"#,
+};
+
 fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
     use rune_kit::{MenuItem, glyphs};
     static CONVERT: rune::Icon = rune::Icon {
         name: "hanni-convert",
         view: 24.,
         body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
-    };
-    static EDIT: rune::Icon = rune::Icon {
-        name: "hanni-edit",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>"#,
     };
     static LIBRARY: rune::Icon = rune::Icon {
         name: "hanni-library",

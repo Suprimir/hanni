@@ -66,8 +66,16 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    locate files. **Edit metadata** opens the selected edition’s library record.
    Edit the title, primary author, series, volume, publisher, publication year,
    language, ISBN, tags, collections, reading status, rating, favorite and
-   description. Choose **Review changes**, then **Save changes**. The book
+   description. Choose **Save changes**. The book
    file and other author credits stay intact.
+
+   Hover over the cover or focus it with Tab to reveal the pencil. Click
+   the cover or press Enter to preview a JPEG, PNG or WebP (up to 16 MiB).
+   **Cancel change** discards the preview. After saving, **Restore original**
+   returns to the book’s own cover or placeholder. Hanni stores a resized copy
+   in the catalog for List, Covers and Details. The source image can be moved
+   or deleted. This does not replace artwork inside the book or exported files.
+
 4. Double-click a row in **List** or a book in **Covers** to open it in the
    reader, or choose **Read in Hanni**. To use another application, choose
    **More options (⋯) → Show library copy** and open the file from your file
@@ -79,7 +87,8 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 Select an edition, open **Organize library** and choose **Edit metadata**.
 Use comma-separated names for tags and collections. A book can belong to
 several collections. Reading status is your own label, independent of the
-position stored by the reader. Rate books from 1 to 5 or leave them unrated.
+position stored by the reader. Choose one to five stars or clear the rating.
+Use the heart next to the stars to add or remove a favorite before saving.
 ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
 
 - **Edit multiple books** starts with the current library view. Select shown

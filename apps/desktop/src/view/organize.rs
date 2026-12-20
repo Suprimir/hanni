@@ -68,19 +68,37 @@ fn page_controls(s: &State, total: usize, p: Theme) -> El {
     }
     bar
 }
+const READING_STATUSES: &[(&str, &str)] = &[
+    ("unread", "Unread"),
+    ("reading", "Reading"),
+    ("finished", "Finished"),
+    ("paused", "Paused"),
+    ("abandoned", "Abandoned"),
+];
+
 pub(super) fn summary(mut body: El, b: &LibraryBook, p: Theme) -> El {
     let d = &b.details;
     let mut short = vec![];
     if !d.series.is_empty() {
         short.push(format!("{} {}", d.series, d.volume))
     }
-    for v in [&d.publisher, &d.year, &d.language, &d.status] {
+    for v in [&d.publisher, &d.year, &d.language] {
         if !v.is_empty() {
             short.push(v.clone())
         }
     }
-    if !d.rating.is_empty() {
-        short.push(format!("{} / 5", d.rating))
+    if let Some(&(_, label)) = READING_STATUSES.iter().find(|(key, _)| *key == d.status) {
+        short.push(label.to_owned());
+    }
+    if let Ok(value) = d.rating.parse::<usize>() {
+        let mut stars = row()
+            .gap(2.)
+            .role("img")
+            .label(format!("Rating: {value} out of 5 stars"));
+        for i in 1..=5 {
+            stars = stars.child(star(value, i, 18., p));
+        }
+        body = body.child(stars);
     }
     if !short.is_empty() {
         body = body.child(hint(short.join("  ·  "), p))
@@ -257,175 +275,431 @@ fn pick(s: &State, p: Theme, w: f32) -> El {
     }
     body
 }
+fn pick_cover(s: &mut State, tx: &mut Tx) {
+    let Some(id) = s.desk.selected.iter().next().cloned() else {
+        return;
+    };
+    tx.open_file(
+        FileDialogOptions {
+            title: "Choose a library cover".into(),
+            filters: vec![(
+                "Images".into(),
+                ["png", "jpg", "jpeg", "webp"].map(String::from).to_vec(),
+            )],
+            add_to_recent: false,
+            ..Default::default()
+        },
+        move |s: &mut State, result, tx| {
+            if !s.desk.open
+                || s.desk.page != Page::Edit
+                || s.desk.bulk
+                || !s.desk.selected.contains(&id)
+            {
+                return;
+            }
+            match result {
+                Ok(Some(path)) => s.organize_work(Work::PreviewCover(id, Some(path)), tx),
+                Err(_) => s.desk.notice = "Could not open the file chooser.".into(),
+                Ok(None) => {}
+            }
+        },
+    );
+}
+
+fn cover_editor(s: &State, p: Theme, w: f32, side: bool) -> El {
+    let Some(b) = s.books.iter().find(|b| s.desk.selected.contains(&b.id)) else {
+        return el();
+    };
+    let size = if side { w } else { (w * 0.28).min(106.) };
+    let draft = s.desk.cover.as_ref();
+    let image = match draft {
+        None => cover(s, b, size, p),
+        Some(d) => {
+            let frame = el().size(size, size * 1.5).radius(2.);
+            match &d.preview {
+                Some(im) => frame.pixels_fit(im, SurfaceFit::Fit),
+                None => frame.fill(p.accent).center().child(label(
+                    b.title.chars().next().unwrap_or('?').to_string(),
+                    size * 0.44,
+                    p.on,
+                )),
+            }
+        }
+    };
+    let custom = s
+        .covers
+        .iter()
+        .any(|(id, _, custom)| id == &b.id && *custom);
+    let fade = rune::Curve::tween(0.16, rune::Easing::EASE_OUT);
+    let overlay = el()
+        .key("cover-pencil")
+        .absolute(0., 0.)
+        .size(size, size * 1.5)
+        .radius(3.)
+        .backdrop_blur(5.)
+        .fill(Color::srgb(0x103f36).alpha(0.56))
+        .group_opacity(0., 1.)
+        .group_motion(fade, fade)
+        .center()
+        .child(rune::icon(&EDIT, (size * 0.26).clamp(24., 44.)).color(Color::WHITE));
+    let target = el()
+        .key("change-cover")
+        .size(size, size * 1.5)
+        .role("button")
+        .label("Change cover")
+        .focusable(true)
+        .press_on_return()
+        .cursor(rune::Cursor::Pointer)
+        .focus_ring(2., 2., p.focus)
+        .hover_group()
+        .on_press(pick_cover)
+        .child(image)
+        .child(overlay);
+    let control = if draft.is_some() {
+        Some(action("discard-cover", "Cancel change", p, |s, _| {
+            s.desk.cover = None
+        }))
+    } else if custom {
+        let id = b.id.clone();
+        Some(action(
+            "restore-cover",
+            "Restore original",
+            p,
+            move |s, tx| s.organize_work(Work::PreviewCover(id.clone(), None), tx),
+        ))
+    } else {
+        None
+    };
+    let pane = if side {
+        col()
+    } else {
+        row().center_y().justify_center()
+    };
+    let pane = pane.key("cover-editor").w(w).gap(12.).child(target);
+    if let Some(control) = control {
+        pane.child(control)
+    } else {
+        pane
+    }
+}
+
+fn star(value: usize, index: usize, size: f32, p: Theme) -> El {
+    use rune_kit::glyphs::{STAR, STAR_FILLED};
+    if index <= value {
+        rune::icon(&STAR_FILLED, size).color(if p.dark {
+            Color::srgb(0xffc65a)
+        } else {
+            Color::srgb(0xb56a05)
+        })
+    } else {
+        rune::icon(&STAR, size).color(p.soft)
+    }
+}
+
+fn favorite_heart(s: &State, p: Theme) -> El {
+    let favorite = s
+        .desk
+        .fields
+        .get("favorite")
+        .is_some_and(|v| v.text == "true");
+    let name = if favorite {
+        "Remove from favorites"
+    } else {
+        "Add to favorites"
+    };
+    button("edit-favorite", name, p, move |s, _| {
+        s.desk
+            .fields
+            .insert("favorite".into(), TextEdit::new((!favorite).to_string()));
+    })
+    .help(name)
+    .size(36., 36.)
+    .px(0.)
+    .cursor(rune::Cursor::Pointer)
+    .hover_scale(1.08)
+    .child(label(
+        if favorite { "♥" } else { "♡" },
+        26.,
+        if favorite { p.rust } else { p.soft },
+    ))
+}
+
+fn rating_picker(value: &str, p: Theme, width: f32) -> El {
+    let selected = value.parse::<usize>().unwrap_or_default();
+    let mut stars = row().gap(2.);
+    let target = ((width - 8.) / 5.).min(36.);
+    for i in 1..=5 {
+        let name = format!("Rate {i} out of 5 stars");
+        stars = stars.child(
+            button("rating", &name, p, move |s, _| {
+                let rating = i.to_string();
+                if s.desk.bulk
+                    && s.desk
+                        .fields
+                        .get("rating")
+                        .is_some_and(|v| v.text == rating)
+                {
+                    s.desk.fields.remove("rating");
+                } else {
+                    s.desk.fields.insert("rating".into(), TextEdit::new(rating));
+                }
+            })
+            .key(format!("rating-{i}"))
+            .size(target, 36.)
+            .px(0.)
+            .description(if selected == i {
+                "Selected"
+            } else {
+                "Choose rating"
+            })
+            .cursor(rune::Cursor::Pointer)
+            .hover_scale(1.08)
+            .child(star(selected, i, 26., p)),
+        );
+    }
+    stars
+}
+
+fn field_pair(s: &State, p: Theme, w: f32, left: &'static str, right: &'static str) -> El {
+    if w < 490. {
+        return col()
+            .w(w)
+            .gap(10.)
+            .child(edit_field(s, p, w, left))
+            .child(edit_field(s, p, w, right));
+    }
+    let half = (w - 18.) / 2.;
+    row()
+        .w(w)
+        .gap(18.)
+        .child(edit_field(s, p, half, left))
+        .child(edit_field(s, p, half, right))
+}
+
+fn metadata(s: &State, p: Theme, w: f32) -> El {
+    let side = w >= 742.;
+    let rail = (w * 0.22).clamp(206., 244.);
+    let fw = if side { w - rail - 28. } else { w };
+    let section = |name| {
+        row()
+            .w(fw)
+            .center_y()
+            .gap(12.)
+            .mt(4.)
+            .child(heading(name, 20., p))
+            .child(el().grow(1.).h(1.).fill(p.line))
+    };
+    let fields = col()
+        .w(fw)
+        .gap(10.)
+        .child(section("Book and series"))
+        .child(field_pair(s, p, fw, "title", "author"))
+        .child(field_pair(s, p, fw, "series", "volume"))
+        .child(section("Publication"))
+        .child(field_pair(s, p, fw, "publisher", "year"))
+        .child(field_pair(s, p, fw, "language", "isbn"))
+        .child(section("Library and reading"))
+        .child(field_pair(s, p, fw, "tags", "collections"))
+        .child(edit_field(s, p, fw, "status"));
+    let aside_width = if side { rail } else { w };
+    let aside = col()
+        .w(aside_width)
+        .gap(10.)
+        .child(cover_editor(s, p, aside_width, side))
+        .child(row().w_full().justify_center().child(edit_field(
+            s,
+            p,
+            aside_width.min(234.),
+            "rating",
+        )));
+    let layout = if side { row().gap(28.) } else { col().gap(14.) };
+    layout
+        .w(w)
+        .child(aside)
+        .child(fields.child(edit_field(s, p, fw, "description")))
+}
 fn edit(s: &State, p: Theme, w: f32) -> El {
     let d = &s.desk;
+    if !d.bulk {
+        return metadata(s, p, w);
+    }
     let mut body = col()
         .w(w)
         .gap(10.)
-        .child(title(
-            if d.bulk {
-                "Edit selection"
-            } else {
-                "Edit metadata"
-            },
-            p,
-        ))
+        .child(title("Edit selection", p))
         .child(hint(
-            if d.bulk {
-                format!(
-                    "{} editions. Blank fields stay unchanged. Choose Clear to remove a value.",
-                    d.selected.len()
-                )
-            } else {
-                "Changes apply to this edition in your library.".into()
-            },
+            format!(
+                "{} editions. Blank fields stay unchanged. Choose Clear to remove a value.",
+                d.selected.len()
+            ),
             p,
         ));
-    if d.bulk {
-        body = body.child(label("Tags and collections", 15., p.ink));
-        let mut bar = row().gap(5.);
-        for (mode, name) in [("add", "Add"), ("remove", "Remove"), ("set", "Replace")] {
-            bar = bar.child(choice(
-                name,
-                format!("mode-{mode}"),
-                d.mode == mode,
-                p,
-                move |s, _| s.desk.mode = mode.into(),
-            ));
-        }
-        body = body.child(bar);
+    body = body.child(label("Tags and collections", 15., p.ink));
+    let mut bar = row().gap(5.);
+    for (mode, name) in [("add", "Add"), ("remove", "Remove"), ("set", "Replace")] {
+        bar = bar.child(choice(
+            name,
+            format!("mode-{mode}"),
+            d.mode == mode,
+            p,
+            move |s, _| s.desk.mode = mode.into(),
+        ));
     }
+    body = body.child(bar);
+
     body = body.child(primary(
         "review-top",
         "Review changes",
         p,
-        State::review_edits,
+        State::submit_edits,
     ));
-    let blank = TextEdit::default();
-    for k in if d.bulk {
-        vec![
-            "tags",
-            "collections",
-            "status",
-            "rating",
-            "favorite",
-            "author",
-            "series",
-            "volume",
-            "publisher",
-            "year",
-            "language",
-            "description",
-        ]
-    } else {
-        FIELDS.iter().map(|v| v.0).collect()
-    } {
-        if !d.bulk {
-            let section = match k {
-                "title" => Some("Book and series"),
-                "publisher" => Some("Publication"),
-                "tags" => Some("Library and reading"),
-                _ => None,
-            };
-            if let Some(section) = section {
-                body = body.child(rule(p)).child(label(section, 16., p.accent));
-            }
-        }
-        let name = FIELDS.iter().find(|v| v.0 == k).unwrap().1;
-        let clear = d.clear.contains(k);
-        let mut bar = row()
-            .center_y()
-            .gap(8.)
-            .child(label(name, 15., p.ink))
-            .child(el().grow(1.));
-        if k != "title" && k != "favorite" {
-            bar = bar.child(
-                action(
-                    "clear-field",
-                    if clear { "Keep" } else { "Clear" },
-                    p,
-                    move |s, _| {
-                        if !s.desk.clear.remove(k) {
-                            s.desk.clear.insert(k.to_string());
-                        }
-                    },
-                )
-                .key(format!("clear-{k}"))
-                .description(format!("Clear or restore {name}")),
-            )
-        }
-        body = body.child(bar);
-        if clear {
-            body = body.child(hint("Will be cleared", p));
-            continue;
-        }
-        let value = d.fields.get(k).unwrap_or(&blank);
-        let choices: &[(&str, &str)] = match k {
-            "status" => &[
-                ("unread", "Unread"),
-                ("reading", "Reading"),
-                ("finished", "Finished"),
-                ("paused", "Paused"),
-                ("abandoned", "Abandoned"),
-            ],
-            "rating" => &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5")],
-            "favorite" => &[("true", "Yes"), ("false", "No")],
-            _ => &[],
-        };
-        if !choices.is_empty() {
-            for chunk in choices.chunks(if w < 510. { 3 } else { 5 }) {
-                let mut bar = row().gap(5.);
-                for &(v, label) in chunk {
-                    bar = bar.child(
-                        choice(
-                            label,
-                            format!("{k}-{v}"),
-                            value.text == v,
-                            p,
-                            move |s, _| {
-                                if s.desk.bulk && s.desk.fields.get(k).is_some_and(|e| e.text == v)
-                                {
-                                    s.desk.fields.remove(k);
-                                } else {
-                                    s.desk.fields.insert(k.into(), TextEdit::new(v));
-                                }
-                            },
-                        )
-                        .description(format!(
-                            "{name}: {label}{}",
-                            if value.text == v { ", selected" } else { "" }
-                        )),
-                    );
-                }
-                body = body.child(bar)
-            }
-        } else {
-            let placeholder = match k {
-                "tags" | "collections" => "Separate names with commas",
-                "language" => "es, en, pt-BR…",
-                "volume" => "1, 2, 2.5…",
-                "isbn" => "ISBN-10 or ISBN-13",
-                "year" => "YYYY",
-                _ => name,
-            };
-            body = body.child(
-                TextInput::new(value)
-                    .label(name)
-                    .placeholder(placeholder)
-                    .width(Some(w))
-                    .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
-                    .build(&Kit::neutral(p.dark))
-                    .key(format!("edit-{k}")),
-            );
-        }
+    for k in [
+        "tags",
+        "collections",
+        "status",
+        "rating",
+        "favorite",
+        "author",
+        "series",
+        "volume",
+        "publisher",
+        "year",
+        "language",
+        "description",
+    ] {
+        body = body.child(edit_field(s, p, w, k));
     }
     body.child(primary(
         "review-bottom",
         "Review changes",
         p,
-        State::review_edits,
+        State::submit_edits,
     ))
 }
+
+fn edit_field(s: &State, p: Theme, w: f32, k: &'static str) -> El {
+    let d = &s.desk;
+    let blank = TextEdit::default();
+    let mut body = col().w(w).gap(5.);
+    let name = FIELDS.iter().find(|v| v.0 == k).unwrap().1;
+    let clear = d.clear.contains(k);
+    let mut bar = row()
+        .center_y()
+        .gap(8.)
+        .child(label(name, 15., p.ink))
+        .child(el().grow(1.));
+    if d.bulk || matches!(k, "status" | "rating") {
+        bar = bar.child(
+            action(
+                "clear-field",
+                if clear { "Keep" } else { "Clear" },
+                p,
+                move |s, _| {
+                    if !s.desk.clear.remove(k) {
+                        s.desk.clear.insert(k.to_string());
+                    }
+                },
+            )
+            .key(format!("clear-{k}"))
+            .description(format!("Clear or restore {name}")),
+        )
+    }
+    body = body.child(bar);
+    if k == "rating" && !d.bulk {
+        let stars = if clear {
+            label("Will be cleared", 15., p.soft).grow(1.)
+        } else {
+            rating_picker(&d.fields.get(k).unwrap_or(&blank).text, p, w - 46.)
+        };
+        return body.child(
+            row()
+                .w(w)
+                .center_y()
+                .gap(10.)
+                .child(stars)
+                .child(favorite_heart(s, p)),
+        );
+    }
+    if clear {
+        body = body.child(hint("Will be cleared", p));
+        return body;
+    }
+    let value = d.fields.get(k).unwrap_or(&blank);
+    if k == "rating" {
+        return body.child(rating_picker(&value.text, p, w));
+    }
+    let choices: &[(&str, &str)] = match k {
+        "status" => READING_STATUSES,
+        "favorite" => &[("true", "Yes"), ("false", "No")],
+        _ => &[],
+    };
+    if !choices.is_empty() {
+        let per_row = if k != "status" || w >= 510. {
+            5
+        } else if w >= 330. {
+            3
+        } else {
+            2
+        };
+        for chunk in choices.chunks(per_row) {
+            let mut bar = row().gap(5.);
+            for &(v, label) in chunk {
+                bar = bar.child(
+                    choice(
+                        label,
+                        format!("{k}-{v}"),
+                        value.text == v,
+                        p,
+                        move |s, _| {
+                            if s.desk.bulk && s.desk.fields.get(k).is_some_and(|e| e.text == v) {
+                                s.desk.fields.remove(k);
+                            } else {
+                                s.desk.fields.insert(k.into(), TextEdit::new(v));
+                            }
+                        },
+                    )
+                    .description(format!(
+                        "{name}: {label}{}",
+                        if value.text == v { ", selected" } else { "" }
+                    )),
+                );
+            }
+            body = body.child(bar)
+        }
+    } else if k == "description" {
+        body = body.child(
+            rune_kit::TextArea::new(value)
+                .label(name)
+                .width(Some(w))
+                .auto_grow(4, 9)
+                .return_inserts_newline(true)
+                .wrap_anywhere()
+                .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
+                .build(&Kit::neutral(p.dark))
+                .key("edit-description"),
+        );
+    } else {
+        let placeholder = match k {
+            "tags" | "collections" => "Separate names with commas",
+            "language" => "es, en, pt-BR…",
+            "volume" => "1, 2, 2.5…",
+            "isbn" => "ISBN-10 or ISBN-13",
+            "year" => "YYYY",
+            _ => name,
+        };
+        body = body.child(
+            TextInput::new(value)
+                .label(name)
+                .placeholder(placeholder)
+                .width(Some(w))
+                .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
+                .build(&Kit::neutral(p.dark))
+                .key(format!("edit-{k}")),
+        );
+    }
+    body
+}
+
 fn review(s: &State, p: Theme, w: f32) -> El {
     let d = &s.desk;
     let mut body = col().w(w).gap(12.);
@@ -875,8 +1149,9 @@ fn compare(s: &State, p: Theme, w: f32) -> El {
     body
 }
 pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
-    let w = (width - 36.).clamp(276., 690.);
     let d = &s.desk;
+    let single = d.page == Page::Edit && !d.bulk;
+    let w = (width - 36.).clamp(276., if single { 1120. } else { 690. });
     let mut header = row()
         .w_full()
         .h(56.)
@@ -898,10 +1173,25 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
             State::desk_back,
         ))
     }
-    header = header
-        .child(heading("Organizer", 21., p))
-        .child(el().grow(1.))
-        .child(label(s.count_label(), 14., p.soft));
+    if single {
+        if width >= 490. {
+            header = header.child(heading("Edit metadata", 21., p));
+        }
+        header = header.child(el().grow(1.));
+        if !d.busy {
+            header = header.child(primary(
+                "save-metadata",
+                "Save changes",
+                p,
+                State::submit_edits,
+            ));
+        }
+    } else {
+        header = header
+            .child(heading("Organizer", 21., p))
+            .child(el().grow(1.))
+            .child(label(s.count_label(), 14., p.soft));
+    }
     let mut body = col().w(w).gap(14.).py(18.);
     if !d.notice.is_empty() {
         body = body.child(line(&d.notice, p).key("desk-notice"))
@@ -934,4 +1224,133 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
             })
             .child(row().w_full().justify_center().child(body)),
     )
+}
+
+#[test]
+fn metadata_layout_fits_the_window_and_keeps_save_visible() {
+    use rune::{Env, Runtime};
+    let books = sample_books();
+    for width in [320., 600., 780., 1280.] {
+        let mut s = State {
+            ready: true,
+            ..Default::default()
+        };
+        s.replace_books(books.clone());
+        s.refresh();
+        let mut rt = Runtime::new(s, library, (width, 800.), Env::new(false, 1.));
+        rt.frame(0.);
+        rt.update(State::edit_metadata);
+        for _ in 0..6 {
+            rt.frame(0.1);
+        }
+        let rect = |key: &str| {
+            rt.presented(key)
+                .unwrap_or_else(|| panic!("missing {key} at {width}"))
+                .0
+        };
+        let title = rect("edit-title");
+        let author = rect("edit-author");
+        let cover = rect("cover-editor");
+        for key in [
+            "edit-author",
+            "edit-title",
+            "change-cover",
+            "save-metadata",
+            "edit-isbn",
+            "edit-favorite",
+            "rating-5",
+            "status-abandoned",
+            "edit-description",
+        ] {
+            let r = rect(key);
+            assert!(
+                r[0] >= 0. && r[0] + r[2] <= width + 1. && r[2] > 0.,
+                "{width}: {key}: {r:?}"
+            );
+        }
+        assert!(rect("save-metadata")[1] < 56.);
+        let star = rect("rating-5");
+        let heart = rect("edit-favorite");
+        assert!(
+            star[0] + star[2] <= heart[0] && (star[1] - heart[1]).abs() < 1.,
+            "{width} {star:?} {heart:?}"
+        );
+        if width >= 780. {
+            assert!(cover[0] + cover[2] <= title[0]);
+        }
+        if width >= 600. {
+            assert!((title[1] - author[1]).abs() < 1.);
+            assert!(title[0] + title[2] <= author[0]);
+        } else {
+            assert!(title[1] + title[3] <= author[1]);
+        }
+    }
+}
+
+#[test]
+fn cover_overlay_fades_and_rating_and_favorite_are_staged() {
+    use rune::{Env, Runtime};
+    let mut s = State {
+        ready: true,
+        ..Default::default()
+    };
+    s.replace_books(sample_books());
+    s.refresh();
+    let (jobs, rx) = std::sync::mpsc::channel();
+    s.jobs = Some(jobs);
+    let mut rt = Runtime::new(s, library, (1100., 800.), Env::new(false, 1.));
+    rt.frame(0.);
+    rt.update(State::edit_metadata);
+    for _ in 0..8 {
+        rt.frame(0.05);
+    }
+    let opacity = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("cover-pencil"))
+            .map_or(0., |e| e.opacity)
+    };
+    let [x, y, w, h] = rt.presented("change-cover").unwrap().0;
+    assert!(opacity(&rt) < 0.01);
+    rt.pointer_move(x + w / 2., y + h / 2.);
+    for _ in 0..8 {
+        rt.frame(0.05);
+    }
+    assert!(opacity(&rt) > 0.99);
+    let [x, y, w, h] = rt.presented("rating-4").unwrap().0;
+    let (x, y) = (x + w / 2., y + h / 2.);
+    rt.pointer_move(x, y);
+    for _ in 0..8 {
+        rt.frame(0.05);
+    }
+    assert!(opacity(&rt) < 0.01);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.05);
+    assert_eq!(rt.state.desk.fields["rating"].text, "4");
+    let [x, y, w, h] = rt.presented("edit-favorite").unwrap().0;
+    let (x, y) = (x + w / 2., y + h / 2.);
+    rt.pointer_move(x, y);
+    for expected in ["true", "false"] {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+        assert_eq!(rt.state.desk.fields["favorite"].text, expected);
+        assert!(!rt.state.current().unwrap().favorite);
+    }
+    let [x, y, w, h] = rt.presented("save-metadata").unwrap().0;
+    let (x, y) = (x + w / 2., y + h / 2.);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.05);
+    let work = rx.try_iter().find_map(|job| match job {
+        Job::Organize(work) => Some(work),
+        _ => None,
+    });
+    let Some(Work::SaveEdition(id, patch, None)) = work else {
+        panic!("expected a direct save")
+    };
+    assert_eq!(id, rt.state.current().unwrap().id);
+    assert_eq!(patch["rating"], "4");
 }

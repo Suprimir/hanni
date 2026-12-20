@@ -529,7 +529,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                                             im.height(),
                                             im.into_raw(),
                                         );
-                                        s.loaded(id.clone(), None, Some(pixels));
+                                        s.loaded(id.clone(), None, Some(pixels), false);
                                     }
                                     s.batch.added += 1;
                                     s.filter = Default::default();
@@ -559,12 +559,14 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 Ok(Job::Cover(id)) => {
                     let path = db.asset_path(&id).ok();
                     let year = path.as_deref().and_then(thumbnail::year);
-                    let image = path
-                        .as_deref()
-                        .and_then(thumbnail::read)
+                    let custom = db.library_cover(&id).ok().flatten();
+                    let image = custom
+                        .as_ref()
+                        .and_then(|c| thumbnail::thumbnail(&c.png().ok()?))
+                        .or_else(|| path.as_deref().and_then(thumbnail::read))
                         .map(|im| Pixels::from_rgba(im.width(), im.height(), im.into_raw()));
                     ui.update(move |s, tx| {
-                        s.loaded(id, year, image);
+                        s.loaded(id, year, image, custom.is_some());
                         tx.instant()
                     });
                 }
