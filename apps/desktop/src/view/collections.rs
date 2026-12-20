@@ -1,0 +1,308 @@
+use super::*;
+use crate::organize::{CollectionAction, CollectionDialog};
+use hanni_desktop::catalog::organizer::fold;
+use rune_kit::{Dialog, Menu, MenuEntry, MenuItem};
+
+fn begin(s: &mut State, action: CollectionAction, tx: &mut Tx) {
+    let name = match &action {
+        CollectionAction::Rename(old) => TextEdit::new(old.clone()),
+        _ => TextEdit::default(),
+    };
+    s.pending_details = None;
+    s.collection_dialog = Some(CollectionDialog {
+        action,
+        name,
+        error: String::new(),
+        saving: false,
+    });
+    tx.focus("collection-name", true);
+    tx.instant();
+}
+
+fn submit(s: &mut State, tx: &mut Tx) {
+    let Some(d) = &mut s.collection_dialog else {
+        return;
+    };
+    if d.saving {
+        return;
+    }
+    let name = d.name.text.trim().to_owned();
+    if name.is_empty() {
+        d.error = "Enter a collection name.".into();
+        tx.focus("collection-name", true);
+        return;
+    }
+    d.saving = true;
+    let action = d.action.clone();
+    s.send(Job::Collection(action, name));
+}
+
+pub(super) fn submenu(s: &State, b: &LibraryBook) -> MenuItem {
+    let id = b.id.clone();
+    let mut entries = vec![MenuEntry::item(
+        MenuItem::new("Create collection…")
+            .key("collection-create")
+            .on_select_tx(move |s, tx| begin(s, CollectionAction::Create(id.clone()), tx)),
+    )];
+    if !s.collections.is_empty() {
+        entries.push(MenuEntry::Separator);
+    }
+    let assigned: std::collections::HashSet<_> =
+        b.details.collections.iter().map(|n| fold(n)).collect();
+    for (i, (name, _)) in s.collections.iter().enumerate() {
+        let id = b.id.clone();
+        let name = name.clone();
+        let member = assigned.contains(&fold(&name));
+        entries.push(MenuEntry::item(
+            MenuItem::new(&name)
+                .key(format!("collection-add-{i}"))
+                .help(&name)
+                .checked(member)
+                .disabled(member)
+                .on_select(move |s: &mut State| {
+                    s.send(Job::Collection(
+                        CollectionAction::Add(id.clone()),
+                        name.clone(),
+                    ))
+                }),
+        ));
+    }
+    MenuItem::new("Add to collection")
+        .key("add-to-collection")
+        .icon(&rune_kit::glyphs::FOLDER)
+        .submenu_entries(entries)
+        .submenu_min_width(208.)
+}
+
+pub(super) fn overlays(s: &State, p: Theme, layer: &mut Vec<El>) {
+    let kit = Kit::neutral(p.dark);
+    if s.collection_context.is_open() {
+        let (x, y) = s.context_point;
+        let (key, old) = s.collection_target.clone();
+        Menu::new("collection-context")
+            .at(x, y)
+            .focus_return(key)
+            .label(&old)
+            .open_state(&s.collection_context, |s: &mut State| {
+                &mut s.collection_context
+            })
+            .standard()
+            .min_width(202.)
+            .surface_fill(p.paper)
+            .border_color(p.line)
+            .item(
+                MenuItem::new("Rename collection…")
+                    .key("collection-rename")
+                    .icon(&EDIT)
+                    .on_select_tx(move |s, tx| begin(s, CollectionAction::Rename(old.clone()), tx)),
+            )
+            .build_overlay(&kit, layer);
+    }
+    let Some(d) = &s.collection_dialog else {
+        return;
+    };
+    let (title, save, description) = match &d.action {
+        CollectionAction::Create(id) => (
+            "Create collection",
+            "Create and add",
+            s.books
+                .iter()
+                .find(|b| b.id == *id)
+                .map(|b| format!("Add “{}” to the new collection.", b.title))
+                .unwrap_or_default(),
+        ),
+        CollectionAction::Rename(old) => (
+            "Rename collection",
+            "Rename",
+            format!("Change “{old}” for all books in this collection."),
+        ),
+        CollectionAction::Add(_) => return,
+    };
+    let mut body = col()
+        .w_full()
+        .gap(12.)
+        .child(text(description).color(p.soft).w_full().wrap_anywhere())
+        .child(
+            TextInput::new(&d.name)
+                .label("Collection name")
+                .placeholder("Collection name")
+                .width(None)
+                .disabled(d.saving)
+                .on_edit(|s: &mut State| &mut s.collection_dialog.as_mut().unwrap().name)
+                .on_submit(submit)
+                .build(&kit)
+                .key("collection-name"),
+        );
+    if !d.error.is_empty() {
+        body = body.child(
+            text(d.error.clone())
+                .color(p.rust)
+                .w_full()
+                .wrap_anywhere()
+                .live_region(rune::LiveRegion::Assertive),
+        );
+    }
+    Dialog::new("collection-dialog", title)
+        .open(true)
+        .width(420.)
+        .fit()
+        .body_padded(true)
+        .close_disabled(d.saving)
+        .click_outside(!d.saving)
+        .on_close(|s: &mut State| s.collection_dialog = None)
+        .child(body)
+        .footer(
+            row()
+                .w_full()
+                .center_y()
+                .gap(8.)
+                .child(el().grow(1.))
+                .child(
+                    action("collection-cancel", "Cancel", p, |s, _| {
+                        s.collection_dialog = None
+                    })
+                    .disabled(d.saving),
+                )
+                .child(primary("collection-save", save, p, submit).disabled(d.saving)),
+        )
+        .build(&kit, layer);
+}
+
+impl State {
+    pub(crate) fn follow_rename(&mut self, old: &str, new: &str) {
+        if self.search.text == organize::tag_term("collection", old) {
+            self.search = TextEdit::new(organize::tag_term("collection", new));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hanni_desktop::catalog::Catalog;
+    use rune::{Env, Runtime};
+
+    fn click(rt: &mut Runtime<State>, key: &str, secondary: bool) {
+        let [x, y, w, h] = rt
+            .presented(key)
+            .unwrap_or_else(|| panic!("missing {key}"))
+            .0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.pointer_move(x, y);
+        if secondary {
+            rt.secondary_down(x, y);
+            rt.secondary_up(x, y);
+        } else {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        }
+        for _ in 0..6 {
+            rt.frame(0.08);
+        }
+    }
+
+    #[test]
+    fn create_add_and_rename_from_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+        for name in ["Alpha", "Beta"] {
+            let path = dir.path().join(format!("{name}.txt"));
+            std::fs::write(&path, name).unwrap();
+            let plan = db.plan_import(&path).unwrap();
+            db.commit_import(plan).unwrap();
+        }
+        let (jobs, rx) = std::sync::mpsc::channel();
+        let mut s = State {
+            jobs: Some(jobs),
+            ready: true,
+            ..Default::default()
+        };
+        s.replace_books(db.library_books().unwrap());
+        s.refresh();
+        let a = s.books[0].id.clone();
+        let b = s.books[1].id.clone();
+        let mut rt = Runtime::new(s, library, (1200., 800.), Env::new(false, 1.));
+        for _ in 0..4 {
+            rt.frame(0.08);
+        }
+        let apply = |rt: &mut Runtime<State>, db: &mut Catalog| {
+            let (action, name) = rx
+                .try_iter()
+                .find_map(|j| {
+                    if let Job::Collection(a, n) = j {
+                        Some((a, n))
+                    } else {
+                        None
+                    }
+                })
+                .expect("collection job");
+            let result = action.apply(db, &name);
+            assert!(result.is_ok(), "{result:?}");
+            let books = db.library_books();
+            rt.update(move |s, tx| action.finish(s, tx, name, result, books));
+            for _ in 0..6 {
+                rt.frame(0.08);
+            }
+        };
+        click(&mut rt, &b, true);
+        click(&mut rt, "add-to-collection", false);
+        click(&mut rt, "collection-create", false);
+        let [_, _, input_width, _] = rt.presented("collection-name").unwrap().0;
+        assert!(input_width > 150., "collection field width: {input_width}");
+        click(&mut rt, "collection-save", false);
+        assert!(
+            !rt.state
+                .collection_dialog
+                .as_ref()
+                .unwrap()
+                .error
+                .is_empty()
+        );
+        rt.update(|s, _| s.collection_dialog.as_mut().unwrap().name = TextEdit::new("Manga"));
+        rt.frame(0.1);
+        click(&mut rt, "collection-save", false);
+        apply(&mut rt, &mut db);
+        assert_eq!(db.details(&b).unwrap().collections, ["Manga"]);
+        assert!(db.details(&a).unwrap().collections.is_empty());
+        assert!(
+            CollectionAction::Create(a.clone())
+                .apply(&mut db, "manga")
+                .is_err()
+        );
+        rt.update(|s, _| s.grid = true);
+        for _ in 0..6 {
+            rt.frame(0.08);
+        }
+        click(&mut rt, &a, true);
+        click(&mut rt, "add-to-collection", false);
+        assert!(rt.presented("collection-create").is_some());
+        click(&mut rt, "collection-add-0", false);
+        apply(&mut rt, &mut db);
+        assert_eq!(rt.state.collections, [("Manga".into(), 2)]);
+        assert!(!rt.state.book_context.is_open());
+        click(&mut rt, "Collections-0", false);
+        click(&mut rt, "Collections-0", true);
+        click(&mut rt, "collection-rename", false);
+        assert_eq!(
+            rt.state.collection_dialog.as_ref().unwrap().name.text,
+            "Manga"
+        );
+        rt.update(|s, _| s.collection_dialog.as_mut().unwrap().name = TextEdit::new("My manga"));
+        rt.frame(0.1);
+        click(&mut rt, "collection-save", false);
+        apply(&mut rt, &mut db);
+        assert_eq!(rt.state.collections, [("My manga".into(), 2)]);
+        assert_eq!(rt.state.visible.len(), 2);
+        assert_eq!(
+            rt.state.search.text,
+            organize::tag_term("collection", "My manga")
+        );
+        db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+        assert!(
+            db.library_books()
+                .unwrap()
+                .iter()
+                .all(|b| b.details.collections == ["Manga"])
+        );
+    }
+}

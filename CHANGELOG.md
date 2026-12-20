@@ -8,6 +8,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Add books to existing or new collections from the book context menu,
+  and rename collections from the sidebar.
 - Preview, replace, restore and undo library covers in the metadata editor.
 - Right-click a book in List or Covers to access its details actions.
 - Double-click a book in List or Covers to open it in Hanni’s reader.

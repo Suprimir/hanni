@@ -1,3 +1,4 @@
+mod collections;
 #[cfg(any(target_os = "linux", windows))]
 mod device;
 mod fixed;
@@ -388,7 +389,6 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             "Collections",
             s.collections
                 .iter()
-                .take(6)
                 .map(|(name, n)| {
                     (
                         format!("{name}  ·  {n}"),
@@ -406,14 +406,22 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             .child(label(kind, 13., p.soft).pl(10.));
         for (i, (name, q)) in items.into_iter().enumerate() {
             let on = s.search.text == q && s.filter == Filter::All;
-            body = body.child(
-                button("quick-shelf", &name, p, move |s, tx| {
-                    s.use_query(q.clone(), Sort::Title, tx)
-                })
-                .child(label(name, 14., p.ink).min_w(0.).shrink().grow(1.))
-                .key(format!("{kind}-{i}"))
-                .fill(if on { p.selected } else { p.rail }),
-            );
+            let mut entry = button("quick-shelf", &name, p, move |s, tx| {
+                s.use_query(q.clone(), Sort::Title, tx)
+            })
+            .child(label(name, 14., p.ink).min_w(0.).shrink().grow(1.))
+            .key(format!("{kind}-{i}"))
+            .fill(if on { p.selected } else { p.rail });
+            if kind == "Collections" {
+                let old = s.collections[i].0.clone();
+                entry = entry.on_secondary_press(move |s: &mut State, point, _| {
+                    s.pending_details = None;
+                    s.collection_target = (format!("Collections-{i}"), old.clone());
+                    s.context_point = (point.x, point.y);
+                    s.collection_context.open();
+                });
+            }
+            body = body.child(entry);
         }
     }
     #[cfg(any(target_os = "linux", windows))]
@@ -574,6 +582,7 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
                 .on_select_tx(State::start_kindle),
         );
     }
+    menu = menu.item(collections::submenu(s, b));
     book_actions(menu.separator(), p).build_overlay(&Kit::neutral(p.dark), layer);
 }
 
@@ -1885,6 +1894,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     if s.book_context.is_open() {
         book_context(s, p, &mut layer);
     }
+    collections::overlays(s, p, &mut layer);
     let status = if s.status.is_empty() {
         format!(
             "{}     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",

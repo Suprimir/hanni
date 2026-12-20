@@ -872,7 +872,7 @@ fn browse(s: &State, p: Theme, w: f32) -> El {
         .gap(9.)
         .child(title("Browse library", p))
         .child(hint(
-            "Assign collections and tags in Edit metadata or Edit multiple books.",
+            "Right-click a book to add it to a collection. Edit tags in Edit metadata.",
             p,
         ));
     for chunk in [

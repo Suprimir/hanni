@@ -419,3 +419,115 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         s.desk_focus(tx)
     });
 }
+
+#[derive(Clone)]
+pub enum CollectionAction {
+    Add(String),
+    Create(String),
+    Rename(String),
+}
+
+pub struct CollectionDialog {
+    pub action: CollectionAction,
+    pub name: TextEdit,
+    pub error: String,
+    pub saving: bool,
+}
+
+impl CollectionAction {
+    pub fn finish(
+        self,
+        s: &mut State,
+        tx: &mut Tx,
+        name: String,
+        result: Result<String, Error>,
+        books: Result<Vec<crate::LibraryBook>, Error>,
+    ) {
+        let dialog = !matches!(self, Self::Add(_));
+        match result {
+            Ok(msg) => {
+                if let Self::Rename(old) = self {
+                    s.follow_rename(&old, &name);
+                }
+                if dialog {
+                    s.collection_dialog = None;
+                }
+                s.status = msg;
+            }
+            Err(e) => {
+                s.status = e.to_string();
+                if dialog && let Some(d) = &mut s.collection_dialog {
+                    d.saving = false;
+                    d.error = s.status.clone();
+                    tx.focus("collection-name", true);
+                }
+            }
+        }
+        match books {
+            Ok(books) => {
+                s.replace_books(books);
+                s.refresh();
+            }
+            Err(e) => s.status = e.to_string(),
+        }
+        tx.instant();
+    }
+    pub fn apply(&self, db: &mut Catalog, name: &str) -> Result<String, Error> {
+        use hanni_desktop::catalog::organizer::fold;
+        let key = fold(name);
+        if key.is_empty()
+            || name.contains(',')
+            || name.chars().count() > 200
+            || name.chars().any(char::is_control)
+        {
+            return Err(Error::Organization(
+                "Enter one collection name, up to 200 characters, without commas.".into(),
+            ));
+        }
+        // Check against the worker's latest snapshot, even for consecutive menu actions.
+        let books = db.library_books()?;
+        let existing = books
+            .iter()
+            .flat_map(|b| &b.details.collections)
+            .any(|n| fold(n) == key);
+        let (items, message) = match self {
+            Self::Add(id) | Self::Create(id) => {
+                if matches!(self, Self::Create(_)) && existing {
+                    return Err(Error::Organization(
+                        "That collection already exists. Choose another name.".into(),
+                    ));
+                }
+                if matches!(self, Self::Add(_)) && !existing {
+                    return Err(Error::Organization(
+                        "This collection no longer exists.".into(),
+                    ));
+                }
+                let patch = Patch::from([("add_collections".into(), name.into())]);
+                (vec![(id.clone(), patch)], format!("Added to {name}."))
+            }
+            Self::Rename(old) => {
+                let old_key = fold(old);
+                if existing && key != old_key {
+                    return Err(Error::Organization(
+                        "That collection already exists. Choose another name.".into(),
+                    ));
+                }
+                let mut items = Vec::new();
+                for b in books {
+                    let mut names = b.details.collections;
+                    if let Some(entry) = names.iter_mut().find(|n| fold(n) == old_key) {
+                        *entry = name.to_owned();
+                        items.push((
+                            b.id,
+                            Patch::from([("collections".into(), names.join(", "))]),
+                        ));
+                    }
+                }
+                (items, format!("Renamed collection to {name}."))
+            }
+        };
+        let plan = db.plan_edits(&items)?;
+        db.commit_edits(plan)?;
+        Ok(message)
+    }
+}
