@@ -8,6 +8,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Personalize collections with 16 offline icons and eight theme-aware colors.
 - Remove a book from the current collection using its context menu.
 - Browse and search within a collection without changing the search text
   to a collection query. Clear the search to see the whole collection.

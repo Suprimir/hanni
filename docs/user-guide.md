@@ -96,8 +96,11 @@ its members. Use the back arrow beside the collection title or select
 and choose **Remove from collection** to keep it in the library and any other
 collections. Removing the last member returns you to **All books**.
 
-Right-click a collection in the sidebar and choose **Rename collection…**
-to update its name for all its books. Use **Review last edit for undo** in
+Right-click a collection in the sidebar and choose **Edit collection…**
+to change its name or appearance. When creating or editing a collection,
+select the icon beside its name to choose a symbol and color. Choose
+**Restore default** for the neutral folder. The icon appears in the sidebar,
+collection header and **Add to collection** menu. Use **Review last edit for undo** in
 **Organize library** to reverse a change.
 
 Select an edition, open **Organize library** and choose **Edit metadata**.

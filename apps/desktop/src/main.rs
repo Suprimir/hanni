@@ -274,6 +274,8 @@ enum Sort {
 struct State {
     desk: organize::Desk,
     shelves: Vec<(String, String)>,
+    profiles:
+        std::collections::BTreeMap<String, hanni_desktop::catalog::organizer::CollectionProfile>,
     collections: Vec<(String, usize)>,
     studio: studio::Studio,
     jobs: Option<mpsc::Sender<Job>>,
