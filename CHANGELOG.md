@@ -8,6 +8,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Right-click a book in List or Covers to access its details actions.
 - Double-click a book in List or Covers to open it in Hanni’s reader.
 
 ### Changed

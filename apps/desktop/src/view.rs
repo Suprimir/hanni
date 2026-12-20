@@ -500,27 +500,7 @@ fn year(s: &State, b: &LibraryBook) -> String {
     s.years.get(&b.id).map_or("—".into(), u16::to_string)
 }
 fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
-    use rune_kit::{Menu, MenuItem, Placement, glyphs};
-    static CONVERT: rune::Icon = rune::Icon {
-        name: "hanni-convert",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
-    };
-    static EDIT: rune::Icon = rune::Icon {
-        name: "hanni-edit",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>"#,
-    };
-    static LIBRARY: rune::Icon = rune::Icon {
-        name: "hanni-library",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v16M9 4v16M14 5l6 15"/>"#,
-    };
-    static EXPORT: rune::Icon = rune::Icon {
-        name: "hanni-export",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/>"#,
-    };
+    use rune_kit::{Menu, Placement};
     let mut trigger = row()
         .key("book-more")
         .role("button")
@@ -541,12 +521,85 @@ fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
     for _ in 0..3 {
         trigger = trigger.child(el().size(4., 4.).radius(2.).fill(p.ink));
     }
-    Menu::new("book-options")
+    let menu = Menu::new("book-options")
         .label("More options")
         .trigger(trigger)
         .open_state(&s.book_menu, |s: &mut State| &mut s.book_menu)
-        .placement(Placement::BottomEnd)
-        .standard()
+        .placement(Placement::BottomEnd);
+    book_actions(menu, p).build(&Kit::neutral(p.dark), layer)
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn can_send_to_kindle(s: &State, b: &LibraryBook) -> bool {
+    s.device.usb.single()
+        && (matches!(b.format.as_str(), "txt" | "epub") || b.kindle_format().is_some())
+}
+
+fn toggle_favorite(s: &mut State, _: &mut Tx) {
+    if let Some(b) = s.current() {
+        s.send(Job::Favorite(b.id.clone(), !b.favorite))
+    }
+}
+
+fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
+    use rune_kit::{Menu, MenuItem};
+    let Some(b) = s.current() else { return };
+    let (x, y) = s.context_point;
+    let mut menu = Menu::new("book-context")
+        .label(&b.title)
+        .at(x, y)
+        .focus_return(&b.id)
+        .open_state(&s.book_context, |s: &mut State| &mut s.book_context);
+    if !b.format.is_empty() {
+        menu = menu.item(
+            MenuItem::new("Read in Hanni")
+                .key("context-read")
+                .on_select_tx(State::start_reading),
+        );
+    }
+    menu = menu.item(
+        MenuItem::new(if b.favorite {
+            "Remove from favorites"
+        } else {
+            "Add to favorites"
+        })
+        .key("context-favorite")
+        .on_select_tx(toggle_favorite),
+    );
+    #[cfg(any(target_os = "linux", windows))]
+    if can_send_to_kindle(s, b) {
+        menu = menu.item(
+            MenuItem::new("Send to Kindle…")
+                .key("context-kindle")
+                .on_select_tx(State::start_kindle),
+        );
+    }
+    book_actions(menu.separator(), p).build_overlay(&Kit::neutral(p.dark), layer);
+}
+
+fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
+    use rune_kit::{MenuItem, glyphs};
+    static CONVERT: rune::Icon = rune::Icon {
+        name: "hanni-convert",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
+    };
+    static EDIT: rune::Icon = rune::Icon {
+        name: "hanni-edit",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>"#,
+    };
+    static LIBRARY: rune::Icon = rune::Icon {
+        name: "hanni-library",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v16M9 4v16M14 5l6 15"/>"#,
+    };
+    static EXPORT: rune::Icon = rune::Icon {
+        name: "hanni-export",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/>"#,
+    };
+    menu.standard()
         .min_width(246.)
         .surface_fill(p.paper)
         .border_color(p.line)
@@ -566,6 +619,11 @@ fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
                         let title = b.title.clone();
                         s.author_edit = TextEdit::new(b.primary_author.clone());
                         s.edit = Some(TextEdit::new(title));
+                        if s.compact.get() {
+                            s.inspect = true;
+                        } else {
+                            s.hide_details = false;
+                        }
                         tx.focus("title-edit", true)
                     }
                 }),
@@ -604,7 +662,6 @@ fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
                     }
                 }),
         )
-        .build(&Kit::neutral(p.dark), layer)
 }
 
 fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
@@ -642,11 +699,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
                 "Add to favorites"
             },
             p,
-            |s, _| {
-                if let Some(b) = s.current() {
-                    s.send(Job::Favorite(b.id.clone(), !b.favorite))
-                }
-            },
+            toggle_favorite,
         )
         .child(label(if fav { "♥" } else { "♡" }, 23., p.rust)),
     );
@@ -703,9 +756,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
         }
         body = body.child(actions.child(book_options(s, p, layer)));
         #[cfg(any(target_os = "linux", windows))]
-        if s.device.usb.single()
-            && (matches!(b.format.as_str(), "txt" | "epub") || b.kindle_format().is_some())
-        {
+        if can_send_to_kindle(s, b) {
             body = body.child(
                 action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
             );
@@ -734,6 +785,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     let indicator = String::new();
+    let context_id = id.clone();
     let mut cell = if s.grid {
         col().size(w, 248.).center().gap(6.)
     } else {
@@ -754,6 +806,13 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .focus_ring(2., -2., p.focus)
         .hover(p.pane)
         .on_press(move |s: &mut State, tx: &mut Tx| s.pick(id.clone(), tx))
+        .on_secondary_press(move |s: &mut State, point, _| {
+            s.pending_details = None;
+            s.edit = None;
+            s.selected = Some(context_id.clone());
+            s.context_point = (point.x, point.y);
+            s.book_context.open();
+        })
         .on_double_press(|s: &mut State, tx: &mut Tx| {
             s.pending_details = None;
             s.start_reading(tx);
@@ -1863,6 +1922,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
             content = content.child(details(s, p, pane, &mut layer))
         }
     }
+    if s.book_context.is_open() {
+        book_context(s, p, &mut layer);
+    }
     let status = if s.status.is_empty() {
         format!(
             "{}     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",
@@ -1922,6 +1984,60 @@ fn sample_books() -> Vec<LibraryBook> {
         db.commit_import(plan).unwrap();
     }
     db.library_books().unwrap()
+}
+
+#[test]
+fn right_click_targets_the_clicked_book_even_without_details() {
+    use rune::{Env, Runtime};
+    let books = sample_books();
+    let id = &books[1].id;
+    for (width, grid, action) in [
+        (1200., false, "context-favorite"),
+        (600., true, "edit"),
+        (1200., true, "edit"),
+    ] {
+        let (jobs, rx) = std::sync::mpsc::channel();
+        let mut s = State {
+            jobs: Some(jobs),
+            ready: true,
+            grid,
+            hide_details: grid,
+            ..Default::default()
+        };
+        s.replace_books(books.clone());
+        s.refresh();
+        s.selected = Some(books[0].id.clone());
+        let mut rt = Runtime::new(s, library, (width, 740.), Env::new(false, 1.));
+        rt.poll = Some(State::poll_details);
+        rt.frame(0.);
+        rt.frame(0.);
+        let [x, y, w, h] = rt.presented(id).unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+        for _ in 0..10 {
+            rt.frame(0.1);
+        }
+        assert_eq!(rt.state.selected.as_ref(), Some(id));
+        assert!(!rt.state.inspect);
+        let [x, y, w, h] = rt.presented(action).unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..5 {
+            rt.frame(0.1);
+        }
+        assert!(!rt.state.book_context.is_open());
+        if action == "edit" {
+            assert!(rt.presented("title-edit").is_some());
+        } else {
+            assert!(
+                rx.try_iter()
+                    .any(|j| matches!(j, Job::Favorite(ref book,true) if book == id))
+            );
+        }
+    }
 }
 
 #[test]
