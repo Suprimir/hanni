@@ -1,9 +1,12 @@
 //! Offline edition organization. The database is authoritative; never rewrite an asset.
 pub(super) mod embedded;
+mod profiles;
 mod search;
 use super::{Catalog, Error, LibraryBook, Result, restyle::options};
 use crate::layout::key;
 use base64::prelude::*;
+use profiles::ProfileChange;
+pub use profiles::{CollectionProfile, CollectionStyle};
 use rusqlite::{Connection, OptionalExtension, params};
 pub(super) use search::index;
 pub use search::{Group, Query, fold};
@@ -319,6 +322,8 @@ pub struct Change {
     after: Snapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cover: Option<CoverChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    profile: Option<ProfileChange>,
 }
 impl Change {
     pub fn before(&self) -> &Snapshot {
@@ -347,6 +352,33 @@ impl Change {
                 "Original"
             };
             diff.push(("Cover", old.into(), new.into()));
+        }
+        if let Some(profile) = &self.profile {
+            let describe = |p: &Option<CollectionProfile>| {
+                p.as_ref()
+                    .map(|p| {
+                        format!(
+                            "{} · {} {}",
+                            p.name,
+                            if p.style.icon.is_empty() {
+                                "Folder"
+                            } else {
+                                &p.style.icon
+                            },
+                            if p.style.color.is_empty() {
+                                "Neutral"
+                            } else {
+                                &p.style.color
+                            }
+                        )
+                    })
+                    .unwrap_or_default()
+            };
+            diff.push((
+                "Collection appearance",
+                describe(&profile.before),
+                describe(&profile.after),
+            ));
         }
         diff
     }
@@ -382,7 +414,7 @@ impl Catalog {
             })?)
     }
     pub fn plan_edits(&self, items: &[(String, Patch)]) -> Result<Plan> {
-        self.plan_changes(items, None)
+        self.plan_changes(items, None, None)
     }
     pub fn library_cover(&self, id: &str) -> Result<Option<LibraryCover>> {
         LibraryCover::load(&self.db, id)
@@ -398,12 +430,13 @@ impl Catalog {
             before,
             after: image,
         });
-        self.plan_changes(&[(id.to_owned(), patch)], cover)
+        self.plan_changes(&[(id.to_owned(), patch)], cover, None)
     }
     fn plan_changes(
         &self,
         items: &[(String, Patch)],
         mut cover: Option<CoverChange>,
+        mut profile: Option<ProfileChange>,
     ) -> Result<Plan> {
         let mut seen = HashSet::new();
         let mut changes = Vec::new();
@@ -419,11 +452,12 @@ impl Catalog {
                     "This edition has several authors. Replace its primary credit rather than clearing it.",
                 ));
             }
-            if before != after || cover.is_some() {
+            if before != after || cover.is_some() || profile.is_some() {
                 changes.push(Change {
                     before,
                     after,
                     cover: cover.take(),
+                    profile: profile.take(),
                 })
             }
         }
@@ -435,6 +469,9 @@ impl Catalog {
     fn refresh_changes(&self, changes: &[Change]) -> Result<usize> {
         let mut failed = false;
         for c in changes {
+            if c.before == c.after && c.profile.is_some() {
+                continue;
+            }
             failed |= self.refresh(&c.before.id).is_err();
         }
         if failed {
@@ -454,7 +491,12 @@ impl Catalog {
             if let Some(cover) = &c.cover {
                 cover.write(&tx, id, false)?;
             }
-            c.after.write(&tx)?;
+            if let Some(profile) = &c.profile {
+                profile.write(&tx, false)?;
+            }
+            if c.profile.is_none() || c.before != c.after {
+                c.after.write(&tx)?;
+            }
             if c.after.author != c.before.author {
                 Self::change_author(&tx, id, &c.after.author)?;
                 c.after = Snapshot::load(&tx, id)?;
@@ -489,7 +531,12 @@ impl Catalog {
             if let Some(cover) = &c.cover {
                 cover.write(&tx, id, true)?;
             }
-            c.before.write(&tx)?;
+            if let Some(profile) = &c.profile {
+                profile.write(&tx, true)?;
+            }
+            if c.profile.is_none() || c.before != c.after {
+                c.before.write(&tx)?;
+            }
             if c.before.credit != c.after.credit {
                 if let Some((pos, _)) = &c.after.credit {
                     tx.execute(

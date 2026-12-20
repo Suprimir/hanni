@@ -993,7 +993,8 @@ fn rename(s: &State, p: Theme, w: f32) -> El {
                 }
                 items.push((b.id.clone(),patch));
             }
-            s.organize_work(Work::Plan(items),tx)
+            let work=if field=="collection"{Work::RenameCollection(items,old,new.to_owned())}else{Work::Plan(items)};
+            s.organize_work(work,tx)
         }))
 }
 fn quality(s: &State, p: Theme, w: f32) -> El {

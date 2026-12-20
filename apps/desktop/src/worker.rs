@@ -112,12 +112,14 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
     loop {
         let issues = db.recovery_issues.clone();
         let shelves = db.saved_searches().unwrap_or_default();
+        let profiles = db.collection_profiles();
         let books = db.library_books();
         ui.update(move |s, tx| match books {
             Ok(books) => {
                 s.startup_error = false;
                 s.issues = issues;
                 s.shelves = shelves;
+                s.profiles = profiles.unwrap_or_default();
                 s.replace_books(books);
                 s.status = note;
                 s.refresh();
@@ -160,7 +162,11 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 Ok(Job::Collection(action, name)) => {
                     let result = action.apply(&mut db, &name);
                     let books = db.library_books();
+                    let profiles = db.collection_profiles();
                     ui.update(move |s, tx| {
+                        if let Ok(profiles) = profiles {
+                            s.profiles = profiles;
+                        }
                         action.finish(s, tx, name, result, books);
                     });
                 }

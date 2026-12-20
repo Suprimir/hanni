@@ -327,6 +327,7 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
     let entry = |f: Filter, n: usize| {
         let selected = s.filter == f && (f != Filter::All || s.search.text.is_empty());
         let name = f.name().to_owned();
+        let collection = matches!(f, Filter::Collection(_));
         let mut item = row()
             .key(format!("filter-{name}"))
             .h(38.)
@@ -360,6 +361,9 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             });
         if selected {
             item = item.fill(p.selected)
+        }
+        if collection {
+            item = item.child(el().pt(2.).child(collections::badge(s, &name, p, 17.)));
         }
         item.child(
             label(name, 14., if selected { p.accent } else { p.ink })
@@ -583,7 +587,7 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
                 .on_select_tx(State::start_kindle),
         );
     }
-    menu = menu.item(collections::submenu(s, b));
+    menu = menu.item(collections::submenu(s, b, p));
     if let Filter::Collection(name) = &s.filter {
         let id = b.id.clone();
         let name = name.clone();
@@ -868,6 +872,9 @@ fn center(s: &State, p: Theme, w: f32) -> El {
             .label("Back to All books")
             .help("Back to All books"),
         );
+    }
+    if let Filter::Collection(name) = &s.filter {
+        head = head.child(el().pb(2.).child(collections::badge(s, name, p, 22.)));
     }
     head = head.child(
         heading(caption, if w < 500. { 21. } else { 26. }, p)

@@ -360,3 +360,40 @@ fn library_cover_is_reviewed_saved_and_undone_with_edition_edits() {
         b"Original text"
     );
 }
+
+#[test]
+fn collection_style_survives_restart_and_undo_without_editing_book_metadata() {
+    use hanni_desktop::catalog::organizer::CollectionStyle;
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, &dir.path().join("One.txt"), b"One.");
+    apply(&mut db, &id, &[("collections", "Manga, Favorites")]);
+    let metadata = sidecar(&db, &id);
+    let items = [(id.clone(), Patch::new())];
+    let style = CollectionStyle {
+        icon: "Flower".into(),
+        color: "Pink".into(),
+    };
+    let plan = db
+        .plan_collection(&items, "Manga", "Manga", Some(style.clone()))
+        .unwrap();
+    db.commit_edits(plan).unwrap();
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    assert_eq!(db.collection_profiles().unwrap()["manga"].style, style);
+    let reset = db
+        .plan_collection(&items, "Manga", "Manga", Some(Default::default()))
+        .unwrap();
+    db.commit_edits(reset).unwrap();
+    assert_eq!(
+        db.collection_profiles().unwrap()["manga"].style,
+        CollectionStyle::default()
+    );
+    db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    assert_eq!(db.collection_profiles().unwrap()["manga"].style, style);
+    db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    assert!(db.collection_profiles().unwrap().is_empty());
+    assert_eq!(sidecar(&db, &id), metadata);
+    assert_eq!(db.details(&id).unwrap().collections, ["Manga", "Favorites"]);
+}

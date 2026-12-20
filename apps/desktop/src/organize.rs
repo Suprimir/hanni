@@ -2,7 +2,7 @@
 use crate::{Filter, Job, Sort, State};
 use hanni_desktop::catalog::{
     Catalog, Error,
-    organizer::{Group, LibraryCover, Patch, Plan},
+    organizer::{CollectionStyle, Group, LibraryCover, Patch, Plan},
 };
 use rune::{AppHandle, LiveRegion, TextEdit, Tx};
 use std::collections::{HashMap, HashSet};
@@ -61,6 +61,7 @@ pub struct Desk {
 }
 pub enum Work {
     Groups,
+    RenameCollection(Vec<(String, Patch)>, String, String),
     Plan(Vec<(String, Patch)>),
     PreviewCover(String, Option<std::path::PathBuf>),
     // No draft keeps the current cover; a draft without an image restores the original.
@@ -311,6 +312,9 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 db.commit_edits(edits)?;
                 return Ok("Changes saved.".into());
             }
+            Work::RenameCollection(items, old, new) => {
+                plan = Some(db.plan_collection(&items, &old, &new, None)?)
+            }
             Work::Plan(items) => plan = Some(db.plan_edits(&items)?),
             Work::Enrich(ids, cancel) => {
                 let total = ids.len();
@@ -349,8 +353,12 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         }
         Ok("Review changes before saving.".into())
     })();
+    let profiles = writing.then(|| db.collection_profiles());
     let books = writing.then(|| db.library_books());
     ui.update(move |s, tx| {
+        if let Some(Ok(profiles)) = profiles {
+            s.profiles = profiles;
+        }
         let reset_desk = writing && (!single || result.is_ok());
         let saved_directly = single && result.is_ok() && s.desk.direct_edit;
         let mut msg = result.unwrap_or_else(|e| e.to_string());
@@ -428,12 +436,13 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
 pub enum CollectionAction {
     Add(String),
     Remove(String),
-    Create(String),
-    Rename(String),
+    Create(String, CollectionStyle),
+    Edit(String, CollectionStyle),
 }
 
 pub struct CollectionDialog {
     pub action: CollectionAction,
+    pub picking: bool,
     pub name: TextEdit,
     pub error: String,
     pub saving: bool,
@@ -448,10 +457,10 @@ impl CollectionAction {
         result: Result<String, Error>,
         books: Result<Vec<crate::LibraryBook>, Error>,
     ) {
-        let dialog = matches!(self, Self::Create(_) | Self::Rename(_));
+        let dialog = matches!(self, Self::Create(..) | Self::Edit(..));
         match result {
             Ok(msg) => {
-                if let Self::Rename(old) = self {
+                if let Self::Edit(old, _) = self {
                     s.follow_rename(&old, &name);
                 }
                 if dialog {
@@ -489,7 +498,6 @@ impl CollectionAction {
                 "Enter one collection name, up to 200 characters, without commas.".into(),
             ));
         }
-        // Removing membership only needs the selected edition.
         let exists = |books: &[crate::LibraryBook]| {
             books
                 .iter()
@@ -497,9 +505,9 @@ impl CollectionAction {
                 .any(|n| fold(n) == key)
         };
         let (items, message) = match self {
-            Self::Add(id) | Self::Create(id) => {
+            Self::Add(id) | Self::Create(id, _) => {
                 let existing = exists(&db.library_books()?);
-                if matches!(self, Self::Create(_)) && existing {
+                if matches!(self, Self::Create(..)) && existing {
                     return Err(Error::Organization(
                         "That collection already exists. Choose another name.".into(),
                     ));
@@ -519,7 +527,7 @@ impl CollectionAction {
                     format!("Removed from {name}. Kept in All books."),
                 )
             }
-            Self::Rename(old) => {
+            Self::Edit(old, _) => {
                 let old_key = fold(old);
                 let books = db.library_books()?;
                 if exists(&books) && key != old_key {
@@ -531,6 +539,10 @@ impl CollectionAction {
                 for b in books {
                     let mut names = b.details.collections;
                     if let Some(entry) = names.iter_mut().find(|n| fold(n) == old_key) {
+                        if old == name {
+                            items.push((b.id, Patch::new()));
+                            break;
+                        }
                         *entry = name.to_owned();
                         items.push((
                             b.id,
@@ -538,10 +550,26 @@ impl CollectionAction {
                         ));
                     }
                 }
-                (items, format!("Renamed collection to {name}."))
+                (items, format!("Updated {name}."))
             }
         };
-        let plan = db.plan_edits(&items)?;
+        let plan = match self {
+            Self::Create(_, style) => {
+                db.plan_collection(&items, name, name, Some(style.clone()))?
+            }
+            Self::Edit(old, style) => db.plan_collection(&items, old, name, Some(style.clone()))?,
+            Self::Remove(_)
+                if db
+                    .library_books()?
+                    .iter()
+                    .filter(|b| b.details.collections.iter().any(|n| fold(n) == key))
+                    .count()
+                    == 1 =>
+            {
+                db.plan_collection(&items, name, "", None)?
+            }
+            _ => db.plan_edits(&items)?,
+        };
         db.commit_edits(plan)?;
         Ok(message)
     }
