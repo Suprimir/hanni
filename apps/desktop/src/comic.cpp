@@ -333,8 +333,11 @@ struct Comic {
       // Clamp the final viewport without inserting seams between webtoon
       // strips.
       double remaining = -offset;
-      for (int k = i; k < n && remaining <= h + 0.5; k++)
-        remaining += height(k);
+      // A page beginning exactly at the lower edge is not visible.
+      // Its index alone tells us whether more content follows.
+      int endPage = i;
+      while (endPage < n && remaining < h)
+        remaining += height(endPage++);
       if (remaining < h && (op == "scroll" || op == "last")) {
         offset -= h - remaining;
         while (offset < 0 && i > 0)
@@ -357,7 +360,7 @@ struct Comic {
                    (end - start) * s.height() / ph));
         y += ph;
       }
-      bottom = remaining <= h + 0.5;
+      bottom = endPage == n && remaining <= h + 0.5;
     }
     painter.end();
     return send({{"section", i},

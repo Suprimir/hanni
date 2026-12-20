@@ -248,6 +248,15 @@ fn a_broken_page_does_not_prevent_the_next_page_from_rendering() {
             "op":"start", "section":i, "w":320, "h":240, "style":[1,1,100,0,0,0]
         }))
     };
+    // At 160 px wide the first page fills exactly 240 px. Page 2 must
+    // only be decoded once the viewport actually crosses the seam.
+    let strip = |height| {
+        doc.comic_frame(&json!({
+            "op":"start","section":0,"w":160,"h":height,"style":[1,0,100,0,0,0]
+        }))
+    };
+    assert_eq!(strip(240).unwrap().0["bottom"], false);
+    assert!(strip(241).is_err());
     assert_eq!(turn(0).unwrap().0["section"], 0);
     assert!(turn(1).is_err());
     assert_eq!(turn(2).unwrap().0["section"], 2);
