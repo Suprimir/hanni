@@ -31,6 +31,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Allow undoing a collection icon change after marking a book as a favorite.
 - Retire collection icons when metadata edits remove the final member and
   restore them when those edits are undone.
 - Remove the invalid Clear action for favorites in bulk metadata edits.
