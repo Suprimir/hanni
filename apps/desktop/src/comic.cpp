@@ -1,9 +1,11 @@
 // Read-only comic service. No extraction, file paths, scripts or external
 // resources.
+#include "helper_io.h"
 #include <QBuffer>
 #include <QCache>
 #include <QCollator>
 #include <QCoreApplication>
+#include <QFile>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,7 +19,9 @@
 #include <cmath>
 #include <iostream>
 #include <memory>
-#include "helper_io.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 
 using Object = QJsonObject;
 using Array = QJsonArray;
@@ -39,9 +43,22 @@ struct Page {
   QString name;
   QByteArray data, format;
   QSize size;
-  QImage decode() const {
+  int entry;
+  static QSize dimensions(const QByteArray &bytes, const QByteArray &format) {
     QBuffer buffer;
-    buffer.setData(data);
+    buffer.setData(bytes);
+    buffer.open(QIODevice::ReadOnly);
+    QImageReader reader(&buffer, format);
+    reader.setAutoDetectImageFormat(false);
+    QSize dims = reader.size();
+    if (dims.isEmpty() || dims.width() > 32000 || dims.height() > 32000 ||
+        qint64(dims.width()) * dims.height() > 40000000)
+      return {};
+    return dims;
+  }
+  QImage decode(const QByteArray &bytes) const {
+    QBuffer buffer;
+    buffer.setData(bytes);
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader(&buffer, format);
     reader.setAutoDetectImageFormat(false);
@@ -74,15 +91,68 @@ struct Comic {
         rtl = value.compare("YesAndRightToLeft", Qt::CaseInsensitive) == 0;
     }
   }
-  bool open(const QByteArray &data) {
-    std::unique_ptr<archive, decltype(&archive_read_free)> file(
-        archive_read_new(), archive_read_free);
+  // Large ZIPs keep only the archive and page index. Reuse a forward
+  // cursor for sequential reading; backward jumps restart at the directory.
+  using Archive = std::unique_ptr<archive, decltype(&archive_read_free)>;
+  QByteArray source;
+  Archive cursor{nullptr, archive_read_free};
+  int current = 0;
+
+  static QByteArray readEntry(archive *a, qint64 size) {
+    if (size <= 0 || size > (64 << 20))
+      return {};
+    QByteArray bytes(size, Qt::Uninitialized);
+    char extra;
+    if (archive_read_data(a, bytes.data(), size) != size ||
+        archive_read_data(a, &extra, 1) != 0)
+      return {};
+    return bytes;
+  }
+
+  QByteArray contents(const Page &page) {
+    if (!page.data.isEmpty())
+      return page.data;
+    if (!cursor || current >= page.entry) {
+      cursor.reset(archive_read_new());
+      if (!cursor)
+        exit(3);
+      archive_read_support_format_zip(cursor.get());
+      if (archive_read_open_memory(cursor.get(), source.constData(),
+                                   source.size()) != ARCHIVE_OK)
+        exit(3);
+      current = 0;
+    }
+    archive_entry *entry = nullptr;
+    while (current < page.entry) {
+      if (archive_read_next_header(cursor.get(), &entry) != ARCHIVE_OK)
+        exit(3);
+      ++current;
+    }
+    auto bytes = readEntry(cursor.get(), archive_entry_size(entry));
+    if (bytes.isEmpty())
+      exit(3);
+    return bytes;
+  }
+
+  bool open(const QByteArray &data, bool reading) {
+    const bool zip = data.startsWith("PK\x03\x04");
+    if (!zip && data.size() > (256 << 20))
+      return false;
+    // Verified ZIPs are seekable. Index names now; read the actual page
+    // and check its dimensions on first use, including after a saved jump.
+    if (reading && zip)
+      source = data;
+    const qint64 unpackedLimit = zip ? (2LL << 30) : (512LL << 20);
+    Archive file(archive_read_new(), archive_read_free);
     auto *a = file.get();
     if (!a)
       return false;
-    archive_read_support_format_zip(a);
-    archive_read_support_format_rar(a);
-    archive_read_support_format_rar5(a);
+    if (zip) {
+      archive_read_support_format_zip(a);
+    } else {
+      archive_read_support_format_rar(a);
+      archive_read_support_format_rar5(a);
+    }
     if (archive_read_open_memory(a, data.constData(), data.size()) !=
         ARCHIVE_OK)
       return false;
@@ -105,7 +175,7 @@ struct Comic {
           archive_entry_hardlink(entry))
         return false;
       auto size = archive_entry_size(entry);
-      if (size < 0 || size > (64 << 20) || (total += size) > (512LL << 20))
+      if (size < 0 || size > (64 << 20) || (total += size) > unpackedLimit)
         return false;
       auto base = name.section('/', -1);
       if (base.startsWith('.') || name.startsWith("__MACOSX/"))
@@ -119,26 +189,29 @@ struct Comic {
         continue;
       if (!size || (info && size > (1 << 20)))
         return false;
-      QByteArray bytes(size, Qt::Uninitialized);
-      if (archive_read_data(a, bytes.data(), size) != size)
+      if (!info && pages.size() >= 10000)
         return false;
-      char extra;
-      if (archive_read_data(a, &extra, 1) != 0)
+      if (reading && zip && !info) {
+        pages.append({name, {}, format, {}, count});
+        continue;
+      }
+      auto bytes = readEntry(a, size);
+      if (bytes.isEmpty())
         return false;
       if (info) {
         metadata(bytes);
         continue;
       }
-      QBuffer buffer(&bytes);
-      buffer.open(QIODevice::ReadOnly);
-      QImageReader reader(&buffer, format);
-      reader.setAutoDetectImageFormat(false);
-      QSize dims = reader.size();
-      if (dims.isEmpty() || dims.width() > 32000 || dims.height() > 32000 ||
-          qint64(dims.width()) * dims.height() > 40000000 ||
-          pages.size() >= 10000)
+      auto dims = Page::dimensions(bytes, format);
+      if (dims.isEmpty())
         return false;
-      pages.append({name, std::move(bytes), format, dims});
+      if (zip && source.isEmpty() && total > (64 << 20)) {
+        source = data;
+        for (auto &page : pages)
+          page.data.clear();
+      }
+      pages.append(
+          {name, source.isEmpty() ? bytes : QByteArray{}, format, dims, count});
     }
     if (status != ARCHIVE_EOF || pages.isEmpty())
       return false;
@@ -156,13 +229,50 @@ struct Comic {
   const QImage &image(int i) {
     if (auto *hit = cache.object(i))
       return *hit;
-    auto *img = new QImage(pages[i].decode());
+    auto &page = pages[i];
+    auto bytes = contents(page);
+    if (page.size.isEmpty()) {
+      page.size = Page::dimensions(bytes, page.format);
+      if (page.size.isEmpty())
+        exit(3);
+    }
+    // QCache normally evicts *after* allocation. Make room before decoding
+    // a large spread, when both the compressed page and viewport are live.
+    const auto budget = cache.maxCost();
+    const auto reserve =
+        (qint64(page.size.width()) * page.size.height() * 4 + 1023) / 1024;
+    if (cache.totalCost() + reserve > budget) {
+      cache.setMaxCost(std::max<qsizetype>(0, budget - reserve));
+      cache.setMaxCost(budget);
+    }
+    auto *img = new QImage(page.decode(bytes));
     if (!cache.insert(i, img, std::max(1, int(img->sizeInBytes() / 1024))))
       exit(3);
     return *img;
   }
+  QSize dimensions(int i) {
+    if (pages[i].size.isEmpty())
+      image(i);
+    return pages[i].size;
+  }
+  bool thumbnails(int start, bool cover) {
+    if (start < 0 || start >= pages.size())
+      return false;
+    for (int i = start;
+         i < std::min(start + (cover ? 1 : 6), int(pages.size())); i++) {
+      auto img = image(i)
+                     .scaled(cover ? 380 : 144, cover ? 570 : 182,
+                             Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                     .convertToFormat(QImage::Format_RGBA8888);
+      if (img.isNull() || !send({{"w", img.width()}, {"h", img.height()}}, img))
+        return false;
+    }
+    return true;
+  }
   bool paint(const Object &q) {
     auto op = q["op"].toString();
+    if (op == "thumb")
+      return thumbnails(q["section"].toInt(-1), false);
     if (op == "preview")
       return send({{"boxes", Array{}}});
     int w = q["w"].toInt(), h = q["h"].toInt(), i = q["section"].toInt();
@@ -180,10 +290,12 @@ struct Comic {
     double fraction = 0;
     bool bottom = true;
     if (fit) {
-      double ratio = double(pages[i].size.width()) / pages[i].size.height();
-      double other = spread ? double(pages[i + 1].size.width()) /
-                                  pages[i + 1].size.height()
-                            : 0;
+      auto ratioOf = [&](int k) {
+        auto size = dimensions(k);
+        return double(size.width()) / size.height();
+      };
+      double ratio = ratioOf(i);
+      double other = spread ? ratioOf(i + 1) : 0;
       double height = std::min(h - 12., (w - 16.) / (ratio + other));
       double left = (w - height * (ratio + other)) / 2.,
              top = (h - height) / 2.;
@@ -198,7 +310,7 @@ struct Comic {
     } else {
       double width = w * zoom / 100.;
       auto height = [&](int k) {
-        auto s = pages[k].size;
+        auto s = dimensions(k);
         return std::max(1., std::round(width * s.height() / s.width()));
       };
       int limit = std::max(0, int(std::ceil((width - w) / 2)));
@@ -264,30 +376,67 @@ struct Comic {
 };
 
 int main(int argc, char **argv) {
+#ifdef __GLIBC__
+  // Qt's scaling threads otherwise reserve a separate 64 MiB arena each.
+  // Those reservations count against the address-space limit even when idle.
+  mallopt(M_ARENA_MAX, 1);
+#endif
   QCoreApplication app(argc, argv);
   if (!limitMemory(1536ULL << 20))
     return 1;
   deadline(40);
   QImageReader::setAllocationLimit(160);
-  quint32 header;
-  if (!std::cin.read(reinterpret_cast<char *>(&header), 4))
-    return 1;
-  auto n = qFromBigEndian(header);
-  if (n > (256u << 20))
-    return 1;
-  QByteArray data(n, Qt::Uninitialized);
-  Comic comic;
-  if (!std::cin.read(data.data(), n) || !comic.open(data))
-    return 2;
-  data.clear();
   auto args = app.arguments();
   auto mode = args.value(1);
-  if (mode == "info") {
-    comic.image(0);
-    return !send({{"pages", int(comic.pages.size())},
-                  {"title", comic.title},
-                  {"author", comic.author},
-                  {"rtl", comic.rtl}});
+  QFile file;
+  QByteArray data;
+  if (mode == "import") {
+    // Map only the inherited, read-only CBZ during review. A platform
+    // without file mapping can still use the bounded read path.
+    auto size = args.value(2).toLongLong();
+    if (size < 4 || size > (1LL << 30) ||
+        !file.open(stdin, QIODevice::ReadOnly) || file.size() != size)
+      return 1;
+    if (auto *mapped = file.map(0, size))
+      data =
+          QByteArray::fromRawData(reinterpret_cast<const char *>(mapped), size);
+    else
+      data = file.read(size);
+    if (data.size() != size || !data.startsWith("PK\x03\x04"))
+      return 1;
+  } else {
+    quint32 header;
+    if (!std::cin.read(reinterpret_cast<char *>(&header), 4))
+      return 1;
+    auto n = qFromBigEndian(header);
+    if (n > (1u << 30))
+      return 1;
+    // resize() rounds capacity up to a power of two, wasting hundreds of
+    // MiB of the helper's address space for large archives.
+    data = QByteArray(n, Qt::Uninitialized);
+    if (!std::cin.read(data.data(), n))
+      return 2;
+  }
+  Comic comic;
+  // Rust hashes each chunk as it is sent. Never parse unverified bytes.
+  const bool reading = mode == "reader";
+  if (reading && std::cin.get() != 1)
+    return 2;
+  if (!comic.open(data, reading))
+    return 2;
+  data.clear();
+  if (reading || mode == "info" || mode == "import") {
+    if (!reading)
+      comic.image(0);
+    if (!send({{"pages", int(comic.pages.size())},
+               {"title", comic.title},
+               {"author", comic.author},
+               {"rtl", comic.rtl}}))
+      return 3;
+    if (mode == "info")
+      return 0;
+    if (mode == "import")
+      mode = "cover";
   }
   if (mode == "raw") {
     // Stream the decoded-validated pages in reading order for conversion.
@@ -299,12 +448,13 @@ int main(int argc, char **argv) {
                {"rtl", comic.rtl}}))
       return 3;
     for (const auto &p : comic.pages) {
-      QByteArray out = p.data, format = p.format;
+      QByteArray out = comic.contents(p), format = p.format;
       if (format == "gif") {
+        auto image = p.decode(out);
         out.clear();
         QBuffer buffer(&out);
         buffer.open(QIODevice::WriteOnly);
-        if (!p.decode().save(&buffer, "PNG"))
+        if (!image.save(&buffer, "PNG"))
           return 3;
         format = "png";
       }
@@ -319,18 +469,9 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (mode == "cover" || mode == "thumb") {
-    int start = args.value(2).toInt();
     bool cover = mode == "cover";
-    for (int i = start;
-         i < std::min(start + (cover ? 1 : 6), int(comic.pages.size())); i++) {
-      auto img = comic.image(i)
-                     .scaled(cover ? 380 : 144, cover ? 570 : 182,
-                             Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                     .convertToFormat(QImage::Format_RGBA8888);
-      if (img.isNull() || !send({{"w", img.width()}, {"h", img.height()}}, img))
-        return 3;
-    }
-    return 0;
+    int start = cover ? 0 : args.value(2).toInt();
+    return comic.thumbnails(start, cover) ? 0 : 3;
   }
   while (true) {
     deadline(0);

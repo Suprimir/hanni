@@ -10,13 +10,10 @@ use hanni_desktop::catalog::{
 };
 use rune::{AppHandle, LiveRegion, Pixels, Tx};
 use serde_json::{Value, json};
-use std::{
-    io::{Read, Write},
-    path::PathBuf,
-    process::Stdio,
-    sync::mpsc,
-};
+use std::{io::Write, path::PathBuf, process::Stdio, sync::mpsc};
 use uuid::Uuid;
+
+const PAGE_ERROR: &str = "Could not display that page. Try again or jump to another page.";
 
 pub struct Layout {
     pub fixed: bool,
@@ -31,6 +28,7 @@ pub struct Layout {
     send: mpsc::Sender<Value>,
     pub sections: Vec<Destination>,
     pub pos: Location,
+    displayed: Location,
     pub pixels: Option<Pixels>,
     pub text: String,
     pub page: usize,
@@ -64,6 +62,7 @@ impl Layout {
             send,
             sections: book.sections.clone(),
             pos: book.location,
+            displayed: book.location,
             pixels: None,
             text: String::new(),
             page: 1,
@@ -87,10 +86,12 @@ impl Layout {
         let id = layout.id;
         let fixed = layout.fixed;
         let comic = layout.comic;
-        let path = if fixed {
-            hanni_desktop::catalog::fixed::helper(comic)?
+        let path = if comic {
+            None // The reader already owns the verified archive session.
+        } else if fixed {
+            Some(hanni_desktop::catalog::fixed::helper(false)?)
         } else {
-            hanni_desktop::catalog::helpers::layout()?
+            Some(hanni_desktop::catalog::helpers::layout()?)
         };
         std::thread::spawn(move || {
             if render(path, book, receive, id, &ui).is_err() {
@@ -239,6 +240,18 @@ impl Layout {
         self.quote.clear();
         self.busy = self.send.send(msg).is_ok();
     }
+    // A rapid sequence of turns can already have a newer destination queued.
+    // Only roll back if this was the last request.
+    fn failed_turn(&mut self) -> bool {
+        self.busy = false;
+        if let Some((op, delta)) = self.pending.take() {
+            self.request(op, delta);
+            return false;
+        }
+        self.pos = self.displayed;
+        true
+    }
+
     pub fn visit(&mut self, index: usize, last: bool) {
         if index >= self.sections.len() {
             return;
@@ -358,12 +371,18 @@ impl Layout {
     }
 }
 fn render(
-    path: PathBuf,
+    path: Option<PathBuf>,
     book: Publisher,
     receive: mpsc::Receiver<Value>,
     id: Uuid,
     ui: &AppHandle<State>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let Some(path) = path else {
+        let Images::Fixed(doc) = &book.book else {
+            return Err("Missing layout engine".into());
+        };
+        return render_frames(receive, id, ui, true, |msg| Ok(doc.comic_frame(msg)?));
+    };
     let mut child=hanni_desktop::helper_command(path).env("QT_QPA_PLATFORM","offscreen")
         .env("QT_SCALE_FACTOR","1").env_remove("QT_SCREEN_SCALE_FACTORS")
         .env_remove("QTWEBENGINE_REMOTE_DEBUGGING").env_remove("QTWEBENGINE_DISABLE_SANDBOX")
@@ -380,171 +399,198 @@ fn render(
             input.write_all(&(js.len() as u32).to_be_bytes())?;
             input.write_all(js)?;
         }
-        for msg in receive {
+        render_frames(receive, id, ui, false, |msg| {
             writeln!(input, "{msg}")?;
-            let mut size = [0; 4];
-            output.read_exact(&mut size)?;
-            let len = u32::from_be_bytes(size) as usize;
-            if len > 1024 * 1024 {
-                return Err("Layout report too large".into());
-            }
-            let mut header = vec![0; len];
-            output.read_exact(&mut header)?;
-            let info: Value = serde_json::from_slice(&header)?;
-            if msg["op"] == "preview" {
-                let boxes = serde_json::from_value::<Vec<[f32; 4]>>(info["boxes"].clone())?;
+            Ok(hanni_desktop::catalog::publisher::read_frame(
+                &mut output,
+                msg,
+            )?)
+        })
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+type RenderResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+fn render_frames(
+    receive: mpsc::Receiver<Value>,
+    id: Uuid,
+    ui: &AppHandle<State>,
+    comic: bool,
+    mut frame: impl FnMut(&Value) -> RenderResult<(Value, Vec<u8>)>,
+) -> RenderResult<()> {
+    let mut has_frame = false;
+    for msg in receive {
+        let (info, rgba) = match frame(&msg) {
+            Ok(frame) => frame,
+            Err(_) if comic && has_frame => {
                 ui.update(move |s, tx| {
-                    if let Some(l) = s.layout_mut()
+                    if let Some(r) = &mut s.reader
+                        && let Some(l) = &mut r.layout
                         && l.id == id
+                        && l.failed_turn()
                     {
-                        l.busy = false;
-                        if l.tools.dragging {
-                            l.tools.preview = boxes;
-                        }
-                        if let Some((op, n)) = l.pending.take() {
-                            l.request(op, n)
-                        }
+                        r.error = Some(PAGE_ERROR);
+                        tx.announce(PAGE_ERROR, LiveRegion::Assertive);
                         tx.instant();
                     }
                 });
                 continue;
             }
-            let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap() as u32);
-            let mut rgba = vec![0; (w * h * 4) as usize];
-            output.read_exact(&mut rgba)?;
-            let pixels = Pixels::from_rgba(w, h, rgba);
+            Err(error) => return Err(error),
+        };
+        if msg["op"] == "preview" {
+            let boxes = serde_json::from_value::<Vec<[f32; 4]>>(info["boxes"].clone())?;
             ui.update(move |s, tx| {
-                if let Some(r) = &mut s.reader
-                    && let Some(l) = &mut r.layout
+                if let Some(l) = s.layout_mut()
                     && l.id == id
                 {
                     l.busy = false;
-                    if msg["section"] == l.pos[0]
-                        && !matches!(l.pending, Some(("start" | "last" | "link", _)))
-                    {
-                        if let Some(section) = info["section"].as_u64().map(|v| v as usize)
-                            && section < l.sections.len()
-                            && (l.fixed || l.sections[section].0 == l.sections[l.section()].0)
-                        {
-                            l.pos[0] = section as i32;
-                        }
-                        l.pos[1] = info["anchor"].as_i64().unwrap_or(0) as i32;
-                        if l.fixed {
-                            l.width_percent = info["widthPercent"].as_i64().unwrap_or(100) as i32;
-                            l.pos[5] = info["pan"].as_i64().unwrap_or(0) as i32;
-                        }
-                        l.top = info["top"] == true;
-                        l.bottom = info["bottom"] == true;
-                        l.page = info["page"].as_u64().unwrap_or(1) as usize;
-                        l.count = info["count"].as_u64().unwrap_or(1) as usize;
-                        l.links = info["links"].as_array().cloned().unwrap_or_default();
-                        l.pixels = Some(pixels);
-                        l.tools.visible = info["visible"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|v| {
-                                let page = v[3].as_u64().map_or(l.section(), |n| n as usize);
-                                if page >= l.sections.len() {
-                                    return None;
-                                }
-                                Some((
-                                    v[0].as_i64()? as i32,
-                                    v[1].as_i64()? as i32,
-                                    serde_json::from_value(v[2].clone()).ok()?,
-                                    page,
-                                ))
-                            })
-                            .collect();
-                        l.tools.hover = None;
-                        l.tools.minutes =
-                            (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
-                        if msg["op"] == "select" && l.pending.is_none() && r.panel == Panel::Text {
-                            if let Some(sel) = info["selection"].as_array() {
-                                let mark = hanni_desktop::catalog::notebook::Mark {
-                                    section: info["pickPage"]
-                                        .as_u64()
-                                        .map(|n| n as usize)
-                                        .filter(|&i| i < l.sections.len())
-                                        .unwrap_or(l.section()),
-                                    start: sel[0].as_i64().unwrap_or(0) as i32,
-                                    end: sel[1].as_i64().unwrap_or(0) as i32,
-                                    quote: sel[2].as_str().unwrap_or_default().into(),
-                                    color: 1,
-                                    note: String::new(),
-                                };
-                                l.tools.preview = serde_json::from_value(info["boxes"].clone())
-                                    .unwrap_or_default();
-                                if let Some(i) =
-                                    l.tools.visible.iter().position(|(a, b, _, page)| {
-                                        (*a, *b) == (mark.start, mark.end)
-                                            && (!l.fixed || *page == mark.section)
-                                    })
-                                {
-                                    l.open_visible(i, tx);
-                                } else {
-                                    tx.announce(
-                                        format!("Selection: {}", mark.quote),
-                                        LiveRegion::Polite,
-                                    );
-                                    l.tools.edit(mark, None);
-                                    l.tools.popup = true;
-                                    tx.focus("Amber", true);
-                                }
-                            } else {
-                                tx.announce("Select up to 4096 characters", LiveRegion::Polite);
-                            }
-                        }
-                        if matches!(
-                            msg["op"].as_str(),
-                            Some("turn" | "start" | "last" | "scroll")
-                        ) && r.panel == Panel::Text
-                        {
-                            if msg["op"] != "scroll" {
-                                l.tools.book.turns = l.tools.book.turns.saturating_add(1);
-                            }
-                            if msg["op"] != "scroll" || l.tools.last.elapsed().as_secs() >= 15 {
-                                l.tools.record();
-                                if let Some(jobs) = &s.jobs {
-                                    let _ = jobs.send(Job::Read(Request::Notebook(
-                                        l.key.clone(),
-                                        l.tools.book.clone(),
-                                    )));
-                                }
-                            }
-                        }
-                        l.text = info["text"].as_str().unwrap_or_default().into();
-                        if l.pending.is_none() {
-                            if let Some(jobs) = &s.jobs {
-                                let _ =
-                                    jobs.send(Job::Read(Request::SaveLayout(l.key.clone(), l.pos)));
-                            }
-                            if r.panel == Panel::Text
-                                && !l.tools.popup
-                                && msg["op"] != "scroll"
-                                && msg["op"] != "pan"
-                            {
-                                tx.focus("book-page", true);
-                                tx.announce(l.page_label(), LiveRegion::Polite);
-                            }
-                        }
+                    if l.tools.dragging {
+                        l.tools.preview = boxes;
                     }
                     if let Some((op, n)) = l.pending.take() {
                         l.request(op, n)
                     }
-                    if msg["op"] == "turn" && !s.reduce_motion {
-                        tx.animated()
-                    } else {
-                        tx.instant()
-                    }
+                    tx.instant();
                 }
             });
+            continue;
         }
-        Ok(())
-    })();
-    let _ = child.kill();
-    let _ = child.wait();
-    result
+        let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap() as u32);
+        has_frame = true;
+        let pixels = Pixels::from_rgba(w, h, rgba);
+        ui.update(move |s, tx| {
+            if let Some(r) = &mut s.reader
+                && let Some(l) = &mut r.layout
+                && l.id == id
+            {
+                l.busy = false;
+                if msg["section"] == l.pos[0]
+                    && !matches!(l.pending, Some(("start" | "last" | "link", _)))
+                {
+                    if let Some(section) = info["section"].as_u64().map(|v| v as usize)
+                        && section < l.sections.len()
+                        && (l.fixed || l.sections[section].0 == l.sections[l.section()].0)
+                    {
+                        l.pos[0] = section as i32;
+                    }
+                    l.pos[1] = info["anchor"].as_i64().unwrap_or(0) as i32;
+                    if l.fixed {
+                        l.width_percent = info["widthPercent"].as_i64().unwrap_or(100) as i32;
+                        l.pos[5] = info["pan"].as_i64().unwrap_or(0) as i32;
+                    }
+                    l.top = info["top"] == true;
+                    l.bottom = info["bottom"] == true;
+                    l.page = info["page"].as_u64().unwrap_or(1) as usize;
+                    l.count = info["count"].as_u64().unwrap_or(1) as usize;
+                    l.links = info["links"].as_array().cloned().unwrap_or_default();
+                    l.pixels = Some(pixels);
+                    l.displayed = l.pos;
+                    if r.error == Some(PAGE_ERROR) && msg["op"] != "layout" {
+                        r.error = None;
+                    }
+                    l.tools.visible = info["visible"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|v| {
+                            let page = v[3].as_u64().map_or(l.section(), |n| n as usize);
+                            if page >= l.sections.len() {
+                                return None;
+                            }
+                            Some((
+                                v[0].as_i64()? as i32,
+                                v[1].as_i64()? as i32,
+                                serde_json::from_value(v[2].clone()).ok()?,
+                                page,
+                            ))
+                        })
+                        .collect();
+                    l.tools.hover = None;
+                    l.tools.minutes =
+                        (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
+                    if msg["op"] == "select" && l.pending.is_none() && r.panel == Panel::Text {
+                        if let Some(sel) = info["selection"].as_array() {
+                            let mark = hanni_desktop::catalog::notebook::Mark {
+                                section: info["pickPage"]
+                                    .as_u64()
+                                    .map(|n| n as usize)
+                                    .filter(|&i| i < l.sections.len())
+                                    .unwrap_or(l.section()),
+                                start: sel[0].as_i64().unwrap_or(0) as i32,
+                                end: sel[1].as_i64().unwrap_or(0) as i32,
+                                quote: sel[2].as_str().unwrap_or_default().into(),
+                                color: 1,
+                                note: String::new(),
+                            };
+                            l.tools.preview =
+                                serde_json::from_value(info["boxes"].clone()).unwrap_or_default();
+                            if let Some(i) = l.tools.visible.iter().position(|(a, b, _, page)| {
+                                (*a, *b) == (mark.start, mark.end)
+                                    && (!l.fixed || *page == mark.section)
+                            }) {
+                                l.open_visible(i, tx);
+                            } else {
+                                tx.announce(
+                                    format!("Selection: {}", mark.quote),
+                                    LiveRegion::Polite,
+                                );
+                                l.tools.edit(mark, None);
+                                l.tools.popup = true;
+                                tx.focus("Amber", true);
+                            }
+                        } else {
+                            tx.announce("Select up to 4096 characters", LiveRegion::Polite);
+                        }
+                    }
+                    if matches!(
+                        msg["op"].as_str(),
+                        Some("turn" | "start" | "last" | "scroll")
+                    ) && r.panel == Panel::Text
+                    {
+                        if msg["op"] != "scroll" {
+                            l.tools.book.turns = l.tools.book.turns.saturating_add(1);
+                        }
+                        if msg["op"] != "scroll" || l.tools.last.elapsed().as_secs() >= 15 {
+                            l.tools.record();
+                            if let Some(jobs) = &s.jobs {
+                                let _ = jobs.send(Job::Read(Request::Notebook(
+                                    l.key.clone(),
+                                    l.tools.book.clone(),
+                                )));
+                            }
+                        }
+                    }
+                    l.text = info["text"].as_str().unwrap_or_default().into();
+                    if l.pending.is_none() {
+                        if let Some(jobs) = &s.jobs {
+                            let _ = jobs.send(Job::Read(Request::SaveLayout(l.key.clone(), l.pos)));
+                        }
+                        if r.panel == Panel::Text
+                            && !l.tools.popup
+                            && msg["op"] != "scroll"
+                            && msg["op"] != "pan"
+                        {
+                            tx.focus("book-page", true);
+                            tx.announce(l.page_label(), LiveRegion::Polite);
+                        }
+                    }
+                }
+                if let Some((op, n)) = l.pending.take() {
+                    l.request(op, n)
+                }
+                if msg["op"] == "turn" && !s.reduce_motion {
+                    tx.animated()
+                } else {
+                    tx.instant()
+                }
+            }
+        });
+    }
+    Ok(())
 }
 impl State {
     pub fn layout_mut(&mut self) -> Option<&mut Layout> {
@@ -580,6 +626,33 @@ mod tests {
         let (send, frames) = mpsc::channel();
         reader.layout = Some(Layout::new(&mut book, send));
         (reader, frames)
+    }
+
+    #[test]
+    fn rapid_comic_turns_keep_the_latest_target_and_recover_the_visible_page() {
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.fixed = true;
+        l.comic = true;
+        l.sections = (0..32)
+            .map(|i| (i.to_string(), String::new(), String::new()))
+            .collect();
+        l.pos = [0, 1_000_000_000, 1, 1, 100, 0, 0, 0, 0, 0];
+        l.displayed = l.pos;
+        l.size = [1280, 720];
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        for _ in 0..20 {
+            l.advance(1, false);
+        }
+        assert_eq!(frames.try_recv().unwrap()["section"], 1);
+        assert!(frames.try_recv().is_err());
+        assert!(!l.failed_turn());
+        assert_eq!(frames.try_recv().unwrap()["section"], 20);
+        assert!(l.failed_turn());
+        assert!(l.pixels.is_some());
+        assert_eq!(l.section(), 0);
+        l.advance(1, false);
+        assert_eq!(frames.try_recv().unwrap()["section"], 1);
     }
 
     #[test]

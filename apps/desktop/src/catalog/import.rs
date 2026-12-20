@@ -12,6 +12,14 @@ use uuid::Uuid;
 
 pub(super) fn fingerprint(file: &mut File) -> Result<(u64, String)> {
     file.rewind()?;
+    fingerprint_to(file, io::sink())
+}
+
+/// Hash exactly the bytes delivered to the destination.
+pub(super) fn fingerprint_to(
+    mut file: impl Read,
+    mut out: impl io::Write,
+) -> Result<(u64, String)> {
     let mut hasher = Sha256::new();
     let mut buf = [0; 65536];
     let mut size = 0;
@@ -21,6 +29,7 @@ pub(super) fn fingerprint(file: &mut File) -> Result<(u64, String)> {
             break;
         }
         hasher.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
         size += n as u64;
     }
     Ok((
@@ -42,9 +51,14 @@ pub struct ImportPlan {
     layout: ManagedLayout,
     filename: String,
     duplicate: Option<String>,
+    cover: Option<image::RgbaImage>,
     pub available_bytes: u64,
 }
 impl ImportPlan {
+    /// The first page already decoded during comic validation, for the library grid.
+    pub fn take_cover(&mut self) -> Option<image::RgbaImage> {
+        self.cover.take()
+    }
     pub fn metadata(&self) -> &hanni_core::Preview {
         self.layout.preview()
     }
@@ -69,6 +83,28 @@ impl Catalog {
                 "SELECT book_id FROM asset WHERE sha256=?1 AND size_bytes=?2 LIMIT 1",
                 params![hash, size],
                 |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    // Only reuse metadata from a validated CBZ. Renaming another ZIP-based
+    // format must not bypass archive validation.
+    fn known_cbz(&self, hash: &str, size: u64) -> Result<Option<hanni_core::Preview>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT b.title, (SELECT p.display_name FROM contribution c
+                    JOIN contributor p ON p.id=c.contributor_id
+                    WHERE c.book_id=b.id AND c.role='author' ORDER BY c.position LIMIT 1)
+                 FROM asset a JOIN book b ON a.book_id=b.id
+                 WHERE a.sha256=?1 AND a.size_bytes=?2 AND a.format='cbz' LIMIT 1",
+                params![hash, size],
+                |row| {
+                    Ok(hanni_core::Preview {
+                        title: row.get(0)?,
+                        author: row.get(1)?,
+                    })
+                },
             )
             .optional()?)
     }
@@ -114,7 +150,27 @@ impl Catalog {
             return Err(Error::Invalid);
         }
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
-        let book = if matches!(
+        let mut checked = None;
+        let mut cover = None;
+        let mut book = if matches!(format, BookFormat::Cbz) {
+            let size = source.metadata()?.len();
+            if size > super::fixed::MAX_CBZ {
+                return Err(Error::Comic);
+            }
+            let (actual, hash) = fingerprint(&mut source)?;
+            if actual != size {
+                return Err(Error::Conflict);
+            }
+            let existing = self.known_cbz(&hash, size)?;
+            checked = Some((size, hash));
+            if let Some(book) = existing {
+                book
+            } else {
+                let (book, image) = super::fixed::cbz_preview(&mut source, size)?;
+                cover = Some(image);
+                book
+            }
+        } else if matches!(
             format,
             BookFormat::FictionBook
                 | BookFormat::FictionZip
@@ -127,20 +183,8 @@ impl Catalog {
             self.literature_preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
             super::mobipocket::preview(&mut source, &path)?
-        } else if matches!(format, BookFormat::Pdf | BookFormat::Cbz | BookFormat::Cbr) {
-            let doc = super::fixed::Document::open(super::fixed::bytes(&mut source, &path)?)?;
-            hanni_core::Preview {
-                title: if doc.title.is_empty() {
-                    path.file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .trim()
-                        .to_string()
-                } else {
-                    doc.title
-                },
-                author: doc.author,
-            }
+        } else if matches!(format, BookFormat::Pdf | BookFormat::Cbr) {
+            super::fixed::preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Txt) {
             match super::conversion::read_text(&mut source) {
                 Ok(_) => {}
@@ -180,10 +224,23 @@ impl Catalog {
             hanni_core::preview(&crate::metadata_reader(), &mut source, &name)
                 .map_err(Error::Preview)?
         };
+        if book.title.is_empty()
+            && matches!(format, BookFormat::Pdf | BookFormat::Cbz | BookFormat::Cbr)
+        {
+            book.title = path
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .trim()
+                .to_owned();
+        }
         if book.title.is_empty() {
             return Err(Error::Invalid);
         }
-        let (size, hash) = fingerprint(&mut source)?;
+        let (size, hash) = match checked {
+            Some(pair) => pair,
+            None => fingerprint(&mut source)?,
+        };
         let duplicate = self.duplicate(&hash, size)?;
         directory(&self.books)?;
         let mut plan = ManagedLayout::new(book);
@@ -218,6 +275,7 @@ impl Catalog {
         };
         Ok(ImportPlan {
             available_bytes,
+            cover,
             source: path,
             root: self.books.clone(),
             size,
@@ -256,7 +314,7 @@ impl Catalog {
             &self.books.join(plan.folder()).join(&filename),
             size,
         )?;
-        let mut source = File::open(&path)?;
+        let source = File::open(&path)?;
         if !source.metadata()?.is_file() || source.metadata()?.len() != size {
             return Err(Error::Conflict);
         }
@@ -268,8 +326,9 @@ impl Catalog {
         let author = &plan.preview().author;
         // Stage on the destination filesystem. A failed copy never appears as a book.
         let mut tmp = NamedTempFile::new_in(&self.books)?;
-        source.rewind()?;
-        io::copy(&mut source.take(size.saturating_add(1)), &mut tmp)?;
+        // Expose both file descriptors to std::io::copy for kernel-assisted
+        // copies (including copy-on-write where available). Verify below.
+        io::copy(&mut source.take(size.saturating_add(1)), tmp.as_file_mut())?;
         tmp.as_file().sync_all()?;
         if fingerprint(tmp.as_file_mut())? != (size, hash.clone()) {
             return Err(Error::Conflict);

@@ -238,8 +238,12 @@ impl Catalog {
         let (data, hash) = self.verified_binary(
             &r.book,
             src,
-            if fixed { fixed::MAX } else { MAX },
-            Error::KindleLimit,
+            if fixed { fixed::limit(&path) } else { MAX },
+            if matches!(from, "cbz" | "cbr") {
+                Error::Comic
+            } else {
+                Error::KindleLimit
+            },
         )?;
         let source_size = data.len() as u64;
         let mut opts = self.options_for(r)?;
@@ -351,7 +355,9 @@ impl Catalog {
         };
         check(cancel)?;
         if output.len() as u64
-            > if matches!(to, "pdf" | "cbz") {
+            > if to == "cbz" {
+                fixed::MAX_CBZ
+            } else if to == "pdf" {
                 fixed::MAX
             } else {
                 MAX

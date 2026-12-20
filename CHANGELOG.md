@@ -6,6 +6,19 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Changed
+
+- Import and read CBZ files up to 1 GiB (2 GiB unpacked). Hanni skips
+  page processing for duplicate CBZ files and reuses the cover from import.
+- Open CBZ and CBR books faster by sharing one verified copy between pages
+  and thumbnails. CBZ images load on demand when resuming a book.
+
+### Fixed
+
+- Prevent rapid page turns in large comics from exhausting the reader's
+  memory. If a page fails to render, keep the last visible page and allow
+  navigation to another one.
+
 ## [0.12.0-alpha.2] - 2026-12-20
 
 ### Added

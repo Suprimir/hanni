@@ -50,7 +50,7 @@ const STYLE: [i32; 8] = [1, 1, 20, 0, 1, 0, 1, 0];
 ///
 /// `format` is `pdf`, `cbz`, `cbr`, `epub` or `kepub` (case-insensitive). Fixed layout
 /// pages are fitted onto the canvas, centered; reflowable pages are laid out at exactly
-/// the requested size, one screen per page. Limits: inputs up to 256 MiB, canvases from
+/// the requested size, one screen per page. Limits: CBZ up to 1 GiB, other inputs up to 256 MiB, canvases from
 /// 120x100 to 4096x4096, at most 10,000 fixed pages and 512 EPUB spine documents (pages
 /// of later documents are unreachable and uncounted).
 pub fn page(
@@ -85,7 +85,12 @@ pub(super) fn page_with_progress(
     if !(MIN_W..=MAX_W).contains(&width)
         || !(MIN_H..=MAX_H).contains(&height)
         || data.is_empty()
-        || data.len() > MAX
+        || data.len()
+            > if format.eq_ignore_ascii_case("cbz") {
+                fixed::MAX_CBZ as usize
+            } else {
+                MAX
+            }
     {
         return None;
     }
@@ -197,10 +202,6 @@ fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usi
     let comic = !data.starts_with(b"%PDF-");
     let path = fixed::helper(comic)?;
     if comic {
-        let doc = fixed::Document::open(data.to_vec()).ok()?;
-        if index >= doc.pages {
-            return None;
-        }
         // The comic view protocol paints one JSON request into one full RGBA frame.
         let mut s = Session::start(path, &[], false, FIXED_SECS)?;
         s.frame(data)?;
@@ -208,9 +209,14 @@ fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usi
         let msg = json!({"op":"layout","w":w,"h":h,"section":index,"anchor":0,
             "style":[0,1,100,0,0,0]});
         s.line(&msg.to_string())?;
-        s.report()?;
+        let pages = s.report()?["count"]
+            .as_u64()
+            .filter(|n| (1..=10_000).contains(n))? as usize;
+        if index >= pages {
+            return None;
+        }
         let rgba = s.pixels(w, h)?;
-        return Some((rgba, doc.pages));
+        return Some((rgba, pages));
     }
     // PDF batch service: "render N W H SPLIT" returns a raster fitted inside the box.
     let mut s = Session::start(path, &["batch"], false, FIXED_SECS)?;

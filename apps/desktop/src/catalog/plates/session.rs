@@ -41,7 +41,7 @@ impl Helper {
             out,
             comic,
         };
-        if data.len() as u64 > fixed::MAX {
+        if data.len() > fixed::frame_limit(data) {
             return Err(helper.fail());
         }
         stdin

@@ -106,7 +106,7 @@ impl Catalog {
         if size > limit {
             return Err(too_large);
         }
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(size as usize + 1);
         File::open(self.file_for(id, asset)?)?
             .take(size + 1)
             .read_to_end(&mut bytes)?;
@@ -151,13 +151,14 @@ impl Catalog {
         let path = self.file_for(id, asset)?;
         let comic = super::fixed::comic(&path);
         if comic || path.extension().is_some_and(|x| x == "pdf") {
-            let (bytes, hash) = self.verified_binary(
-                id,
-                asset,
-                super::fixed::MAX,
-                if comic { Error::Comic } else { Error::Pdf },
-            )?;
-            let doc = super::fixed::Document::open(bytes)?;
+            let (doc, hash) = if comic {
+                let (size, hash) = self.expected(id, asset)?;
+                (super::fixed::Document::reader(&path, size, &hash)?, hash)
+            } else {
+                let (bytes, hash) =
+                    self.verified_binary(id, asset, super::fixed::MAX, Error::Pdf)?;
+                (super::fixed::Document::open(bytes)?, hash)
+            };
             let sections = (0..doc.pages)
                 .map(|start| Section {
                     start,

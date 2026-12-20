@@ -514,7 +514,8 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         tx.focus("cancel-batch", true);
                     });
                 }
-                Ok(Job::Commit(plan)) => {
+                Ok(Job::Commit(mut plan)) => {
+                    let cover = plan.take_cover();
                     let result = db
                         .commit_import(*plan)
                         .and_then(|outcome| Ok((outcome, db.library_books()?)));
@@ -527,6 +528,14 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             s.replace_books(books);
                             match outcome {
                                 ImportOutcome::Imported(id) => {
+                                    if let Some(im) = cover {
+                                        let pixels = Pixels::from_rgba(
+                                            im.width(),
+                                            im.height(),
+                                            im.into_raw(),
+                                        );
+                                        s.loaded(id.clone(), None, Some(pixels));
+                                    }
                                     s.batch.added += 1;
                                     s.filter = Default::default();
                                     s.search = Default::default();

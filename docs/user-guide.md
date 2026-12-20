@@ -53,6 +53,9 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    available space before staging, with a 1 MiB allowance for metadata.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
    a duplicate out. **Esc** cancels remaining reviews, keeping completed ones.
+   For CBZ files, Hanni checks the size and SHA-256 before opening the archive.
+   An exact match skips page processing. For a new comic, the library reuses
+   the cover decoded during review.
 2. Search by title or author with **Ctrl+F**. Press **Enter** to focus the
    selection and **↑/↓** to move between rows. Switch between **List** and
    **Covers**, use **Details** to hide or show the right pane, or select a
@@ -143,6 +146,11 @@ sorts page paths in natural order (2 before 10), uses the first page as
 the cover and reads title, writer and manga direction from ComicInfo.xml
 when available. The original archive is preserved and exported unchanged.
 
+Opening a comic verifies the library copy once. Pages and thumbnails share
+that copy for the reading session. CBZ pages load on demand, so returning
+to a bookmark skips decoding earlier images. CBR may require a sequential
+scan of the archive.
+
 - **View** (Ctrl+J) sets left-to-right or right-to-left reading. Manga mode
   reverses the page order within spreads, clicks and left/right page turns.
   Page Down always goes forward.
@@ -155,7 +163,8 @@ when available. The original archive is preserved and exported unchanged.
   Page images have no text layer. The reader remembers direction, layout,
   zoom and position per edition.
 
-Archives are limited to 256 MiB, 512 MiB unpacked and 10,000 image pages.
+CBZ archives can be up to 1 GiB (2 GiB unpacked). CBR archives can be up
+to 256 MiB (512 MiB unpacked). Both formats support up to 10,000 image pages.
 Each image may use up to 64 MiB, 40 megapixels and 32,000 pixels per side.
 Supported images: JPEG, PNG, WebP and GIF (first frame). RAR features depend
 on libarchive; some solid or multipart archives may not open.
