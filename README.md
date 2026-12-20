@@ -6,7 +6,7 @@
 
 **Organize, read and convert ebooks offline.** Hanni keeps the original book in your library and makes a separate copy for your e-reader. Compare the two side by side before you export. No account, telemetry or cloud service required.
 
-**0.12.0-alpha.1** · [Get started](#get-started) · [User guide](docs/user-guide.md) · [Releases](https://github.com/Suprimir/hanni/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
+**0.12.0-alpha.2** · [Get started](#get-started) · [User guide](docs/user-guide.md) · [Releases](https://github.com/Suprimir/hanni/releases) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md)
 
 ![Hanni comparing an illustrated page in the original DOCX with a grayscale AZW3 conversion](docs/images/compare.png)
 
