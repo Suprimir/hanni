@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.1] - 2026-12-20
+
 ### Added
 
 - Personalize collections with 16 offline icons and eight theme-aware colors.
