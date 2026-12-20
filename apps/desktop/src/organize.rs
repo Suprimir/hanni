@@ -28,6 +28,7 @@ pub enum Page {
 #[derive(Default)]
 pub struct Desk {
     pub open: bool,
+    direct_edit: bool,
     pub busy: bool,
     pub cancel: Option<Arc<AtomicBool>>,
     pub page: Page,
@@ -63,6 +64,18 @@ pub enum Work {
     Decide(String, String),
 }
 impl State {
+    pub fn edit_metadata(&mut self, tx: &mut Tx) {
+        let Some(id) = self.current().map(|b| b.id.clone()) else {
+            return;
+        };
+        self.pending_details = None;
+        self.desk = Desk {
+            open: true,
+            direct_edit: true,
+            ..Default::default()
+        };
+        self.open_edits(Some(id), tx);
+    }
     pub fn organize(&mut self, tx: &mut Tx) {
         self.desk = Desk {
             open: true,
@@ -168,7 +181,12 @@ impl State {
             .map(|(k, v)| (k.clone(), TextEdit::new(v.clone())))
             .collect();
         self.desk.initial = fields;
-        self.go(Page::Edit, tx)
+        if self.desk.direct_edit {
+            self.desk.page = Page::Edit;
+            self.desk_focus(tx);
+        } else {
+            self.go(Page::Edit, tx)
+        }
     }
     pub fn review_edits(&mut self, tx: &mut Tx) {
         let d = &self.desk;
@@ -267,6 +285,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     })();
     let books = writing.then(|| db.library_books());
     ui.update(move |s, tx| {
+        let saved_directly = writing && result.is_ok() && s.desk.direct_edit;
         let mut msg = result.unwrap_or_else(|e| e.to_string());
         if let Some(list) = books {
             match list {
@@ -301,7 +320,25 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             s.desk.undo = undo;
             s.go(Page::Review, tx)
         }
-        if writing {
+        if saved_directly {
+            s.desk = Desk::default();
+            s.status = msg;
+            tx.announce(s.status.clone(), LiveRegion::Polite);
+            tx.focus(
+                if s.inspect && s.compact.get() {
+                    "back"
+                } else {
+                    "search"
+                },
+                true,
+            );
+            tx.instant();
+            return;
+        }
+        if writing && s.desk.direct_edit {
+            s.desk.back.pop();
+            s.desk.page = Page::Edit;
+        } else if writing {
             s.desk = Desk {
                 open: true,
                 category: "collection",

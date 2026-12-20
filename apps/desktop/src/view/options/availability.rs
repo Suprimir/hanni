@@ -71,7 +71,8 @@ fn prune(mut settings: Value, visible: impl Fn(&str) -> bool) -> Value {
             settings.as_object_mut().unwrap().remove("chapters");
         }
     }
-    if settings["metadata"].as_object().is_some_and(Map::is_empty) {
+    // Older studio profiles can carry hidden overrides for a different book.
+    if settings.get("metadata").is_some() {
         settings.as_object_mut().unwrap().remove("metadata");
     }
     settings
@@ -105,14 +106,7 @@ fn supports(from: &str, to: &str, opts: &Value, key: &str) -> bool {
         "split_level" => raw && to != "txt",
         "hierarchy" | "chapters" => styled,
         "caps_headings" | "flat" | "headings" => styled || (raw && to != "txt"),
-        "use_library" | "metadata.title" | "metadata.author" => true,
-        "metadata.series" | "metadata.volume" | "metadata.isbn" => !pages && to == "epub",
-        "metadata.tags" => styled,
-        "metadata.date" => styled || matches!(to, "kepub" | "mobi"),
-        "metadata.publisher" => styled || matches!(to, "kepub" | "mobi" | "fb2"),
-        "metadata.language" | "metadata.description" => {
-            styled || matches!(to, "kepub" | "mobi" | "fb2" | "html" | "docx")
-        }
+        "use_library" => true,
         "generate_cover" | "cover_path" => cover,
         "keep_cover" => cover && !raw,
         "keep_images" | "deduplicate" => images && !raw && !pages,

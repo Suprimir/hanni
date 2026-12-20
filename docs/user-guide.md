@@ -62,11 +62,12 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    book in a narrow window to open its details. **Esc** returns to the list.
    Set `HANNI_REDUCE_MOTION=1` to force reduced motion.
 3. Right-click a book in **List** or **Covers**, or open **More options (⋯)**
-   beside **Read in Hanni** to convert or manage
-   formats, edit details, organize the library, export or locate files.
-   **Edit details** changes the title and primary author on that edition
-   only. Clearing the author removes the primary credit. Additional credits
-   stay in order. Neither edits nor favorites change or move the managed book.
+   beside **Read in Hanni** to convert, edit metadata, organize, export or
+   locate files. **Edit metadata** opens the selected edition’s library record.
+   Edit the title, primary author, series, volume, publisher, publication year,
+   language, ISBN, tags, collections, reading status, rating, favorite and
+   description. Choose **Review changes**, then **Save changes**. The book
+   file and other author credits stay intact.
 4. Double-click a row in **List** or a book in **Covers** to open it in the
    reader, or choose **Read in Hanni**. To use another application, choose
    **More options (⋯) → Show library copy** and open the file from your file
@@ -349,7 +350,8 @@ Linux or Windows, or remove a derivative. New conversions add copies to the edit
    - **Images** controls covers, dimensions and compression where supported.
      Use **Page processing** for cropping or splitting fixed pages, and
      **Volumes** to divide a CBZ into smaller archives.
-   - **Metadata** shows the fields the output can store. In a mixed batch,
+   - **Use library details** copies supported fields from each library record
+     to its output. Edit metadata in the library before converting. In a mixed batch,
      counts indicate which settings apply to only some books. Before you
      select any books, counts refer to all compatible titles.
 3. For one book, wide windows show a preview that updates after you stop
@@ -390,7 +392,7 @@ See the [CLI guide](conversion-cli.md) and [validation report](../reports/conver
 ### Convert a text book to EPUB 3
 
 1. Add a non-empty UTF-8 `.txt` file up to 8 MiB. Hanni uses its filename
-   without the extension as the title. Use **Edit details** before converting
+   without the extension as the title. Use **Edit metadata** before converting
    if you want another title or author in the EPUB.
 2. Choose **Convert to EPUB…** in the details pane. Set **Book language**
    to match the text for speech and pronunciation. The button cycles through

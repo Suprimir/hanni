@@ -13,7 +13,6 @@ enum Kind {
     Multi,
     Color,
     Path,
-    Tags,
 }
 #[derive(Clone, Copy)]
 struct Field {
@@ -339,53 +338,6 @@ const IMAGES: &[Item] = &[
         "Store identical images once.",
     ),
 ];
-const META: &[Item] = &[
-    Item::Flag(
-        "use_library",
-        "Use library details",
-        "Use supported details from the library unless you override them below.",
-    ),
-    f("metadata.title", "Title", "", "", Kind::Text),
-    f("metadata.author", "Author", "", "", Kind::Text),
-    f("metadata.series", "Series", "", "", Kind::Text),
-    f(
-        "metadata.volume",
-        "Volume",
-        "1",
-        "Number in the series.",
-        Kind::Text,
-    ),
-    f(
-        "metadata.language",
-        "Language",
-        "en",
-        "Code such as en, es-MX.",
-        Kind::Text,
-    ),
-    f("metadata.publisher", "Publisher", "", "", Kind::Text),
-    f(
-        "metadata.date",
-        "Date",
-        "2024-05-01",
-        "Year or full date.",
-        Kind::Text,
-    ),
-    f(
-        "metadata.isbn",
-        "ISBN",
-        "",
-        "Digits, optional hyphens.",
-        Kind::Text,
-    ),
-    f(
-        "metadata.tags",
-        "Tags",
-        "fiction, classic",
-        "Comma-separated.",
-        Kind::Tags,
-    ),
-    f("metadata.description", "Description", "", "", Kind::Multi),
-];
 const VOLUMES: &[Item] = &[f(
     "volume_pages",
     "Pages per CBZ volume",
@@ -430,7 +382,6 @@ const CATEGORIES: &[(&str, &[Item])] = &[
     ("Text cleanup", CLEANUP),
     ("Contents", CONTENTS),
     ("Images", IMAGES),
-    ("Metadata", META),
     ("Page processing", PAGES),
     ("Volumes", VOLUMES),
     ("Text extraction", OCR),
@@ -455,8 +406,8 @@ impl Scope<'_> {
             .filter(|item| self.count(key_of(item)) > 0)
     }
     fn categories(&self) -> impl Iterator<Item = usize> + '_ {
-        // Lead with page controls on fixed-layout routes, and keep metadata last.
-        [0, 1, 2, 5, 3, 6, 7, 4]
+        // Lead with page controls on fixed-layout routes.
+        [0, 1, 2, 4, 3, 5, 6]
             .into_iter()
             .filter(|&i| self.items(i).next().is_some())
     }
@@ -568,7 +519,7 @@ fn parse(f: &Field, raw: &str) -> Result<Option<Value>, String> {
     if t.is_empty() {
         return Ok(None);
     }
-    let value = match f.kind {
+    match f.kind {
         Kind::Int(lo, hi) => {
             let n: i64 = t.parse().map_err(|_| "Enter a whole number".to_owned())?;
             if (lo..=hi).contains(&n) {
@@ -590,38 +541,15 @@ fn parse(f: &Field, raw: &str) -> Result<Option<Value>, String> {
         Kind::Color => hex(t)
             .map(|c| Some(Value::String(c)))
             .ok_or_else(|| "Use a hex color like #1a1a1a".to_owned()),
-        Kind::Tags => {
-            let mut tags: Vec<Value> = Vec::new();
-            for p in t.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-                if !tags.iter().any(|x| x.as_str() == Some(p)) {
-                    tags.push(Value::String(p.to_owned()))
-                }
-            }
-            Ok(Some(Value::Array(tags)))
-        }
         Kind::Text | Kind::Multi | Kind::Path => {
-            // Find/replace and descriptions keep their exact spacing.
+            // Find/replace fields keep their exact spacing.
             Ok(Some(Value::String(if matches!(f.kind, Kind::Multi) {
                 raw.to_owned()
             } else {
                 t.to_owned()
             })))
         }
-    }?;
-    if let Some(name) = f.key.strip_prefix("metadata.")
-        && let Some(v) = &value
-        && !hanni_desktop::catalog::restyle::valid_metadata_field(name, v)
-    {
-        return Err(match name {
-            "language" => "Use a language code such as en or es-MX",
-            "isbn" => "Check the ISBN digits and checksum",
-            "volume" => "Enter a volume number, e.g. 2 or 2.5",
-            "date" => "Use YYYY, YYYY-MM or YYYY-MM-DD",
-            _ => "Check the length and characters",
-        }
-        .to_owned());
     }
-    Ok(value)
 }
 /// Point the user at the first invalid visible field, using its label rather than its storage key.
 pub(super) fn validation(s: &State, p: Theme, scope: &Scope<'_>) -> Option<El> {
@@ -716,8 +644,7 @@ fn render(s: &State, item: &Item, p: Theme, w: f32, scope: &Scope<'_>, section_c
         "margins" if scope.count("paper") > 0 => "0–10 em. Each em is about 4.23 mm.",
         _ => help,
     };
-    let compact =
-        matches!(item, Item::Field(f) if !matches!(f.kind,Kind::Multi|Kind::Tags)) && w >= 362.;
+    let compact = matches!(item, Item::Field(f) if !matches!(f.kind,Kind::Multi)) && w >= 362.;
     let inline = compact || matches!(item, Item::Flag(..)) && w >= 432.;
     let input_width = if compact {
         (w * 0.46).min(240.)
@@ -870,9 +797,6 @@ fn section(key: &str) -> Option<&'static str> {
         "width" => "Dimensions",
         "image_format" => "Format & compression",
         "grayscale" => "Tone & contrast",
-        "metadata.title" => "Book details",
-        "metadata.language" => "Publication",
-        "metadata.tags" => "Tags & description",
         "paper" => "Page output",
         "rtl" => "Page layout",
         "ocr" => "Scanned pages",
@@ -909,9 +833,8 @@ fn summary(s: &State, scope: &Scope<'_>, cat: usize) -> String {
                 .find(|v| opts["profile"] == v.0 && v.3 > 0);
             profile.map_or_else(|| "Original".into(), |p| format!("{} × {}", p.3, p.4))
         }
-        4 if changes == 1 && opts["use_library"] == true => "From library".into(),
-        6 => field("volume_pages").map_or_else(|| "Single volume".into(), |n| format!("{n} pages")),
-        7 => if opts["ocr"] == true {
+        5 => field("volume_pages").map_or_else(|| "Single volume".into(), |n| format!("{n} pages")),
+        6 => if opts["ocr"] == true {
             "OCR on"
         } else {
             "OCR off"
@@ -920,7 +843,6 @@ fn summary(s: &State, scope: &Scope<'_>, cat: usize) -> String {
         _ if changes == 0 => match cat {
             1 => "Off",
             2 => "Automatic",
-            4 => "Original",
             _ => "Default",
         }
         .into(),
@@ -983,7 +905,21 @@ pub(super) fn accordion(s: &State, p: Theme, w: f32, scope: &Scope<'_>) -> El {
         }
         sections = sections.child(section);
     }
-    sections.child(el().w(w).h(1.).fill(p.line))
+    sections.child(el().w(w).h(1.).fill(p.line)).child(
+        render(
+            s,
+            &Item::Flag(
+                "use_library",
+                "Use library details",
+                "Include supported fields from each book’s library record in its converted copy.",
+            ),
+            p,
+            w,
+            scope,
+            scope.total(),
+        )
+        .mt(10.),
+    )
 }
 fn reset_section(s: &State, p: Theme, scope: &Scope<'_>) -> Option<El> {
     let cat = s.studio.category;
@@ -1024,17 +960,6 @@ fn panel(s: &State, p: Theme, w: f32, scope: &Scope<'_>) -> El {
             p.accent,
         ));
     }
-    if cat == 4 {
-        group = group.child(note(
-            if s.studio.multiple {
-                "Filled fields replace details in copies that support them."
-            } else {
-                "Leave fields blank to keep the book’s existing details."
-            },
-            14.,
-            p.soft,
-        ));
-    }
     let mut iter = list.iter().peekable();
     while let Some(item) = iter.next() {
         let key = key_of(item);
@@ -1050,10 +975,6 @@ fn panel(s: &State, p: Theme, w: f32, scope: &Scope<'_>) -> El {
                 | ("find", Some("replace"))
                 | ("width", Some("height"))
                 | ("contrast", Some("gamma"))
-                | ("metadata.title", Some("metadata.author"))
-                | ("metadata.series", Some("metadata.volume"))
-                | ("metadata.language", Some("metadata.publisher"))
-                | ("metadata.date", Some("metadata.isbn"))
                 | ("ocr_confidence", Some("ocr_language"))
         );
         if w >= 600.
@@ -1145,12 +1066,14 @@ fn hidden_fields_do_not_block_conversion_or_lose_edits() {
             .categories()
             .map(|i| scope.name(i))
             .collect::<Vec<_>>(),
-        ["Text cleanup", "Metadata"]
+        ["Text cleanup"]
     );
-    assert_eq!(s.studio_settings(), json!({"metadata":{"title":"A"}}));
+    assert_eq!(s.studio_settings(), json!({}));
+    s.studio.options["use_library"] = json!(true);
     s.studio.target = "epub".into();
+    assert_eq!(s.studio_settings()["use_library"], true);
     assert_eq!(s.studio.fields["width"].text, "9999");
-    assert_eq!(s.studio_settings()["metadata"]["isbn"], "9780306406157");
+    assert!(s.studio_settings().get("metadata").is_none());
     assert_eq!(s.studio_settings()["color"], "#123456");
 }
 
@@ -1188,16 +1111,9 @@ fn print_settings_and_ebook_styles_follow_the_output_writer() {
         );
     }
     assert_eq!(for_book("epub", "html", &opts), json!({"font_size":150}));
-    for target in ["kepub", "mobi", "fb2"] {
-        assert_eq!(
-            for_book("epub", target, &opts),
-            json!({"metadata":{"publisher":"Press"}})
-        );
+    for target in ["kepub", "mobi", "fb2", "azw3"] {
+        assert!(for_book("epub", target, &opts).get("metadata").is_none());
     }
-    assert_eq!(
-        for_book("epub", "azw3", &opts)["metadata"],
-        opts["metadata"]
-    );
 }
 
 #[test]
@@ -1277,30 +1193,13 @@ fn live_preview_tracks_effective_edits_and_cancels_obsolete_work() {
 }
 
 #[test]
-fn editor_preserves_search_spaces_and_checks_metadata_before_queueing() {
+fn editor_preserves_search_spaces() {
     use serde_json::json;
     let mut s = State::default();
     s.studio.target = "epub".into();
     s.studio.options = json!({"find":"  ","replace":" "});
     s.studio.fields = seed(&s.studio.options);
     assert_eq!(s.studio_settings(), s.studio.options);
-    for (key, bad, good) in [
-        ("metadata.isbn", "9780306406158", "978-0-306-40615-7"),
-        ("metadata.language", "123", "es-MX"),
-        ("metadata.volume", "two", "2.5"),
-        ("metadata.date", "yesterday", "2026-01-03"),
-    ] {
-        s.studio.fields.insert(key.into(), TextEdit::new(bad));
-        assert!(
-            validation(&s, palette(false), &Scope::new(&s)).is_some(),
-            "{key}"
-        );
-        s.studio.fields.insert(key.into(), TextEdit::new(good));
-        assert!(
-            validation(&s, palette(false), &Scope::new(&s)).is_none(),
-            "{key}"
-        );
-    }
 }
 
 #[test]

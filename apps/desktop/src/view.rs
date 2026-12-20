@@ -220,7 +220,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             rune_kit::MenuItem::new("Convert books…")
                 .key("convert-books")
                 .shortcut("Ctrl+G")
-                .disabled(s.current().is_none() || s.edit.is_some())
+                .disabled(s.current().is_none())
                 .on_select_tx(State::start_studio),
         )
         .item(
@@ -611,22 +611,10 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
                 .on_select_tx(State::start_studio),
         )
         .item(
-            MenuItem::new("Edit details")
+            MenuItem::new("Edit metadata")
                 .key("edit")
                 .icon(&EDIT)
-                .on_select_tx(|s: &mut State, tx| {
-                    if let Some(b) = s.current() {
-                        let title = b.title.clone();
-                        s.author_edit = TextEdit::new(b.primary_author.clone());
-                        s.edit = Some(TextEdit::new(title));
-                        if s.compact.get() {
-                            s.inspect = true;
-                        } else {
-                            s.hide_details = false;
-                        }
-                        tx.focus("title-edit", true)
-                    }
-                }),
+                .on_select_tx(State::edit_metadata),
         )
         .item(
             MenuItem::new("Organize library…")
@@ -670,7 +658,6 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
         top = top.child(action("back", "Back", p, |s, tx| {
             tx.instant();
             s.inspect = false;
-            s.edit = None;
             s.navigate(0, tx)
         }))
     }
@@ -711,56 +698,30 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
                 .child(cover(s, b, (width * 0.62).min(186.), p)),
         )
         .child(el().h(4.));
-    if let Some(edit) = &s.edit {
-        body = body
-            .child(
-                TextInput::new(edit)
-                    .label("Title")
-                    .width(Some(width - 42.))
-                    .on_edit(|s: &mut State| s.edit.as_mut().unwrap())
-                    .on_submit(|s: &mut State, _| s.save())
-                    .build(&Kit::neutral(p.dark))
-                    .key("title-edit"),
-            )
-            .child(label("Primary author", 14., p.soft))
-            .child(
-                TextInput::new(&s.author_edit)
-                    .label("Primary author")
-                    .width(Some(width - 42.))
-                    .on_edit(|s: &mut State| &mut s.author_edit)
-                    .on_submit(|s: &mut State, _| s.save())
-                    .build(&Kit::neutral(p.dark))
-                    .key("author-edit"),
-            )
-            .child(primary("save", "Save details", p, |s, _| s.save()))
-            .child(action("cancel", "Cancel", p, |s, _| s.edit = None));
+    body = body
+        .child(heading(&b.title, 24., p).wrap_anywhere().w_full())
+        .child(
+            text(author(b).to_owned())
+                .color(p.soft)
+                .wrap_anywhere()
+                .w_full(),
+        );
+    body = organize::summary(body, b, p);
+    let mut actions = row().w_full().center_y().gap(8.);
+    if !b.format.is_empty() {
+        actions = actions.child(
+            primary("read", "Read in Hanni", p, State::start_reading)
+                .grow(1.)
+                .description("Open book in Hanni · Ctrl R"),
+        );
     } else {
+        actions = actions.child(el().grow(1.));
+    }
+    body = body.child(actions.child(book_options(s, p, layer)));
+    #[cfg(any(target_os = "linux", windows))]
+    if can_send_to_kindle(s, b) {
         body = body
-            .child(heading(&b.title, 24., p).wrap_anywhere().w_full())
-            .child(
-                text(author(b).to_owned())
-                    .color(p.soft)
-                    .wrap_anywhere()
-                    .w_full(),
-            );
-        body = organize::summary(body, b, p);
-        let mut actions = row().w_full().center_y().gap(8.);
-        if !b.format.is_empty() {
-            actions = actions.child(
-                primary("read", "Read in Hanni", p, State::start_reading)
-                    .grow(1.)
-                    .description("Open book in Hanni · Ctrl R"),
-            );
-        } else {
-            actions = actions.child(el().grow(1.));
-        }
-        body = body.child(actions.child(book_options(s, p, layer)));
-        #[cfg(any(target_os = "linux", windows))]
-        if can_send_to_kindle(s, b) {
-            body = body.child(
-                action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line),
-            );
-        }
+            .child(action("kindle", "Send to Kindle…", p, State::start_kindle).border(1., p.line));
     }
     body = body.child(el().h(1.).fill(p.line));
     for (name, value) in [("Published", year(s, b)), ("Format", b.formats())] {
@@ -808,7 +769,6 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .on_press(move |s: &mut State, tx: &mut Tx| s.pick(id.clone(), tx))
         .on_secondary_press(move |s: &mut State, point, _| {
             s.pending_details = None;
-            s.edit = None;
             s.selected = Some(context_id.clone());
             s.context_point = (point.x, point.y);
             s.book_context.open();
@@ -899,7 +859,6 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     if !s.compact.get() {
         head = head.child(action("pane", "Details", p, |s, _| {
             s.hide_details = !s.hide_details;
-            s.edit = None
         }))
     }
     let mut middle = col().w(w).h_full().child(head);
@@ -2030,7 +1989,12 @@ fn right_click_targets_the_clicked_book_even_without_details() {
         }
         assert!(!rt.state.book_context.is_open());
         if action == "edit" {
-            assert!(rt.presented("title-edit").is_some());
+            assert!(rt.presented("edit-title").is_some());
+            assert_eq!(rt.state.desk.fields["title"].text, books[1].title);
+            assert!(rt.state.desk.selected.contains(id));
+            assert!(rt.state.desk.fields.contains_key("isbn"));
+            rt.update(|s, tx| s.desk_back(tx));
+            assert!(!rt.state.desk.open);
         } else {
             assert!(
                 rx.try_iter()
