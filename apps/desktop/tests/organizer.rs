@@ -493,3 +493,34 @@ fn rename_replaces_an_orphan_left_by_an_older_catalog() {
         .unwrap();
     assert_eq!(count, 1);
 }
+
+#[test]
+fn undoing_only_the_icon_preserves_a_later_favorite() {
+    use hanni_desktop::catalog::organizer::CollectionStyle;
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let id = import(&mut db, &dir.path().join("One.txt"), b"First book.");
+    let items = [(id.clone(), patch(&[("collections", "Manga")]))];
+    let create = db
+        .plan_collection(&items, "Manga", "Manga", Some(Default::default()))
+        .unwrap();
+    db.commit_edits(create).unwrap();
+    let original = db.collection_profiles().unwrap();
+    let style = CollectionStyle {
+        icon: "Flower".into(),
+        color: "Pink".into(),
+    };
+    let edit = db
+        .plan_collection(&[(id.clone(), Patch::new())], "Manga", "Manga", Some(style))
+        .unwrap();
+    db.commit_edits(edit).unwrap();
+    db.set_favorite(&id, true).unwrap();
+    let saved = sidecar(&db, &id);
+    db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    assert_eq!(db.collection_profiles().unwrap(), original);
+    assert!(db.library_books().unwrap()[0].favorite);
+    assert_eq!(sidecar(&db, &id), saved);
+    // The earlier creation actually changed the book, so it still needs the guard.
+    assert!(db.undo_edits(db.last_edit().unwrap().unwrap()).is_err());
+    assert_eq!(db.details(&id).unwrap().collections, ["Manga"]);
+}

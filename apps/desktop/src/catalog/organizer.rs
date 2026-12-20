@@ -328,6 +328,9 @@ pub struct Change {
     retired: Vec<ProfileChange>,
 }
 impl Change {
+    fn profile_only(&self) -> bool {
+        self.profile.is_some() && self.before == self.after && self.cover.is_none()
+    }
     pub fn before(&self) -> &Snapshot {
         &self.before
     }
@@ -473,7 +476,7 @@ impl Catalog {
     fn refresh_changes(&self, changes: &[Change]) -> Result<usize> {
         let mut failed = false;
         for c in changes {
-            if c.before == c.after && c.profile.is_some() {
+            if c.profile_only() {
                 continue;
             }
             failed |= self.refresh(&c.before.id).is_err();
@@ -502,7 +505,7 @@ impl Catalog {
             for profile in c.profile.iter().chain(&c.retired) {
                 profile.write(&tx, false)?;
             }
-            if c.profile.is_none() || c.before != c.after {
+            if !c.profile_only() {
                 c.after.write(&tx)?;
             }
             if c.after.author != c.before.author {
@@ -531,7 +534,9 @@ impl Catalog {
         }
         for c in &changes {
             let id = &c.before.id;
-            if Snapshot::load(&tx, id)? != c.after {
+            // A style-only change uses an edition as its history anchor, but
+            // only ProfileChange::write needs to check for conflicting edits.
+            if !c.profile_only() && Snapshot::load(&tx, id)? != c.after {
                 return Err(problem(
                     "The book changed after this edit. Undo would overwrite newer details.",
                 ));
@@ -542,7 +547,7 @@ impl Catalog {
             for profile in c.profile.iter().chain(&c.retired) {
                 profile.write(&tx, true)?;
             }
-            if c.profile.is_none() || c.before != c.after {
+            if !c.profile_only() {
                 c.before.write(&tx)?;
             }
             if c.before.credit != c.after.credit {
