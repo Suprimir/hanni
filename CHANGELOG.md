@@ -31,6 +31,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Avoid decoding the next comic page when it starts at the viewport edge.
 - Prevent rapid page turns in large comics from exhausting the reader's
   memory. If a page fails to render, keep the last visible page and allow
   navigation to another one.
