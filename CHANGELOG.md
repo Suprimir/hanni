@@ -31,6 +31,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Retire collection icons when metadata edits remove the final member and
+  restore them when those edits are undone.
 - Remove the invalid Clear action for favorites in bulk metadata edits.
 - Avoid decoding the next comic page when it starts at the viewport edge.
 - Prevent rapid page turns in large comics from exhausting the reader's

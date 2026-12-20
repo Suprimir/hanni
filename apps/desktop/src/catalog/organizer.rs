@@ -324,6 +324,8 @@ pub struct Change {
     cover: Option<CoverChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     profile: Option<ProfileChange>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retired: Vec<ProfileChange>,
 }
 impl Change {
     pub fn before(&self) -> &Snapshot {
@@ -353,7 +355,7 @@ impl Change {
             };
             diff.push(("Cover", old.into(), new.into()));
         }
-        if let Some(profile) = &self.profile {
+        for profile in self.profile.iter().chain(&self.retired) {
             let describe = |p: &Option<CollectionProfile>| {
                 p.as_ref()
                     .map(|p| {
@@ -458,12 +460,14 @@ impl Catalog {
                     after,
                     cover: cover.take(),
                     profile: profile.take(),
+                    retired: Vec::new(),
                 })
             }
         }
         if changes.is_empty() {
             return Err(problem("No changes detected."));
         }
+        changes[0].retired = profiles::retirements(&self.db, &changes)?;
         Ok(Plan(changes))
     }
     fn refresh_changes(&self, changes: &[Change]) -> Result<usize> {
@@ -483,6 +487,10 @@ impl Catalog {
     }
     pub fn commit_edits(&mut self, mut plan: Plan) -> Result<usize> {
         let tx = self.db.transaction()?;
+        let first = plan.0.first().ok_or(Error::Invalid)?;
+        if profiles::retirements(&tx, &plan.0)? != first.retired {
+            return Err(problem("Collection membership changed. Preview again."));
+        }
         for c in &mut plan.0 {
             let id = &c.before.id;
             if Snapshot::load(&tx, id)? != c.before {
@@ -491,7 +499,7 @@ impl Catalog {
             if let Some(cover) = &c.cover {
                 cover.write(&tx, id, false)?;
             }
-            if let Some(profile) = &c.profile {
+            for profile in c.profile.iter().chain(&c.retired) {
                 profile.write(&tx, false)?;
             }
             if c.profile.is_none() || c.before != c.after {
@@ -531,7 +539,7 @@ impl Catalog {
             if let Some(cover) = &c.cover {
                 cover.write(&tx, id, true)?;
             }
-            if let Some(profile) = &c.profile {
+            for profile in c.profile.iter().chain(&c.retired) {
                 profile.write(&tx, true)?;
             }
             if c.profile.is_none() || c.before != c.after {
