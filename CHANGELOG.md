@@ -6,6 +6,10 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Double-click a book in List or Covers to open it in Hanni’s reader.
+
 ### Changed
 
 - Import and read CBZ files up to 1 GiB (2 GiB unpacked). Hanni skips
