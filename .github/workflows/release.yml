@@ -40,11 +40,7 @@ jobs:
         run: |
           python3 .github/scripts/release.py "$VERSION" > notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
-          if grep -Fxq "v$VERSION" <<< "$existing"; then
-            echo "A draft or release already exists for v$VERSION." >&2
-            exit 1
-          fi
+          bash .github/scripts/draft.sh "$VERSION" check
           bash .github/scripts/bundles.sh "$VERSION"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat dist/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
@@ -63,3 +59,4 @@ jobs:
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
             --title "Hanni $VERSION" --notes-file notes.md "${flags[@]}" \
             dist/*.AppImage dist/*.tar.gz dist/*.zip dist/*.exe dist/SHA256SUMS
+          bash .github/scripts/draft.sh "$VERSION" verify

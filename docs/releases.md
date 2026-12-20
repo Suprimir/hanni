@@ -92,7 +92,11 @@ the final version. These are examples, not scheduled releases. Use the
    the Linux AppImage and tarball, Windows installer, portable ZIP and
    `SHA256SUMS`. All packages are checked against GitHub's artifact digests
    before upload. macOS is build-tested only.
-4. Open **Releases** and review the draft, target commit, compatibility notes,
+4. Check the verified draft ID, tag and commit in the workflow summary.
+   A draft URL may contain `untagged-…`. Check the **tag field** in the
+   release editor: it must be `v` followed by the exact workspace version.
+   If verification fails, do not publish. Review the existing draft first.
+   Open **Releases** and review the draft, target commit, compatibility notes,
    files and pre-release checkbox. Alpha, beta and RC versions are marked as
    pre-releases. Test the downloads. On Linux, put all four packages and
    `SHA256SUMS` in one directory and
@@ -102,6 +106,7 @@ the final version. These are examples, not scheduled releases. Use the
    and availability of the corresponding sources, including downstream patches
    and build scripts. Supply missing notices or sources before publishing.
 6. Click **Publish release** to publish the tag (for example `v0.11.0-alpha.2`)
-   and files together. Do not push a tag first. If a draft is incomplete,
+   and files together. Confirm that the published release points to the
+   verified tag and commit. Do not push a tag first. If a draft is incomplete,
    delete the unpublished draft and prepare it again. Once published, use a
    new version for corrections.
