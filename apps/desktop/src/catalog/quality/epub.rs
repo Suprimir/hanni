@@ -25,8 +25,11 @@ pub(super) struct Pack<'a> {
 }
 impl<'a> Pack<'a> {
     pub(super) fn open(data: &'a [u8]) -> Option<Self> {
+        Self::bounded(data, 256 << 20, 10_000)
+    }
+    pub(super) fn bounded(data: &'a [u8], unpacked: u64, entries: usize) -> Option<Self> {
         let mut zip = ZipArchive::new(Cursor::new(data)).ok()?;
-        if zip.len() > 10_000 {
+        if zip.len() > entries {
             return None;
         }
         let mut names = HashMap::new();
@@ -34,7 +37,7 @@ impl<'a> Pack<'a> {
         for i in 0..zip.len() {
             let entry = zip.by_index_raw(i).ok()?;
             total = total.saturating_add(entry.size());
-            if total > 256 << 20 {
+            if total > unpacked {
                 return None;
             }
             if !entry.is_dir() {

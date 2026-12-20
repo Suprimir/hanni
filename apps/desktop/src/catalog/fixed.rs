@@ -3,17 +3,120 @@
 use super::{Error, Result};
 use serde_json::Value;
 use std::{
-    io::{Read, Write},
+    io::{Read, Seek, Write},
     path::PathBuf,
-    process::Stdio,
-    sync::Arc,
+    process::{Child, Stdio},
+    sync::{Arc, Mutex},
 };
 pub const MAX: u64 = 256 << 20;
+pub const MAX_CBZ: u64 = 1 << 30;
+pub const MAX_CBZ_UNPACKED: u64 = 2 << 30;
+
+pub(super) fn limit(path: &std::path::Path) -> u64 {
+    if path
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("cbz"))
+    {
+        MAX_CBZ
+    } else {
+        MAX
+    }
+}
+
+pub(super) fn frame_limit(data: &[u8]) -> usize {
+    if data.starts_with(b"PK\x03\x04") {
+        MAX_CBZ as usize
+    } else {
+        MAX as usize
+    }
+}
+
+// One snapshot lives in the helper. Clones share the same request/response
+// lock so a thumbnail batch cannot consume a viewport frame, or vice versa.
+#[derive(Clone)]
+enum Source {
+    Bytes(Arc<Vec<u8>>),
+    Reader(Arc<ComicSession>),
+}
+
+struct ComicSession {
+    path: PathBuf,
+    size: u64,
+    hash: String,
+    reader: Mutex<Option<ComicReader>>,
+}
+
+impl ComicSession {
+    fn request<T>(&self, msg: &Value, read: impl FnOnce(&mut dyn Read) -> Result<T>) -> Result<T> {
+        let mut slot = self.reader.lock().map_err(|_| Error::Comic)?;
+        // A failed response may leave a partial frame in the pipe. Discard
+        // that process; the next request opens and verifies a fresh snapshot.
+        let mut reader = match slot.take() {
+            Some(reader) => reader,
+            None => ComicReader::open(&self.path, self.size, &self.hash)?.0,
+        };
+        let response = reader.request(msg, read)?;
+        *slot = Some(reader);
+        Ok(response)
+    }
+}
+
+struct ComicReader(Child);
+
+impl Drop for ComicReader {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl ComicReader {
+    fn open(path: &std::path::Path, size: u64, hash: &str) -> Result<(Self, Value)> {
+        if size > limit(path) {
+            return Err(Error::Comic);
+        }
+        let mut file = std::fs::File::open(path)?;
+        if file.metadata()?.len() != size {
+            return Err(Error::Damaged);
+        }
+        let mut reader = ComicReader(
+            crate::helper_command(helper(true).ok_or(Error::ComicEngine)?)
+                .arg("reader")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| Error::ComicEngine)?,
+        );
+        let input = reader.0.stdin.as_mut().unwrap();
+        input.write_all(&(size as u32).to_be_bytes())?;
+        // The helper waits for approval before parsing. On mismatch Drop
+        // terminates it, including when a file changed size during the read.
+        let (actual, digest) =
+            super::import::fingerprint_to(Read::by_ref(&mut file).take(size), &mut *input)?;
+        if actual != size || digest != hash || file.read(&mut [0])? != 0 {
+            return Err(Error::Damaged);
+        }
+        input.write_all(&[1])?;
+        let info = report(reader.0.stdout.as_mut().unwrap()).map_err(|_| Error::Comic)?;
+        Ok((reader, info))
+    }
+
+    fn request<T>(
+        &mut self,
+        msg: &Value,
+        read: impl FnOnce(&mut dyn Read) -> Result<T>,
+    ) -> Result<T> {
+        writeln!(self.0.stdin.as_mut().unwrap(), "{msg}")?;
+        read(self.0.stdout.as_mut().unwrap())
+    }
+}
+
 #[derive(Clone)]
 pub struct Document {
     pub comic: bool,
     pub rtl: bool,
-    pub bytes: Arc<Vec<u8>>,
+    source: Source,
     pub pages: usize,
     pub title: String,
     pub author: Option<String>,
@@ -30,27 +133,132 @@ pub fn comic(path: &std::path::Path) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("cbz") || s.eq_ignore_ascii_case("cbr"))
 }
 pub fn bytes(input: impl Read, path: &std::path::Path) -> Result<Vec<u8>> {
+    let max = limit(path);
     let mut data = Vec::new();
-    input.take(MAX + 1).read_to_end(&mut data)?;
+    input.take(max + 1).read_to_end(&mut data)?;
+    validate(&data, data.len() as u64, path)?;
+    Ok(data)
+}
+
+fn validate(header: &[u8], size: u64, path: &std::path::Path) -> Result<()> {
     if comic(path) {
         let rar = path.extension().unwrap().eq_ignore_ascii_case("cbr");
-        if data.len() as u64 > MAX
-            || !data.starts_with(if rar { b"Rar!\x1a\x07" } else { b"PK\x03\x04" })
+        if size > limit(path)
+            || !header.starts_with(if rar { b"Rar!\x1a\x07" } else { b"PK\x03\x04" })
         {
             return Err(Error::Comic);
         }
-    } else if data.len() as u64 > MAX || !data.starts_with(b"%PDF-") {
+    } else if size > MAX || !header.starts_with(b"%PDF-") {
         return Err(Error::Pdf);
     }
-    Ok(data)
+    Ok(())
 }
+
+// Import and cover scans only need the helper's reply, not a retained copy.
+fn file_request<T>(
+    file: &mut std::fs::File,
+    path: &std::path::Path,
+    mode: &str,
+    read: impl FnOnce(&mut dyn Read) -> Result<T>,
+) -> Result<T> {
+    file.rewind()?;
+    let size = file.metadata()?.len();
+    let mut header = [0; 6];
+    if size >= 6 {
+        file.read_exact(&mut header)?;
+        file.rewind()?;
+    }
+    validate(&header, size, path)?;
+    send(comic(path), mode, 0, file, size, read)
+}
+
+pub fn file_cover(path: &std::path::Path) -> Result<image::RgbaImage> {
+    let mut file = std::fs::File::open(path)?;
+    if path
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("cbz"))
+    {
+        let size = file.metadata()?.len();
+        return cbz_preview(&mut file, size).map(|(_, image)| image);
+    }
+    file_request(&mut file, path, "cover", image)
+}
+
+// For a one-shot CBZ scan, inherit the read-only handle, never the path.
+// The interactive reader still receives the verified snapshot over its pipe.
+pub(super) fn cbz_preview(
+    file: &mut std::fs::File,
+    size: u64,
+) -> Result<(hanni_core::Preview, image::RgbaImage)> {
+    if !(4..=MAX_CBZ).contains(&size) {
+        return Err(Error::Comic);
+    }
+    file.rewind()?;
+    let mut child = crate::helper_command(helper(true).ok_or(Error::ComicEngine)?)
+        .arg("import")
+        .arg(size.to_string())
+        .stdin(Stdio::from(file.try_clone()?))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| Error::ComicEngine)?;
+    let result = (|| {
+        let mut out = child.stdout.take().unwrap();
+        let info = report(&mut out)?;
+        Ok((metadata(&info), image(&mut out)?))
+    })();
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    if !child.wait()?.success() {
+        return Err(Error::Comic);
+    }
+    result
+}
+
+pub(super) fn preview(
+    file: &mut std::fs::File,
+    path: &std::path::Path,
+) -> Result<hanni_core::Preview> {
+    let info = file_request(file, path, "info", report)?;
+    Ok(metadata(&info))
+}
+
+fn metadata(info: &Value) -> hanni_core::Preview {
+    hanni_core::Preview {
+        title: info["title"].as_str().unwrap_or_default().to_string(),
+        author: info["author"]
+            .as_str()
+            .filter(|v| !v.is_empty())
+            .map(String::from),
+    }
+}
+
 fn request<T>(
     data: &[u8],
     mode: &str,
     start: usize,
     read: impl FnOnce(&mut dyn Read) -> Result<T>,
 ) -> Result<T> {
+    if data.len() > frame_limit(data) {
+        return Err(if data.starts_with(b"%PDF-") {
+            Error::Pdf
+        } else {
+            Error::Comic
+        });
+    }
     let comic = !data.starts_with(b"%PDF-");
+    send(comic, mode, start, data, data.len() as u64, read)
+}
+
+fn send<T>(
+    comic: bool,
+    mode: &str,
+    start: usize,
+    data: impl Read,
+    size: u64,
+    read: impl FnOnce(&mut dyn Read) -> Result<T>,
+) -> Result<T> {
     let missing = || {
         if comic {
             Error::ComicEngine
@@ -68,8 +276,10 @@ fn request<T>(
         .map_err(|_| missing())?;
     let result = (|| {
         let mut input = child.stdin.take().unwrap();
-        input.write_all(&(data.len() as u32).to_be_bytes())?;
-        input.write_all(data)?;
+        input.write_all(&(size as u32).to_be_bytes())?;
+        if std::io::copy(&mut data.take(size), &mut input)? != size {
+            return Err(Error::Damaged);
+        }
         drop(input);
         read(&mut child.stdout.take().unwrap())
     })();
@@ -107,39 +317,83 @@ pub fn cover(input: impl Read, path: &std::path::Path) -> Result<image::RgbaImag
     request(&bytes(input, path)?, "cover", 0, image)
 }
 impl Document {
+    pub(super) fn reader(path: &std::path::Path, size: u64, hash: &str) -> Result<Self> {
+        let (reader, info) = ComicReader::open(path, size, hash)?;
+        let session = ComicSession {
+            path: path.to_owned(),
+            size,
+            hash: hash.to_owned(),
+            reader: Mutex::new(Some(reader)),
+        };
+        Self::from_info(info, true, Source::Reader(Arc::new(session)))
+    }
+
     pub fn open(data: Vec<u8>) -> Result<Self> {
         let info = request(&data, "info", 0, report)?;
+        Self::from_info(
+            info,
+            !data.starts_with(b"%PDF-"),
+            Source::Bytes(Arc::new(data)),
+        )
+    }
+
+    fn from_info(info: Value, comic: bool, source: Source) -> Result<Self> {
         let pages = info["pages"]
             .as_u64()
             .filter(|n| (1..=10000).contains(n))
-            .ok_or(Error::Pdf)? as usize;
+            .ok_or(if comic { Error::Comic } else { Error::Pdf })? as usize;
+        let meta = metadata(&info);
         Ok(Self {
-            comic: !data.starts_with(b"%PDF-"),
+            comic,
             rtl: info["rtl"] == true,
-            bytes: Arc::new(data),
+            source,
             pages,
-            title: info["title"].as_str().unwrap_or_default().to_string(),
-            author: info["author"]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .map(String::from),
+            title: meta.title,
+            author: meta.author,
         })
     }
+    pub(super) fn bytes(&self) -> Result<&[u8]> {
+        match &self.source {
+            Source::Bytes(bytes) => Ok(bytes),
+            Source::Reader(_) => Err(Error::Invalid),
+        }
+    }
+
+    pub fn comic_frame(&self, msg: &Value) -> Result<(Value, Vec<u8>)> {
+        let Source::Reader(reader) = &self.source else {
+            return Err(Error::Invalid);
+        };
+        if msg["op"] == "thumb"
+            || msg["section"]
+                .as_u64()
+                .is_some_and(|i| i >= self.pages as u64)
+        {
+            return Err(Error::Invalid);
+        }
+        reader.request(msg, |out| super::publisher::read_frame(out, msg))
+    }
+
     pub fn thumbs(&self, start: usize) -> Result<Vec<image::RgbaImage>> {
         if start >= self.pages {
             return Err(Error::Invalid);
         }
-        request(&self.bytes, "thumb", start, |out| {
+        let read = |out: &mut dyn Read| {
             (start..(start + 6).min(self.pages))
                 .map(|_| image(out))
                 .collect()
-        })
+        };
+        match &self.source {
+            Source::Bytes(bytes) => request(bytes, "thumb", start, read),
+            Source::Reader(reader) => {
+                reader.request(&serde_json::json!({"op":"thumb","section":start}), read)
+            }
+        }
     }
     pub(super) fn text(&self, mut page: impl FnMut(usize, &str)) -> Result<()> {
         if self.comic {
             return Err(Error::Comic);
         }
-        request(&self.bytes, "text", 0, |out| {
+        request(self.bytes()?, "text", 0, |out| {
             for i in 0..self.pages {
                 let info = report(out)?;
                 page(i, info["text"].as_str().ok_or(Error::Pdf)?);

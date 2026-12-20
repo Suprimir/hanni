@@ -75,7 +75,7 @@ pub enum Error {
     #[error("PDF support requires hanni-pdf and Poppler Qt 6.")]
     PdfEngine,
     #[error(
-        "Choose a readable, unencrypted CBZ or CBR up to 256 MiB with JPEG, PNG, WebP or GIF pages."
+        "Choose a readable, unencrypted CBZ (up to 1 GiB) or CBR (up to 256 MiB) with JPEG, PNG, WebP or GIF pages."
     )]
     Comic,
     #[error("Comics require hanni-comic, Qt 6 image codecs and libarchive.")]

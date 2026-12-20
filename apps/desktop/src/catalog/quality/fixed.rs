@@ -191,7 +191,8 @@ fn natural(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 pub(super) fn cbz(data: &[u8]) -> Result<Report> {
-    let mut pack = Pack::open(data).ok_or(Error::Comic)?;
+    let mut pack =
+        Pack::bounded(data, crate::catalog::fixed::MAX_CBZ_UNPACKED, 15_000).ok_or(Error::Comic)?;
     let mut r = Report::default();
     let mut pages = Vec::new();
     let mut other = 0;

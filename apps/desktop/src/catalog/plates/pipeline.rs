@@ -7,7 +7,7 @@ use super::{
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const MAX_PAGES: usize = 20000;
-const MAX_BYTES: usize = 768 << 20;
+const MAX_BYTES: usize = super::super::fixed::MAX_CBZ as usize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {

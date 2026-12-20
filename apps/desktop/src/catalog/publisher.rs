@@ -2,7 +2,35 @@
 use super::reading::Images;
 use super::{Catalog, Error, Result, reading::Publication};
 use rusqlite::OptionalExtension;
-use std::{collections::HashMap, io::Write};
+use serde_json::Value;
+use std::{
+    collections::HashMap,
+    io::{Read, Write},
+};
+
+/// A preview returns only the selection boxes. Other replies include one
+/// RGBA viewport, sized by the request rather than by the decoder.
+pub fn read_frame(out: &mut dyn Read, msg: &Value) -> Result<(Value, Vec<u8>)> {
+    let mut size = [0; 4];
+    out.read_exact(&mut size)?;
+    let len = u32::from_be_bytes(size) as usize;
+    if len > 1 << 20 {
+        return Err(Error::Reader);
+    }
+    let mut header = vec![0; len];
+    out.read_exact(&mut header)?;
+    let info = serde_json::from_slice(&header).map_err(|_| Error::Reader)?;
+    let mut pixels = Vec::new();
+    if msg["op"] != "preview" {
+        let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap_or_default());
+        if !(120..=4096).contains(&w) || !(100..=4096).contains(&h) {
+            return Err(Error::Invalid);
+        }
+        pixels.resize((w * h * 4) as usize, 0);
+        out.read_exact(&mut pixels)?;
+    }
+    Ok((info, pixels))
+}
 
 pub type Location = [i32; 10]; // section, text offset, then eight style options
 pub type Destination = (String, String, String); // path, fragment, title
@@ -181,7 +209,10 @@ impl Publisher {
     pub fn stream(&self, out: &mut impl Write) -> Result<()> {
         let book = match &self.book {
             Images::Epub(book) => book,
-            Images::Fixed(doc) => return frame(out, &doc.bytes, 256 << 20),
+            Images::Fixed(doc) => {
+                let bytes = doc.bytes()?;
+                return frame(out, bytes, super::fixed::frame_limit(bytes));
+            }
         };
         let files = book.list_assets();
         let header = serde_json::json!({"sections":self.sections,"count":files.len()});

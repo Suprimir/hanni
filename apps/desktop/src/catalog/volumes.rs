@@ -16,7 +16,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 const MAX_ENTRIES: usize = 10_010;
 const MAX_PAGES: usize = 10_000;
 const MAX_PAGE: u64 = 64 * 1024 * 1024;
-const MAX_TOTAL: u64 = 512 * 1024 * 1024;
+const MAX_TOTAL: u64 = super::fixed::MAX_CBZ_UNPACKED;
 const MAX_INFO: u64 = 1024 * 1024;
 const MAX_SIDE: u32 = 16_384;
 const MAX_PIXELS: u64 = 100_000_000;

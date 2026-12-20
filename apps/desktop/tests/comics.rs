@@ -70,23 +70,38 @@ fn archives_keep_natural_order_metadata_and_originals() {
         fs::write(&src, &bytes).unwrap();
         let root = dir.path().join("library");
         let mut db = Catalog::open(&root).unwrap();
-        let plan = db.plan_import(&src).unwrap();
+        let mut plan = db.plan_import(&src).unwrap();
+        if ext == "cbz" {
+            let cached = plan.take_cover().unwrap();
+            assert_eq!(cached.get_pixel(20, 20)[0], 255);
+        }
         assert_eq!(plan.metadata().title, "The Crossing");
         assert_eq!(plan.metadata().author.as_deref(), Some("R. Hill"));
         let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
             panic!()
         };
-        assert_eq!(
-            db.plan_import(&src).unwrap().duplicate_id(),
-            Some(id.as_str())
-        );
+        let mut duplicate = db.plan_import(&src).unwrap();
+        assert_eq!(duplicate.duplicate_id(), Some(id.as_str()));
+        assert!(duplicate.take_cover().is_none());
         assert_eq!(db.library_books().unwrap()[0].format, ext);
         let book = db.open_reader(&id, None).unwrap();
         let Images::Fixed(doc) = &book.images else {
             panic!()
         };
         assert!(doc.comic && doc.rtl);
+        let mut q = json!({"op":"layout","section":2,"w":320,"h":240,"style":[1,1,100,0,0,0]});
+        let layout = db.layout(&book).unwrap();
+        let Images::Fixed(view) = &layout.book else {
+            panic!()
+        };
+        let (frame, pixels) = view.comic_frame(&q).unwrap();
+        assert_eq!(frame["section"], 2);
+        assert_eq!(pixels[(120 * 320 + 160) * 4 + 2], 255);
         let thumbs = doc.thumbs(0).unwrap();
+        q["section"] = json!(0);
+        let (frame, pixels) = view.comic_frame(&q).unwrap();
+        assert_eq!(frame["section"], 0);
+        assert_eq!(pixels[(120 * 320 + 160) * 4], 255);
         assert_eq!(thumbs.len(), 3);
         for (i, thumb) in thumbs.iter().enumerate() {
             assert_eq!(thumb.get_pixel(10, 10)[i], 255)
@@ -97,7 +112,6 @@ fn archives_keep_natural_order_metadata_and_originals() {
                 .get_pixel(20, 20)[0],
             255
         );
-        let layout = db.layout(&book).unwrap();
         assert_eq!(layout.location[6], 1);
         let saved = [1, 1_000_250_000, 1, 0, 150, -90, 0, 1, 0, 0];
         db.save_layout(&layout.key, saved).unwrap();
@@ -114,7 +128,13 @@ fn archives_keep_natural_order_metadata_and_originals() {
             .unwrap();
         assert_eq!(receipt.path.extension().unwrap(), ext);
         assert_eq!(fs::read(receipt.path).unwrap(), bytes);
-        fs::write(db.verified_path(&id).unwrap(), b"damage").unwrap();
+        let stored = db.verified_path(&id).unwrap();
+        let mut changed = bytes.clone();
+        changed[0] ^= 1;
+        fs::write(&stored, changed).unwrap();
+        assert!(matches!(db.open_reader(&id, None), Err(Error::Damaged)));
+        assert!(view.comic_frame(&q).is_ok());
+        fs::write(stored, b"damage").unwrap();
         assert!(matches!(db.open_reader(&id, None), Err(Error::Damaged)));
         assert_eq!(fs::read(src).unwrap(), bytes);
     }
@@ -173,6 +193,136 @@ fn cover_spreads_and_vertical_seams() {
     drop(input);
     assert!(child.wait().unwrap().success());
 }
+#[test]
+fn cbz_hash_distinguishes_same_size_changes_during_and_after_review() {
+    if option_env!("HANNI_COMIC_BUILD").is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("book.cbz");
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let first = cbz(pages());
+    let mut other = first.clone();
+    // Change a page name in both the local and central headers.
+    for pos in 0..other.len() - 11 {
+        if other[pos..].starts_with(b"issue/1.png") {
+            other[pos + 6] = b'3';
+        }
+    }
+    fs::write(&path, &first).unwrap();
+    let plan = db.plan_import(&path).unwrap();
+    fs::write(&path, &other).unwrap();
+    assert!(matches!(db.commit_import(plan), Err(Error::Conflict)));
+    let plan = db.plan_import(&path).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    fs::write(&path, &first).unwrap();
+    assert_eq!(fs::read(db.verified_path(&id).unwrap()).unwrap(), other);
+    assert!(db.plan_import(&path).unwrap().duplicate_id().is_none());
+}
+
+#[test]
+fn a_broken_page_does_not_prevent_the_next_page_from_rendering() {
+    if option_env!("HANNI_COMIC_BUILD").is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("broken-page.cbz");
+    let mut files = pages();
+    // Valid dimensions, corrupt compressed pixels on page 2.
+    let png = &mut files[1].1;
+    let data = png.windows(4).position(|s| s == b"IDAT").unwrap() + 4;
+    png[data] ^= 0xff;
+    fs::write(&path, cbz(files)).unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let plan = db.plan_import(&path).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    let Images::Fixed(doc) = db.open_reader(&id, None).unwrap().images else {
+        panic!()
+    };
+    let turn = |i: usize| {
+        doc.comic_frame(&json!({
+            "op":"start", "section":i, "w":320, "h":240, "style":[1,1,100,0,0,0]
+        }))
+    };
+    assert_eq!(turn(0).unwrap().0["section"], 0);
+    assert!(turn(1).is_err());
+    assert_eq!(turn(2).unwrap().0["section"], 2);
+    assert!(turn(1).is_err());
+    fs::write(db.verified_path(&id).unwrap(), b"changed").unwrap();
+    assert!(matches!(turn(0), Err(Error::Damaged)));
+}
+
+#[test]
+fn oversized_archives_are_rejected_before_reading_the_payload() {
+    let dir = tempfile::tempdir().unwrap();
+    for (ext, signature, limit) in [
+        ("cbz", &b"PK\x03\x04"[..], 1_u64 << 30),
+        ("cbr", &b"Rar!\x1a\x07"[..], 256 << 20),
+        ("pdf", &b"%PDF-"[..], 256 << 20),
+    ] {
+        let path = dir.path().join(format!("large.{ext}"));
+        let mut file = fs::File::create_new(&path).unwrap();
+        file.write_all(signature).unwrap();
+        file.set_len(limit + 1).unwrap();
+        let error = fixed::file_cover(&path).unwrap_err();
+        assert!(matches!(
+            (ext, error),
+            ("pdf", Error::Pdf) | ("cbz" | "cbr", Error::Comic)
+        ));
+    }
+}
+
+#[test]
+#[ignore = "set HANNI_LARGE_CBZ to a local CBZ larger than 256 MiB"]
+fn large_cbz_round_trip() {
+    let src = std::path::PathBuf::from(std::env::var_os("HANNI_LARGE_CBZ").unwrap());
+    let file = fs::File::open(&src).unwrap();
+    assert!(file.metadata().unwrap().len() > 256 << 20);
+    fixed::file_cover(&src).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Catalog::open(dir.path()).unwrap();
+    let plan = db.plan_import(&src).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    let book = db.open_reader(&id, None).unwrap();
+    let Images::Fixed(doc) = &book.images else {
+        panic!()
+    };
+    for i in 0..doc.pages.min(24) {
+        let (frame, _) = doc
+            .comic_frame(&json!({
+                "op":"start","section":i,"w":1680,"h":1000,"style":[1,1,100,0,0,0]
+            }))
+            .unwrap();
+        assert_eq!(frame["section"], i);
+    }
+    let last = doc.pages - 1;
+    assert_eq!(doc.thumbs(last).unwrap().len(), 1);
+    let (frame, pixels) = doc
+        .comic_frame(&json!({
+            "op":"layout","section":last,"w":400,"h":600,"style":[0,1,100,0,0,0]
+        }))
+        .unwrap();
+    assert_eq!(frame["section"], last);
+    assert_eq!(frame["count"], doc.pages);
+    assert_eq!(pixels.len(), 400 * 600 * 4);
+    eprintln!(
+        "Verified {} pages ({} bytes)",
+        doc.pages,
+        file.metadata().unwrap().len()
+    );
+    drop(book);
+    let data = fs::read(&src).unwrap();
+    let (_, count) = hanni_desktop::catalog::proof::page(&data, "cbz", last, 400, 600).unwrap();
+    let report = hanni_desktop::catalog::quality::inspect(&data, "cbz").unwrap();
+    assert_eq!(report.images, count);
+}
+
 #[test]
 fn reject_empty_corrupt_wrong_container_and_traversal() {
     if option_env!("HANNI_COMIC_BUILD").is_none() {

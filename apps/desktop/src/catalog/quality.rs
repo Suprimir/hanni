@@ -91,7 +91,8 @@ fn limit(format: &str) -> usize {
     match format {
         "txt" => 8 << 20,
         "html" | "htm" => 16 << 20,
-        "pdf" | "cbz" | "cbr" => 256 << 20,
+        "cbz" => super::fixed::MAX_CBZ as usize,
+        "pdf" | "cbr" => super::fixed::MAX as usize,
         _ => 64 << 20,
     }
 }
