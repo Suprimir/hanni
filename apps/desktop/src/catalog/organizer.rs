@@ -3,6 +3,7 @@ pub(super) mod embedded;
 mod search;
 use super::{Catalog, Error, LibraryBook, Result, restyle::options};
 use crate::layout::key;
+use base64::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 pub(super) use search::index;
 pub use search::{Group, Query, fold};
@@ -246,10 +247,78 @@ impl Snapshot {
     }
 }
 
+/// A library-only thumbnail. Keep image data out of book lists and ordinary edits.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibraryCover(String);
+
+impl LibraryCover {
+    pub fn from_image(image: &image::RgbaImage) -> Result<Self> {
+        if image.width() == 0 || image.height() == 0 || image.width() > 380 || image.height() > 570
+        {
+            return Err(Error::Invalid);
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        image
+            .write_to(&mut png, image::ImageFormat::Png)
+            .map_err(|_| Error::Invalid)?;
+        Ok(Self(BASE64_STANDARD.encode(png.into_inner())))
+    }
+
+    pub fn png(&self) -> Result<Vec<u8>> {
+        BASE64_STANDARD.decode(&self.0).map_err(|_| Error::Invalid)
+    }
+
+    fn load(db: &Connection, id: &str) -> Result<Option<Self>> {
+        Ok(db
+            .query_row(
+                "SELECT value FROM catalog_meta WHERE key=?1",
+                [format!("cover:v1:{id}")],
+                |row| row.get(0).map(Self),
+            )
+            .optional()?)
+    }
+}
+
+#[derive(PartialEq, Serialize, Deserialize)]
+struct CoverChange {
+    before: Option<LibraryCover>,
+    after: Option<LibraryCover>,
+}
+
+impl std::fmt::Debug for CoverChange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoverChange").finish_non_exhaustive()
+    }
+}
+
+impl CoverChange {
+    fn write(&self, db: &Connection, id: &str, undo: bool) -> Result<()> {
+        let (old, new) = if undo {
+            (&self.after, &self.before)
+        } else {
+            (&self.before, &self.after)
+        };
+        if LibraryCover::load(db, id)?.as_ref() != old.as_ref() {
+            return Err(problem("Cover changed since review. Preview again."));
+        }
+        let key = format!("cover:v1:{id}");
+        match new {
+            Some(cover) => db.execute(
+                "INSERT OR REPLACE INTO catalog_meta(key,value) VALUES(?1,?2)",
+                params![key, cover.0],
+            )?,
+            None => db.execute("DELETE FROM catalog_meta WHERE key=?1", [key])?,
+        };
+        Ok(())
+    }
+}
+
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Change {
     before: Snapshot,
     after: Snapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cover: Option<CoverChange>,
 }
 impl Change {
     pub fn before(&self) -> &Snapshot {
@@ -261,11 +330,28 @@ impl Change {
     pub fn differences(&self) -> Vec<(&'static str, String, String)> {
         let a = self.before.values();
         let b = self.after.values();
-        FIELDS
+        let mut diff: Vec<_> = FIELDS
             .iter()
             .filter(|(k, _)| a[*k] != b[*k])
             .map(|(k, label)| (*label, a[*k].clone(), b[*k].clone()))
-            .collect()
+            .collect();
+        if let Some(cover) = &self.cover {
+            let old = if cover.before.is_some() {
+                "Custom image"
+            } else {
+                "Original"
+            };
+            let new = if cover.after.is_some() {
+                "New image"
+            } else {
+                "Original"
+            };
+            diff.push(("Cover", old.into(), new.into()));
+        }
+        diff
+    }
+    pub fn cover_changed(&self) -> bool {
+        self.cover.is_some()
     }
 }
 #[derive(Debug)]
@@ -296,6 +382,29 @@ impl Catalog {
             })?)
     }
     pub fn plan_edits(&self, items: &[(String, Patch)]) -> Result<Plan> {
+        self.plan_changes(items, None)
+    }
+    pub fn library_cover(&self, id: &str) -> Result<Option<LibraryCover>> {
+        LibraryCover::load(&self.db, id)
+    }
+    pub fn plan_cover_edit(
+        &self,
+        id: &str,
+        patch: Patch,
+        image: Option<LibraryCover>,
+    ) -> Result<Plan> {
+        let before = self.library_cover(id)?;
+        let cover = (before != image).then_some(CoverChange {
+            before,
+            after: image,
+        });
+        self.plan_changes(&[(id.to_owned(), patch)], cover)
+    }
+    fn plan_changes(
+        &self,
+        items: &[(String, Patch)],
+        mut cover: Option<CoverChange>,
+    ) -> Result<Plan> {
         let mut seen = HashSet::new();
         let mut changes = Vec::new();
         for (id, patch) in items {
@@ -310,12 +419,16 @@ impl Catalog {
                     "This edition has several authors. Replace its primary credit rather than clearing it.",
                 ));
             }
-            if before != after {
-                changes.push(Change { before, after })
+            if before != after || cover.is_some() {
+                changes.push(Change {
+                    before,
+                    after,
+                    cover: cover.take(),
+                })
             }
         }
         if changes.is_empty() {
-            return Err(problem("No changes to review."));
+            return Err(problem("No changes detected."));
         }
         Ok(Plan(changes))
     }
@@ -337,6 +450,9 @@ impl Catalog {
             let id = &c.before.id;
             if Snapshot::load(&tx, id)? != c.before {
                 return Err(problem("Details changed since review. Preview again."));
+            }
+            if let Some(cover) = &c.cover {
+                cover.write(&tx, id, false)?;
             }
             c.after.write(&tx)?;
             if c.after.author != c.before.author {
@@ -369,6 +485,9 @@ impl Catalog {
                 return Err(problem(
                     "The book changed after this edit. Undo would overwrite newer details.",
                 ));
+            }
+            if let Some(cover) = &c.cover {
+                cover.write(&tx, id, true)?;
             }
             c.before.write(&tx)?;
             if c.before.credit != c.after.credit {

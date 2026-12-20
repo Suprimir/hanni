@@ -316,7 +316,7 @@ struct State {
     columns: Cell<usize>,
     years: HashMap<String, u16>,
     pending: RefCell<HashSet<String>>,
-    covers: VecDeque<(String, Option<Pixels>)>,
+    covers: VecDeque<(String, Option<Pixels>, bool)>,
     logo: Pixels,
 }
 impl State {
@@ -348,18 +348,18 @@ impl State {
         }
         .into();
     }
-    fn loaded(&mut self, id: String, year: Option<u16>, image: Option<Pixels>) {
+    fn loaded(&mut self, id: String, year: Option<u16>, image: Option<Pixels>, custom: bool) {
         self.pending.get_mut().remove(&id);
         if let Some(y) = year {
             self.years.insert(id.clone(), y);
         }
-        self.covers.push_back((id, image));
+        self.covers.push_back((id, image, custom));
         if self.covers.len() > 96 {
             self.covers.pop_front();
         }
     }
     fn cover(&self, id: &str) -> Option<&Pixels> {
-        if let Some((_, im)) = self.covers.iter().find(|(k, _)| k == id) {
+        if let Some((_, im, _)) = self.covers.iter().find(|(k, ..)| k == id) {
             return im.as_ref();
         }
         let mut pending = self.pending.borrow_mut();

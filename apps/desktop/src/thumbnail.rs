@@ -142,6 +142,20 @@ fn cover_href(doc: &Document<'_>) -> Option<String> {
         .map(str::to_owned)
 }
 
+pub(crate) fn selected_cover(path: &Path) -> Option<image::RgbaImage> {
+    let file = File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_IMAGE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return None;
+    }
+    thumbnail(&bytes)
+}
 pub(crate) fn thumbnail(bytes: &[u8]) -> Option<image::RgbaImage> {
     resized(bytes, MAX_WIDTH, MAX_HEIGHT)
 }

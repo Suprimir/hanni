@@ -8,11 +8,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Preview, replace, restore and undo library covers in the metadata editor.
 - Right-click a book in List or Covers to access its details actions.
 - Double-click a book in List or Covers to open it in Hanni’s reader.
 
 ### Changed
 
+- Edit metadata in a responsive layout with paired fields, a cover sidebar,
+  a multiline description and one-click saving for individual books.
 - Open the full metadata editor from book options. Conversion now uses
   **Use library details** instead of per-field overrides in the desktop app.
 - Import and read CBZ files up to 1 GiB (2 GiB unpacked). Hanni skips

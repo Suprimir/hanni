@@ -2,7 +2,7 @@
 use crate::{Filter, Job, Sort, State};
 use hanni_desktop::catalog::{
     Catalog, Error,
-    organizer::{Group, Patch, Plan},
+    organizer::{Group, LibraryCover, Patch, Plan},
 };
 use rune::{AppHandle, LiveRegion, TextEdit, Tx};
 use std::collections::{HashMap, HashSet};
@@ -25,6 +25,11 @@ pub enum Page {
     Quality,
     Rename,
 }
+pub struct CoverDraft {
+    pub image: Option<LibraryCover>,
+    pub preview: Option<rune::Pixels>,
+}
+
 #[derive(Default)]
 pub struct Desk {
     pub open: bool,
@@ -38,6 +43,7 @@ pub struct Desk {
     pub initial: Patch,
     pub selected: HashSet<String>,
     pub bulk: bool,
+    pub cover: Option<CoverDraft>,
     pub clear: HashSet<String>,
     pub mode: String,
     pub notice: String,
@@ -56,6 +62,9 @@ pub struct Desk {
 pub enum Work {
     Groups,
     Plan(Vec<(String, Patch)>),
+    PreviewCover(String, Option<std::path::PathBuf>),
+    // No draft keeps the current cover; a draft without an image restores the original.
+    SaveEdition(String, Patch, Option<Option<LibraryCover>>),
     Enrich(Vec<String>, Arc<AtomicBool>),
     Apply(Plan),
     Last,
@@ -96,7 +105,14 @@ impl State {
             return;
         }
         self.desk.busy = true;
-        self.desk.notice = "Checking library…".into();
+        self.desk.notice = if matches!(work, Work::PreviewCover(..)) {
+            "Loading cover…"
+        } else if matches!(work, Work::SaveEdition(..)) {
+            "Saving changes…"
+        } else {
+            "Checking library…"
+        }
+        .into();
         self.send(Job::Organize(work));
         tx.instant()
     }
@@ -163,6 +179,7 @@ impl State {
     }
     pub fn open_edits(&mut self, id: Option<String>, tx: &mut Tx) {
         let mut fields = Patch::new();
+        self.desk.cover = None;
         self.desk.bulk = id.is_none();
         if let Some(id) = id {
             let Some(b) = self.books.iter().find(|b| b.id == id) else {
@@ -188,7 +205,7 @@ impl State {
             self.go(Page::Edit, tx)
         }
     }
-    pub fn review_edits(&mut self, tx: &mut Tx) {
+    pub fn submit_edits(&mut self, tx: &mut Tx) {
         let d = &self.desk;
         let mut patch = Patch::new();
         for (k, edit) in &d.fields {
@@ -209,6 +226,14 @@ impl State {
         for k in &d.clear {
             patch.insert(k.clone(), String::new());
         }
+        if !d.bulk {
+            let Some(id) = d.selected.iter().next() else {
+                return;
+            };
+            let cover = d.cover.as_ref().map(|draft| draft.image.clone());
+            self.organize_work(Work::SaveEdition(id.clone(), patch, cover), tx);
+            return;
+        }
         let changes = self
             .books
             .iter()
@@ -223,7 +248,18 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let mut groups = None;
     let mut saved = None;
     let undo = matches!(work, Work::Last);
-    let writing = matches!(work, Work::Apply(_) | Work::Undo(_));
+    let mut draft = None;
+    let single = matches!(work, Work::SaveEdition(..));
+    let writing = single || matches!(work, Work::Apply(_) | Work::Undo(_));
+    let invalidate = match &work {
+        Work::SaveEdition(id, _, Some(_)) => Some(id.clone()),
+        Work::Apply(p) | Work::Undo(p) => p
+            .changes()
+            .iter()
+            .find(|c| c.cover_changed())
+            .map(|c| c.before().id.clone()),
+        _ => None,
+    };
     let result = (|| -> Result<String, Error> {
         match work {
             Work::Groups => {
@@ -244,6 +280,32 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 db.review_group(&key, &decision)?;
                 groups = Some(db.duplicate_groups(&db.library_books()?)?);
                 return Ok("Review saved. All editions are preserved.".into());
+            }
+            Work::PreviewCover(id, path) => {
+                let (image, preview) = if let Some(path) = path {
+                    let im = crate::thumbnail::selected_cover(&path).ok_or_else(|| {
+                        Error::Organization(
+                            "Choose a readable PNG, JPEG or WebP image up to 16 MiB.".into(),
+                        )
+                    })?;
+                    (Some(LibraryCover::from_image(&im)?), Some(im))
+                } else {
+                    (None, crate::thumbnail::read(&db.asset_path(&id)?))
+                };
+                draft = Some(CoverDraft {
+                    image,
+                    preview: preview
+                        .map(|im| rune::Pixels::from_rgba(im.width(), im.height(), im.into_raw())),
+                });
+                return Ok(String::new());
+            }
+            Work::SaveEdition(id, patch, cover) => {
+                let edits = match cover {
+                    Some(image) => db.plan_cover_edit(&id, patch, image)?,
+                    None => db.plan_edits(&[(id, patch)])?,
+                };
+                db.commit_edits(edits)?;
+                return Ok("Changes saved.".into());
             }
             Work::Plan(items) => plan = Some(db.plan_edits(&items)?),
             Work::Enrich(ids, cancel) => {
@@ -285,8 +347,15 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     })();
     let books = writing.then(|| db.library_books());
     ui.update(move |s, tx| {
-        let saved_directly = writing && result.is_ok() && s.desk.direct_edit;
+        let reset_desk = writing && (!single || result.is_ok());
+        let saved_directly = single && result.is_ok() && s.desk.direct_edit;
         let mut msg = result.unwrap_or_else(|e| e.to_string());
+        if let Some(draft) = draft {
+            s.desk.cover = Some(draft);
+        }
+        if let Some(id) = invalidate {
+            s.covers.retain(|(k, ..)| k != &id);
+        }
         if let Some(list) = books {
             match list {
                 Ok(books) => {
@@ -335,10 +404,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             tx.instant();
             return;
         }
-        if writing && s.desk.direct_edit {
-            s.desk.back.pop();
-            s.desk.page = Page::Edit;
-        } else if writing {
+        if reset_desk {
             s.desk = Desk {
                 open: true,
                 category: "collection",

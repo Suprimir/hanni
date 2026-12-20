@@ -317,3 +317,46 @@ fn v9_upgrade_duplicate_file_hash_and_sidecar_recovery() {
         b"Shared bytes"
     );
 }
+
+#[test]
+fn library_cover_is_reviewed_saved_and_undone_with_edition_edits() {
+    use hanni_desktop::catalog::organizer::LibraryCover;
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, &dir.path().join("A.txt"), b"Original text");
+    let img = image::RgbaImage::from_pixel(45, 70, image::Rgba([12, 98, 50, 255]));
+    let cover = LibraryCover::from_image(&img).unwrap();
+    let plan = db
+        .plan_cover_edit(&id, patch(&[("title", "Renamed")]), Some(cover.clone()))
+        .unwrap();
+    assert!(
+        plan.changes()[0]
+            .differences()
+            .iter()
+            .any(|(k, ..)| *k == "Cover")
+    );
+    assert!(db.library_cover(&id).unwrap().is_none());
+    db.commit_edits(plan).unwrap();
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    let bytes = db.library_cover(&id).unwrap().unwrap().png().unwrap();
+    assert_eq!(image::load_from_memory(&bytes).unwrap().to_rgba8(), img);
+    let stale = db
+        .plan_cover_edit(&id, patch(&[("title", "Stale")]), None)
+        .unwrap();
+    let restore = db.plan_cover_edit(&id, Patch::new(), None).unwrap();
+    db.commit_edits(restore).unwrap();
+    assert!(db.commit_edits(stale).is_err());
+    assert!(db.library_cover(&id).unwrap().is_none());
+    assert_eq!(db.library_books().unwrap()[0].title, "Renamed");
+    db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    assert!(db.library_cover(&id).unwrap() == Some(cover));
+    db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    assert!(db.library_cover(&id).unwrap().is_none());
+    assert_eq!(db.library_books().unwrap()[0].title, "A");
+    assert_eq!(
+        fs::read(db.verified_path(&id).unwrap()).unwrap(),
+        b"Original text"
+    );
+}
