@@ -54,20 +54,80 @@ impl ProfileChange {
     }
 }
 
+fn load_profiles(db: &Connection) -> Result<BTreeMap<String, CollectionProfile>> {
+    let mut stmt = db.prepare("SELECT value FROM catalog_meta WHERE key GLOB 'collection:v1:*'")?;
+    let mut profiles = BTreeMap::new();
+    for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        let profile: CollectionProfile = serde_json::from_str(&row?).map_err(|_| Error::Invalid)?;
+        profiles.insert(fold(&profile.name), profile);
+    }
+    Ok(profiles)
+}
+
+// Membership lives on editions. Compute the final set for the entire batch so
+// transferring the last member to another edition keeps the same profile.
+pub(super) fn retirements(db: &Connection, changes: &[Change]) -> Result<Vec<ProfileChange>> {
+    let mut edited = HashSet::new();
+    let mut before = HashSet::new();
+    let mut after = HashSet::new();
+    for c in changes {
+        if c.before.details.collections != c.after.details.collections {
+            edited.insert(c.before.id.as_str());
+            before.extend(c.before.details.collections.iter().map(|n| fold(n)));
+            after.extend(c.after.details.collections.iter().map(|n| fold(n)));
+        }
+    }
+    if edited.is_empty() {
+        return Ok(Vec::new());
+    }
+    // A newly used name can have a stale profile from an older metadata edit.
+    let mut candidates: HashSet<_> = before.symmetric_difference(&after).cloned().collect();
+    if let Some(old) = changes[0].profile.as_ref().and_then(|p| p.before.as_ref()) {
+        candidates.remove(&fold(&old.name));
+    }
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut profiles = load_profiles(db)?;
+    profiles.retain(|key, _| candidates.contains(key));
+    if profiles.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt =
+        db.prepare("SELECT b.id,c.value FROM book b, json_each(b.details,'$.collections') c")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if !edited.contains(row.get::<_, String>(0)?.as_str()) {
+            profiles.remove(&fold(&row.get::<_, String>(1)?));
+            if profiles.is_empty() {
+                break;
+            }
+        }
+    }
+    Ok(profiles
+        .into_values()
+        .map(|profile| ProfileChange {
+            before: Some(profile),
+            after: None,
+        })
+        .collect())
+}
+
+fn has_members(db: &Connection, key: &str) -> Result<bool> {
+    let mut stmt =
+        db.prepare("SELECT c.value FROM book b, json_each(b.details,'$.collections') c")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        if fold(&row.get::<_, String>(0)?) == key {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 impl Catalog {
     pub fn collection_profiles(&self) -> Result<BTreeMap<String, CollectionProfile>> {
-        let mut stmt = self
-            .db
-            .prepare("SELECT value FROM catalog_meta WHERE key GLOB 'collection:v1:*'")?;
-        let mut profiles = BTreeMap::new();
-        for row in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            let profile: CollectionProfile =
-                serde_json::from_str(&row?).map_err(|_| Error::Invalid)?;
-            profiles.insert(fold(&profile.name), profile);
-        }
-        Ok(profiles)
+        load_profiles(&self.db)
     }
-
     // Store one shared profile change on the first affected edition for atomic undo.
     pub fn plan_collection(
         &self,
@@ -76,9 +136,15 @@ impl Catalog {
         name: &str,
         style: Option<CollectionStyle>,
     ) -> Result<Plan> {
-        let mut profiles = self.collection_profiles()?;
-        let before = profiles.remove(&fold(old));
-        let after = if name.is_empty() || profiles.contains_key(&fold(name)) {
+        let old_key = fold(old);
+        let new_key = fold(name);
+        let mut before = self.collection_profiles()?.remove(&old_key);
+        if before.is_some() && old_key == new_key && !has_members(&self.db, &old_key)? {
+            // Reusing an abandoned name creates a fresh identity. The old
+            // profile is handled by the same retirement path as metadata edits.
+            before = None;
+        }
+        let after = if name.is_empty() || (old_key != new_key && has_members(&self.db, &new_key)?) {
             // A merge keeps the destination's appearance.
             None
         } else {

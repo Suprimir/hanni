@@ -397,3 +397,99 @@ fn collection_style_survives_restart_and_undo_without_editing_book_metadata() {
     assert_eq!(sidecar(&db, &id), metadata);
     assert_eq!(db.details(&id).unwrap().collections, ["Manga", "Favorites"]);
 }
+
+#[test]
+fn metadata_edits_retire_only_empty_profiles_and_undo_restores_them() {
+    use hanni_desktop::catalog::organizer::CollectionStyle;
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let a = import(&mut db, &dir.path().join("One.txt"), b"First book.");
+    let b = import(&mut db, &dir.path().join("Two.txt"), b"Second book.");
+    let style = |icon: &str| {
+        Some(CollectionStyle {
+            icon: icon.into(),
+            color: "Pink".into(),
+        })
+    };
+    for name in ["Manga", "Art", "Shared"] {
+        let items = [(a.clone(), patch(&[("add_collections", name)]))];
+        let plan = db
+            .plan_collection(&items, name, name, style("Heart"))
+            .unwrap();
+        db.commit_edits(plan).unwrap();
+    }
+    apply(&mut db, &b, &[("collections", "SHARED")]);
+    let original = db.collection_profiles().unwrap();
+    apply(&mut db, &a, &[("collections", "Other")]);
+    let profiles = db.collection_profiles().unwrap();
+    assert_eq!(profiles.keys().collect::<Vec<_>>(), ["shared"]);
+    assert_eq!(profiles["shared"], original["shared"]);
+    let items = [(a.clone(), patch(&[("collections", "Manga")]))];
+    let plan = db
+        .plan_collection(&items, "Other", "Manga", style("Sword"))
+        .unwrap();
+    db.commit_edits(plan).unwrap();
+    assert_eq!(
+        db.collection_profiles().unwrap()["manga"].style.icon,
+        "Sword"
+    );
+    for _ in 0..2 {
+        db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    }
+    assert_eq!(db.collection_profiles().unwrap(), original);
+    let items = [
+        (a, patch(&[("remove_collections", "shared")])),
+        (b, patch(&[("collections", "")])),
+    ];
+    let plan = db.plan_edits(&items).unwrap();
+    db.commit_edits(plan).unwrap();
+    assert!(!db.collection_profiles().unwrap().contains_key("shared"));
+    db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    assert_eq!(db.collection_profiles().unwrap(), original);
+}
+
+#[test]
+fn rename_replaces_an_orphan_left_by_an_older_catalog() {
+    use hanni_desktop::catalog::organizer::{CollectionProfile, CollectionStyle};
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let id = import(&mut db, &dir.path().join("One.txt"), b"First book.");
+    apply(&mut db, &id, &[("collections", "Other")]);
+    let orphan = CollectionProfile {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: "Manga".into(),
+        style: CollectionStyle::default(),
+    };
+    Connection::open(root.join("library.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO catalog_meta(key,value) VALUES(?1,?2)",
+            [
+                format!("collection:v1:{}", orphan.id),
+                serde_json::to_string(&orphan).unwrap(),
+            ],
+        )
+        .unwrap();
+    let items = [(id, patch(&[("collections", "Manga")]))];
+    let style = CollectionStyle {
+        icon: "Sword".into(),
+        color: "Blue".into(),
+    };
+    let plan = db
+        .plan_collection(&items, "Other", "Manga", Some(style.clone()))
+        .unwrap();
+    db.commit_edits(plan).unwrap();
+    let profiles = db.collection_profiles().unwrap();
+    assert_eq!(profiles["manga"].style, style);
+    assert_ne!(profiles["manga"].id, orphan.id);
+    let count: i64 = Connection::open(root.join("library.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM catalog_meta WHERE key GLOB 'collection:v1:*'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 1);
+}

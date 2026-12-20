@@ -558,16 +558,6 @@ impl CollectionAction {
                 db.plan_collection(&items, name, name, Some(style.clone()))?
             }
             Self::Edit(old, style) => db.plan_collection(&items, old, name, Some(style.clone()))?,
-            Self::Remove(_)
-                if db
-                    .library_books()?
-                    .iter()
-                    .filter(|b| b.details.collections.iter().any(|n| fold(n) == key))
-                    .count()
-                    == 1 =>
-            {
-                db.plan_collection(&items, name, "", None)?
-            }
             _ => db.plan_edits(&items)?,
         };
         db.commit_edits(plan)?;
