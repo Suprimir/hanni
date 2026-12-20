@@ -61,7 +61,8 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    **Covers**, use **Details** to hide or show the right pane, or select a
    book in a narrow window to open its details. **Esc** returns to the list.
    Set `HANNI_REDUCE_MOTION=1` to force reduced motion.
-3. Open **More options (⋯)** beside **Read in Hanni** to convert or manage
+3. Right-click a book in **List** or **Covers**, or open **More options (⋯)**
+   beside **Read in Hanni** to convert or manage
    formats, edit details, organize the library, export or locate files.
    **Edit details** changes the title and primary author on that edition
    only. Clearing the author removes the primary credit. Additional credits
