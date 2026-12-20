@@ -246,6 +246,7 @@ enum Filter {
     Recent,
     Favorites,
     Author(String),
+    Collection(String),
 }
 impl Filter {
     fn name(&self) -> &str {
@@ -253,7 +254,7 @@ impl Filter {
             Self::All => "All books",
             Self::Recent => "Recently added",
             Self::Favorites => "Favorites",
-            Self::Author(a) => a,
+            Self::Author(a) | Self::Collection(a) => a,
         }
     }
 }
@@ -384,16 +385,34 @@ impl State {
                     .1 += 1;
             }
         }
+        if let Filter::Collection(name) = &self.filter {
+            if let Some((current, _)) = labels.get(&hanni_desktop::catalog::organizer::fold(name)) {
+                self.filter = Filter::Collection(current.clone());
+            } else {
+                self.filter = Filter::All;
+                self.search = TextEdit::default();
+            }
+        }
         self.collections = labels.into_values().collect();
         self.books = books;
     }
     fn refresh(&mut self) {
-        let q = hanni_desktop::catalog::organizer::Query::new(&self.search.text);
+        use hanni_desktop::catalog::organizer::{Query, fold};
+        let q = Query::new(&self.search.text);
+        let collection = match &self.filter {
+            Filter::Collection(name) => Some(fold(name)),
+            _ => None,
+        };
         let books = &self.books;
         let mut ids: Vec<_> = (0..books.len())
             .filter(|&i| match &self.filter {
                 Filter::Author(a) => books[i].author == *a,
                 Filter::Favorites => books[i].favorite,
+                Filter::Collection(_) => books[i]
+                    .details
+                    .collections
+                    .iter()
+                    .any(|name| Some(fold(name)) == collection),
                 _ => true,
             })
             .collect();

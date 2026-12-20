@@ -921,15 +921,24 @@ fn browse(s: &State, p: Theme, w: f32) -> El {
         .skip(s.desk.offset)
         .take(25)
     {
-        let q = tag_term(field, name);
+        let target = name.to_owned();
         let mut bar = row().w_full().gap(6.).child(
             action(
                 "open-label",
                 &format!("{name}  ·  {n}"),
                 p,
                 move |s, tx| {
+                    if field == "collection" {
+                        s.open_library_view(
+                            Filter::Collection(target.clone()),
+                            String::new(),
+                            Sort::Title,
+                            tx,
+                        );
+                        return;
+                    }
                     s.use_query(
-                        q.clone(),
+                        tag_term(field, &target),
                         if field == "series" {
                             Sort::Series
                         } else {
