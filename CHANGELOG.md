@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.12.0-alpha.2] - 2026-12-20
+
 ### Added
 
 - Run Hanni on Linux x86-64 from a single AppImage with Qt WebEngine included.
