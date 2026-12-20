@@ -588,7 +588,7 @@ fn edit_field(s: &State, p: Theme, w: f32, k: &'static str) -> El {
         .gap(8.)
         .child(label(name, 15., p.ink))
         .child(el().grow(1.));
-    if d.bulk || matches!(k, "status" | "rating") {
+    if (d.bulk && k != "favorite") || matches!(k, "status" | "rating") {
         bar = bar.child(
             action(
                 "clear-field",
@@ -1236,6 +1236,40 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
     )
 }
 
+#[test]
+fn bulk_favorite_offers_yes_no_or_unchanged() {
+    use rune::{Env, Runtime};
+    let mut s = State::default();
+    s.desk.bulk = true;
+    let mut rt = Runtime::new(
+        s,
+        |s, _| edit_field(s, palette(false), 400., "favorite"),
+        (400., 200.),
+        Env::new(false, 1.),
+    );
+    rt.frame(0.);
+    assert!(rt.presented("clear-favorite").is_none());
+    for (key, expected) in [
+        ("favorite-true", Some("true")),
+        ("favorite-false", Some("false")),
+        ("favorite-false", None),
+    ] {
+        let [x, y, w, h] = rt.presented(key).unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        assert_eq!(
+            rt.state
+                .desk
+                .fields
+                .get("favorite")
+                .map(|v| v.text.as_str()),
+            expected
+        );
+    }
+}
 #[test]
 fn metadata_layout_fits_the_window_and_keeps_save_visible() {
     use rune::{Env, Runtime};
