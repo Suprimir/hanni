@@ -21,7 +21,6 @@ pub enum Job {
     Preview(PathBuf),
     Commit(Box<ImportPlan>),
     Favorite(String, bool),
-    Edit(String, String, String),
     Analyze(String),
     InspectDestination(PathBuf),
     #[cfg(target_os = "linux")]
@@ -49,10 +48,6 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         Job::Favorite(id, value) => db
             .set_favorite(&id, value)
             .map(|_| "Favorite updated".into())
-            .map_err(|e| e.to_string()),
-        Job::Edit(id, title, author) => db
-            .edit_details(&id, &title, &author)
-            .map(|_| "Details saved".into())
             .map_err(|e| e.to_string()),
         Job::Reveal(id) => {
             let path = db.asset_path(&id).map_err(|e| e.to_string())?;
@@ -442,7 +437,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         if s.selected.as_ref() != Some(&id)
                             || s.show_check
                             || s.batch.review.is_some()
-                            || s.edit.is_some()
+                            || s.desk.open
                             || s.conversion.is_some()
                             || s.export.as_ref().is_some_and(|e| e.cancel.is_some())
                         {

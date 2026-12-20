@@ -320,6 +320,17 @@ fn edit(s: &State, p: Theme, w: f32) -> El {
     } else {
         FIELDS.iter().map(|v| v.0).collect()
     } {
+        if !d.bulk {
+            let section = match k {
+                "title" => Some("Book and series"),
+                "publisher" => Some("Publication"),
+                "tags" => Some("Library and reading"),
+                _ => None,
+            };
+            if let Some(section) = section {
+                body = body.child(rule(p)).child(label(section, 16., p.accent));
+            }
+        }
         let name = FIELDS.iter().find(|v| v.0 == k).unwrap().1;
         let clear = d.clear.contains(k);
         let mut bar = row()
@@ -878,7 +889,7 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
             "desk-back",
             if d.cancel.is_some() {
                 "Cancel"
-            } else if d.page == Page::Home {
+            } else if d.back.is_empty() {
                 "‹ Library"
             } else {
                 "‹ Back"

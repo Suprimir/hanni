@@ -13,6 +13,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Changed
 
+- Open the full metadata editor from book options. Conversion now uses
+  **Use library details** instead of per-field overrides in the desktop app.
 - Import and read CBZ files up to 1 GiB (2 GiB unpacked). Hanni skips
   page processing for duplicate CBZ files and reuses the cover from import.
 - Open CBZ and CBR books faster by sharing one verified copy between pages

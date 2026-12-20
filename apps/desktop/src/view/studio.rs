@@ -1841,15 +1841,15 @@ fn batch_outputs_follow_visible_originals_and_preserve_compatible_selections() {
     s.studio.options = json!({"split":true,"encoding":"utf-8","style":"custom","color":"#123","metadata":{"title":"Common","series":"Prose"}});
     let scope = options::Scope::new(&s);
     assert_eq!(scope.count("split"), 1);
-    assert_eq!(scope.count("metadata.title"), 2);
+    assert_eq!(scope.count("use_library"), 2);
     let opts = s.studio_settings();
     assert_eq!(
         options::for_book("cbz", "epub", &opts),
-        json!({"split":true,"metadata":{"title":"Common"}})
+        json!({"split":true})
     );
     assert_eq!(
         options::for_book("txt", "epub", &opts),
-        json!({"encoding":"utf-8","style":"custom","color":"#123","metadata":{"title":"Common","series":"Prose"}})
+        json!({"encoding":"utf-8","style":"custom","color":"#123"})
     );
     s.studio.batch.remove(&comic.id);
     assert_eq!(options::Scope::new(&s).count("split"), 0);

@@ -198,7 +198,6 @@ impl State {
             files: files.into(),
             ..Batch::default()
         };
-        self.edit = None;
         self.inspect = false;
         self.show_filters = false;
         self.next_file(tx)
@@ -303,8 +302,6 @@ struct State {
     visible: Vec<usize>,
     selected: Option<String>,
     search: TextEdit,
-    edit: Option<TextEdit>,
-    author_edit: TextEdit,
     reduce_motion: bool,
     filter: Filter,
     order: Sort,
@@ -424,7 +421,6 @@ impl State {
         self.visible = ids;
         if self.current().is_none() {
             self.selected = self.visible.first().map(|&i| books[i].id.clone());
-            self.edit = None;
             self.inspect = false;
         }
     }
@@ -440,7 +436,6 @@ impl State {
         tx.scroll_to("books", 0., 0.);
     }
     fn pick(&mut self, id: String, tx: &mut Tx) {
-        self.edit = None;
         self.selected = Some(id.clone());
         self.pending_details = None;
         self.inspect = false;
@@ -494,21 +489,6 @@ impl State {
         self.selected = Some(id.clone());
         tx.scroll_center_unless_visible_in("books", id.clone());
         tx.focus(id, true);
-    }
-    fn save(&mut self) {
-        if let (Some(id), Some(edit)) = (&self.selected, &self.edit) {
-            let title = edit.text.trim();
-            if title.is_empty() {
-                self.status = "Enter a title".into();
-                return;
-            }
-            self.send(Job::Edit(
-                id.clone(),
-                title.into(),
-                self.author_edit.text.clone(),
-            ));
-            self.edit = None;
-        }
     }
 }
 
@@ -658,11 +638,11 @@ fn main() {
                 s.open_batch(tx);
                 return true;
             }
-            if e.is_command('o') && s.edit.is_none() {
+            if e.is_command('o') {
                 s.organize(tx);
                 return true;
             }
-            if e.is_command('g') && s.edit.is_none() {
+            if e.is_command('g') {
                 s.start_studio(tx);
                 return true;
             }
@@ -680,14 +660,11 @@ fn main() {
                 Key::Escape => {
                     tx.instant();
                     s.pending_details = None;
-                    s.edit = None;
                     s.inspect = false;
                     s.show_filters = false;
                     s.navigate(0, tx);
                 }
-                Key::Down | Key::Up
-                    if !(s.inspect && s.compact.get()) && !s.show_filters && s.edit.is_none() =>
-                {
+                Key::Down | Key::Up if !(s.inspect && s.compact.get()) && !s.show_filters => {
                     let step = s.columns.get().max(1) as isize;
                     s.navigate(if e.key == Key::Down { step } else { -step }, tx)
                 }
