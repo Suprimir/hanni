@@ -66,7 +66,8 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    **Edit details** changes the title and primary author on that edition
    only. Clearing the author removes the primary credit. Additional credits
    stay in order. Neither edits nor favorites change or move the managed book.
-4. **Read in Hanni** opens the reader. To use another application, choose
+4. Double-click a row in **List** or a book in **Covers** to open it in the
+   reader, or choose **Read in Hanni**. To use another application, choose
    **More options (⋯) → Show library copy** and open the file from your file
    manager. **Show original** locates the source when its recorded path and
    contents still match. Moving the source does not affect the managed copy.

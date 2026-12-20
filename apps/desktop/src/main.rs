@@ -312,6 +312,7 @@ struct State {
     hide_details: bool,
     show_filters: bool,
     inspect: bool,
+    pending_details: Option<(String, f64)>,
     compact: Cell<bool>,
     columns: Cell<usize>,
     years: HashMap<String, u16>,
@@ -438,12 +439,44 @@ impl State {
     }
     fn pick(&mut self, id: String, tx: &mut Tx) {
         self.edit = None;
-        self.selected = Some(id);
-        self.inspect = self.compact.get();
-        if self.inspect {
-            tx.instant();
-            tx.focus("back", true)
+        self.selected = Some(id.clone());
+        self.pending_details = None;
+        self.inspect = false;
+        if self.compact.get() {
+            // Opening details replaces the row. Keep it available for a second click.
+            if tx.press_clicks() > 0 && !tx.touch_tap() {
+                let due = tx.clock() + tx.double_click_interval();
+                self.pending_details = Some((id, due));
+                tx.wake_at(due);
+            } else {
+                self.show_details(tx);
+            }
         }
+    }
+    fn show_details(&mut self, tx: &mut Tx) {
+        self.inspect = true;
+        tx.instant();
+        tx.focus("back", true);
+    }
+    fn poll_details(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some((id, due)) = &self.pending_details else {
+            return false;
+        };
+        if !self.compact.get()
+            || self.selected.as_ref() != Some(id)
+            || tx.focused() != Some(id.as_str())
+            || self.reading_busy
+            || self.reader.is_some()
+        {
+            self.pending_details = None;
+            return false;
+        }
+        if now < *due {
+            return false;
+        }
+        self.pending_details = None;
+        self.show_details(tx);
+        true
     }
     fn navigate(&mut self, delta: isize, tx: &mut Tx) {
         if self.visible.is_empty() {
@@ -535,6 +568,7 @@ fn main() {
     }
     let appearance = appearance::Appearance::load();
     let app = AppSpec {
+        poll: Some(State::poll_details),
         on_key: Some(|s: &mut State, e, tx| {
             if s.book_menu.is_open() || s.conversion_menu.is_open() || s.studio.outputs.is_open() {
                 return false;
@@ -639,6 +673,7 @@ fn main() {
             match e.key {
                 Key::Escape => {
                     tx.instant();
+                    s.pending_details = None;
                     s.edit = None;
                     s.inspect = false;
                     s.show_filters = false;

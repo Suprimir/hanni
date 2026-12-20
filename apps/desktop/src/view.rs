@@ -753,7 +753,11 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .press_on_return()
         .focus_ring(2., -2., p.focus)
         .hover(p.pane)
-        .on_press(move |s: &mut State, tx: &mut Tx| s.pick(id.clone(), tx));
+        .on_press(move |s: &mut State, tx: &mut Tx| s.pick(id.clone(), tx))
+        .on_double_press(|s: &mut State, tx: &mut Tx| {
+            s.pending_details = None;
+            s.start_reading(tx);
+        });
     if selected {
         cell = cell.fill(p.selected).hover(p.selected)
     }
@@ -1904,6 +1908,81 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                 }),
         )
         .children(layer)
+}
+
+#[cfg(test)]
+fn sample_books() -> Vec<LibraryBook> {
+    use hanni_desktop::catalog::Catalog;
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    for name in ["Alpha", "Beta"] {
+        let path = dir.path().join(format!("{name}.txt"));
+        std::fs::write(&path, name).unwrap();
+        let plan = db.plan_import(&path).unwrap();
+        db.commit_import(plan).unwrap();
+    }
+    db.library_books().unwrap()
+}
+
+#[test]
+fn double_click_opens_the_clicked_book_in_both_library_views() {
+    use rune::{Env, Runtime};
+    let books = sample_books();
+    let id = &books[1].id;
+    for (width, grid, double) in [
+        (1200., false, true),
+        (1200., true, true),
+        (600., false, true),
+        (600., true, true),
+        (600., false, false),
+    ] {
+        let (jobs, rx) = std::sync::mpsc::channel();
+        let mut s = State {
+            jobs: Some(jobs),
+            ready: true,
+            grid,
+            ..Default::default()
+        };
+        s.replace_books(books.clone());
+        s.refresh();
+        let mut rt = Runtime::new(s, library, (width, 740.), Env::new(false, 1.));
+        rt.poll = Some(State::poll_details);
+        rt.frame(0.);
+        rt.frame(0.);
+        let [x, y, w, h] = rt.presented(id).unwrap().0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.05);
+        assert_eq!(rt.state.selected.as_ref(), Some(id));
+        assert!(!rt.state.reading_busy && !rt.state.inspect);
+        if double {
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+        }
+        for _ in 0..8 {
+            rt.frame(0.1);
+        }
+        let opened = rx
+            .try_iter()
+            .filter_map(|job| match job {
+                Job::Read(crate::reader::Request::Open(book, _, _)) => Some(book),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        if double {
+            assert_eq!(
+                opened,
+                std::slice::from_ref(id),
+                "width={width} grid={grid}"
+            );
+            assert!(!rt.state.inspect);
+        } else {
+            assert!(opened.is_empty());
+            assert!(rt.state.inspect);
+        }
+    }
 }
 
 #[test]
