@@ -1,5 +1,6 @@
 //! Desktop composition. The UI consumes Hanni values, not parser objects.
 
+pub mod addons;
 pub mod catalog;
 mod epub;
 pub mod layout;

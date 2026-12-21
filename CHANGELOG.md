@@ -6,6 +6,14 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Install OCR only when you want it from **Convert → Add-ons**. Hanni detects
+  Tesseract, can start its installation through the system package manager,
+  and downloads or removes verified models for 20 languages.
+- Open the OCR manager from the conversion settings without losing changes,
+  and remember default OCR languages for new conversions.
+
 ## [0.13.0-alpha.1] - 2026-12-20
 
 ### Added

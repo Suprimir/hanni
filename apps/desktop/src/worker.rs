@@ -5,6 +5,7 @@ use rune::{AppHandle, Pixels};
 use std::{path::PathBuf, sync::mpsc::Receiver};
 
 pub enum Job {
+    Addons(crate::view::addons::Work),
     Organize(crate::organize::Work),
     Collection(crate::organize::CollectionAction, String),
     Studio(crate::studio::Work),
@@ -64,7 +65,8 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         Job::Device(_) | Job::Kindle(_) => unreachable!(),
         #[cfg(target_os = "linux")]
         Job::Drives | Job::Unmount(_) => unreachable!(),
-        Job::Organize(_)
+        Job::Addons(_)
+        | Job::Organize(_)
         | Job::Collection(..)
         | Job::Studio(_)
         | Job::Images(..)
@@ -169,6 +171,10 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         }
                         action.finish(s, tx, name, result, books);
                     });
+                }
+                Ok(Job::Addons(work)) => {
+                    let handle = ui.clone();
+                    std::thread::spawn(move || work.execute(handle));
                 }
                 Ok(Job::Organize(work)) => crate::organize::execute(&mut db, work, &ui),
                 Ok(Job::Studio(work @ crate::studio::Work::Live { defer: true, .. })) => {

@@ -7,7 +7,7 @@ use super::{
 };
 use std::{
     io::{Read, Write},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
@@ -18,36 +18,6 @@ const OUTPUT: u64 = 16 << 20;
 
 fn missing(what: &str) -> Error {
     Error::Ocr(what.to_string())
-}
-
-fn engine() -> Command {
-    let mut cmd = crate::helper_command("tesseract");
-    if std::env::var_os("TESSDATA_PREFIX").is_none()
-        && let Ok(exe) = std::env::current_exe()
-    {
-        let data = exe.with_file_name("tessdata");
-        if data.is_dir() {
-            cmd.env("TESSDATA_PREFIX", data);
-        }
-    }
-    cmd
-}
-
-/// Fail early unless Tesseract runs and has every requested language pack.
-pub fn ensure(languages: &str) -> Result<()> {
-    let out = engine()
-        .arg("--list-langs")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| missing("tesseract is not installed"))?;
-    let listing = String::from_utf8_lossy(&out.stdout);
-    for lang in languages.split('+') {
-        if !listing.lines().any(|l| l.trim() == lang) {
-            return Err(missing(&format!("language data {lang} is not installed")));
-        }
-    }
-    Ok(())
 }
 
 /// Parse Tesseract TSV into words at or above the confidence threshold.
@@ -80,6 +50,7 @@ pub fn parse(tsv: &str, min_conf: f32) -> Vec<Word> {
 /// Deskew the page and recognize it. Returns words in pixels of the straightened image
 /// together with that image's height.
 pub fn recognize(
+    engine: &crate::addons::Engine,
     page: &Raster,
     languages: &str,
     min_conf: f32,
@@ -88,7 +59,8 @@ pub fn recognize(
     let gray = page.to_gray();
     let straight = rotate(&gray, skew(&gray));
     let (png, _) = straight.encode_png()?;
-    let mut child = engine()
+    let mut child = engine
+        .command()
         .args([
             "stdin",
             "stdout",

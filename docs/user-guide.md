@@ -408,11 +408,31 @@ illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
 text. Rasterizing a PDF removes the selectable text layer.
 
 For scans choose a reflowable target and turn on OCR under **Text extraction**.
-Install Tesseract and the language models you need separately. For example,
-use the English and Spanish [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
-models (Apache-2.0). Set `TESSDATA_PREFIX` if your trained data is outside
-Tesseract's default directory. OCR runs on pages with fewer than 30 digital text
-characters. Check names, columns and line breaks before saving.
+OCR runs on pages with fewer than 30 digital text characters. Check names,
+columns and line breaks before saving.
+
+### Optional OCR add-on
+
+1. Open **Convert → Add-ons** in the library, or **Manage OCR and languages**
+   under **Text extraction** while converting a PDF.
+2. If Tesseract is missing, choose **Install Tesseract**. This starts a system
+   installation using WinGet on Windows or `pkexec` with APT, DNF, Pacman or
+   Zypper on Linux. You may need administrator approval. Alternatively install
+   Tesseract yourself and choose **Refresh**. Set `TESSDATA_PREFIX` before
+   starting Hanni for a custom system model directory.
+3. Select up to four languages, primary language first. **Download** fetches
+   only missing [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
+   models (Apache-2.0) using curl. Hanni checks the size and SHA-256 of each
+   file before installing it. After a failed download, retry to resume with
+   the remaining languages.
+4. Choose **Use for OCR** to enable OCR for the current conversion, or
+   **Set as default** from the library to remember languages for new
+   conversions. OCR stays off by default. Recognition works offline.
+
+Downloaded models live in `$XDG_DATA_HOME/hanni/ocr/tessdata` (normally
+`~/.local/share/hanni/ocr/tessdata`) or `%LOCALAPPDATA%\hanni\ocr\tessdata`.
+**Remove** deletes only a downloaded model. Use your system package manager
+to update or uninstall the engine and system languages.
 
 Keep the matching helpers beside Hanni, including `hanni-print` (Qt6Gui).
 See the [CLI guide](conversion-cli.md) and [validation report](../reports/conversion-validation.md).

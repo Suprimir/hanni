@@ -991,6 +991,17 @@ fn panel(s: &State, p: Theme, w: f32, scope: &Scope<'_>) -> El {
         } else {
             group = group.child(render(s, item, p, w, scope, section_count));
         }
+        if key == "ocr" {
+            group = group.child(
+                action(
+                    "ocr-manager",
+                    "Manage OCR and languages…",
+                    p,
+                    State::open_addons,
+                )
+                .border(1., p.line),
+            );
+        }
         body = body.child(group);
         group = col().w(w).gap(12.);
     }

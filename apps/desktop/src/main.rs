@@ -272,6 +272,7 @@ enum Sort {
 
 #[derive(Default)]
 struct State {
+    addons: view::addons::Manager,
     desk: organize::Desk,
     shelves: Vec<(String, String)>,
     profiles:
@@ -583,6 +584,13 @@ fn main() {
                 || s.conversion_menu.is_open()
                 || s.studio.outputs.is_open()
             {
+                return false;
+            }
+            if s.addons.open {
+                if e.key == Key::Escape {
+                    s.close_addons(tx);
+                    return true;
+                }
                 return false;
             }
             if s.reading_busy {

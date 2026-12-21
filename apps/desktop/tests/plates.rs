@@ -641,3 +641,57 @@ fn rejects_unsupported_wrong_and_cancelled_requests() {
         Err(Error::Comic)
     ));
 }
+
+#[test]
+#[ignore = "downloads official Spanish and English models; requires Tesseract and PDF helpers"]
+fn downloaded_ocr_models() {
+    use hanni_desktop::addons::{Inventory, MODELS};
+    assert!(ready());
+    // Keep real user models and system data out of the test, even on failure.
+    if std::env::var_os("HANNI_OCR_TEST_ROOT").is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "downloaded_ocr_models"])
+            .env("HANNI_OCR_TEST_ROOT", root.path())
+            .env("XDG_DATA_HOME", root.path())
+            .env("TESSDATA_PREFIX", root.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("HANNI_OCR_TEST_ROOT").unwrap());
+    assert_eq!(std::env::var_os("XDG_DATA_HOME").unwrap(), root);
+    let spanish = MODELS.iter().find(|m| m.code == "spa").unwrap();
+    let english = MODELS.iter().find(|m| m.code == "eng").unwrap();
+    spanish.download().unwrap();
+    english.download().unwrap();
+    let info = Inventory::scan();
+    assert!(info.available("spa") && info.available("eng"));
+    let pictures = run(
+        &articles(),
+        "pdf",
+        "cbz",
+        json!({"width":1700,"height":2200}),
+    )
+    .unwrap();
+    let scan = run(&pictures, "cbz", "pdf", Value::Null).unwrap();
+    let recognize = || {
+        let result = run(&scan, "pdf", "txt", json!({"ocr":true})).unwrap();
+        assert!(
+            String::from_utf8(result)
+                .unwrap()
+                .to_lowercase()
+                .contains("brown fox and keeps")
+        );
+    };
+    recognize();
+    // Simulate English supplied by the system alongside a user Spanish model.
+    let system = root.join("eng.traineddata");
+    fs::copy(root.join("hanni/ocr/tessdata/eng.traineddata"), &system).unwrap();
+    english.remove().unwrap();
+    recognize();
+    spanish.remove().unwrap();
+    assert!(system.is_file());
+    assert!(!Inventory::scan().available("spa"));
+}

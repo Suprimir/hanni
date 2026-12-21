@@ -155,9 +155,11 @@ fn comic_pages(
 }
 
 fn pdf_text(data: &[u8], o: &Options, cancel: &AtomicBool) -> Result<Vec<u8>> {
-    if o.ocr {
-        ocr::ensure(&o.ocr_language)?;
-    }
+    let engine = o
+        .ocr
+        .then(|| crate::addons::Engine::prepare(&o.ocr_language))
+        .transpose()
+        .map_err(Error::Ocr)?;
     let mut pdf = Pdf::open(data)?;
     let mut pages = Vec::with_capacity(pdf.pages);
     let mut size = 0usize;
@@ -165,10 +167,12 @@ fn pdf_text(data: &[u8], o: &Options, cancel: &AtomicBool) -> Result<Vec<u8>> {
         check(cancel)?;
         let (height, words) = pdf.words(index)?;
         let chars: usize = words.iter().map(|w| w.text.chars().count()).sum();
-        let page = if chars < 30 && o.ocr {
+        let page = if chars < 30
+            && let Some(engine) = &engine
+        {
             let image = pdf.render(index, OCR_BOX.0, OCR_BOX.1, false)?;
             let (height, words) =
-                ocr::recognize(&image, &o.ocr_language, o.ocr_confidence, cancel)?;
+                ocr::recognize(engine, &image, &o.ocr_language, o.ocr_confidence, cancel)?;
             text::layout(words, height)
         } else {
             text::layout(words, height)

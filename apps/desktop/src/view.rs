@@ -1,3 +1,4 @@
+pub(crate) mod addons;
 mod collections;
 #[cfg(any(target_os = "linux", windows))]
 mod device;
@@ -228,6 +229,11 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             rune_kit::MenuItem::new("Images to CBZ…")
                 .key("folder-cbz")
                 .on_select_tx(studio::folder),
+        )
+        .item(
+            rune_kit::MenuItem::new("Add-ons…")
+                .key("addons")
+                .on_select_tx(State::open_addons),
         )
         .surface_fill(p.paper)
         .border_color(p.line)
@@ -1819,6 +1825,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (width, height) = cx.window_size();
     let p = palette(s.appearance.dark(cx.system_dark()));
+    if s.addons.open {
+        return addons::page(s, p, width);
+    }
     if s.reading_busy {
         return reading::opening(p, None);
     }
