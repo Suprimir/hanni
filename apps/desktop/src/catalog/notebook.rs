@@ -62,7 +62,7 @@ pub struct Matches {
     pub skipped: usize,
     pub total: usize,
 }
-fn fold(c: char) -> impl Iterator<Item = char> {
+pub(super) fn fold(c: char) -> impl Iterator<Item = char> {
     std::iter::once(c)
         .nfd()
         .default_case_fold()
@@ -193,7 +193,7 @@ pub fn find(images: &Images, sections: &[Destination], query: &str) -> Matches {
     }
     if let Images::Fixed(doc) = images {
         if doc.comic {
-            return found;
+            return doc.find_text(query);
         }
         let mut processed = 0;
         let _ = doc.text(|i, text| {

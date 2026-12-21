@@ -195,8 +195,16 @@ scan of the archive.
 - **Recognize text** (Ctrl+R while reading) reads the pages in view with the
   [optional OCR add-on](#optional-ocr-add-on) and briefly outlines what it
   found. Click a bubble to take all its text, or drag over some of the words, to
-  highlight, annotate or look them up. Clicks elsewhere still turn the page. Choose the language of the comic in **Tools → OCR
-  languages**; the default is used for every comic.
+  highlight, annotate or look them up. Clicks elsewhere still turn the page.
+  Choose the language of the comic in **Tools → OCR languages**; the default is
+  used for every comic.
+- **Tools → Recognize whole book** reads every page in the background, starting
+  at the current one, while you keep reading. Stop it or close the book at any
+  time: finished pages are kept, and pressing the button again continues with the
+  rest. After changing the OCR language, it reads the pages again in that one.
+- **Find** (Ctrl+F) searches the pages already read and says how many are not.
+  Open a result to go to its bubble, or highlight and annotate it from the list.
+  Case, accents, hyphens and punctuation are ignored.
 - Hold **Ctrl** and drag to mark an area of the page with a color and a note.
   This works without OCR, for art, sound effects and missed text.
 

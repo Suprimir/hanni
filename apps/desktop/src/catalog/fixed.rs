@@ -394,6 +394,60 @@ impl Document {
         comic.lettering.recognize(page, &image, languages, cancel)
     }
 
+    /// Read every page not yet read with these languages, from `start` to the end and then
+    /// the ones before it. Each page is kept as soon as it is read, so a cancelled run
+    /// continues where it stopped. `progress` gets the page just read and how many are
+    /// done. Returns how many pages could not be read.
+    pub fn recognize_all(
+        &self,
+        start: usize,
+        languages: &str,
+        cancel: &AtomicBool,
+        mut progress: impl FnMut(Option<usize>, usize),
+    ) -> Result<usize> {
+        let comic = self.comic()?;
+        let start = start.min(self.pages);
+        let todo: Vec<_> = (start..self.pages)
+            .chain(0..start)
+            .filter(|&i| !comic.lettering.has(i, languages))
+            .collect();
+        let mut done = self.pages - todo.len();
+        progress(None, done);
+        let (mut failed, mut streak) = (0, 0);
+        for &page in &todo {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Error::Cancelled);
+            }
+            match self.recognize(page, languages, cancel) {
+                Ok(_) => streak = 0,
+                Err(e @ (Error::Cancelled | Error::Io(_) | Error::ComicEngine)) => return Err(e),
+                Err(e) => {
+                    failed += 1;
+                    streak += 1;
+                    // One bad page is skipped; a broken setup is not worth 200 attempts.
+                    if streak == 3 || failed == todo.len() {
+                        return Err(e);
+                    }
+                }
+            }
+            done += 1;
+            progress(Some(page), done);
+        }
+        Ok(failed)
+    }
+
+    /// Search the pages read so far. `skipped` counts the ones without text yet.
+    pub fn find_text(&self, query: &str) -> super::notebook::Matches {
+        self.comic()
+            .map(|c| c.lettering.find(self.pages, query))
+            .unwrap_or_default()
+    }
+
+    /// Whether all pages on the last frame have been read.
+    pub fn text_ready(&self) -> bool {
+        self.comic().is_ok_and(|c| c.lettering.ready())
+    }
+
     /// Text positions on the last frame, in its pixels.
     pub fn text_outlines(&self) -> Vec<[f32; 4]> {
         self.comic()

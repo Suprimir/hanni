@@ -19,6 +19,12 @@ pub enum Request {
         pages: Vec<usize>,
         cancel: Arc<AtomicBool>,
     },
+    RecognizeBook {
+        id: uuid::Uuid,
+        doc: hanni_desktop::catalog::fixed::Document,
+        start: usize,
+        cancel: Arc<AtomicBool>,
+    },
     Find(
         uuid::Uuid,
         Images,
@@ -68,6 +74,44 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                 });
             });
         }
+        Request::RecognizeBook {
+            id,
+            doc,
+            start,
+            cancel,
+        } => {
+            let ui = ui.clone();
+            std::thread::spawn(move || {
+                let languages = languages();
+                let result = doc.recognize_all(start, &languages, &cancel, |page, done| {
+                    let (doc, languages) = (doc.clone(), languages.clone());
+                    ui.update(move |s, tx| {
+                        if let Some(l) = s.layout_mut()
+                            && l.id == id
+                        {
+                            let l = &mut l.lettering;
+                            if let Some(volume) = &mut l.volume {
+                                volume.done = done;
+                                volume.languages = languages;
+                            }
+                            // The page being read becomes selectable without a new frame.
+                            if page.is_some_and(|p| l.pages.contains(&p)) {
+                                l.texts = doc.text_outlines();
+                                l.recognized = doc.text_ready();
+                            }
+                            tx.instant();
+                        }
+                    });
+                });
+                ui.update(move |s, tx| {
+                    if let Some(l) = s.layout_mut()
+                        && l.id == id
+                    {
+                        l.lettering.volume_finished(result, tx);
+                    }
+                });
+            });
+        }
         Request::Notebook(key, book) => {
             if db.save_notebook(&key, &book).is_err() {
                 ui.update(move |s, tx| {
@@ -99,7 +143,13 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                         if found.total > 200 {
                             message.push_str(" · Showing the first 200")
                         }
-                        if found.skipped > 0 {
+                        if l.comic && found.skipped > 0 {
+                            message.push_str(&format!(
+                                " · {} {} not read yet",
+                                found.skipped,
+                                if found.skipped == 1 { "page" } else { "pages" }
+                            ))
+                        } else if found.skipped > 0 {
                             message.push_str(&format!(" · {} documents skipped", found.skipped))
                         }
                         l.tools.hits = found;
@@ -212,13 +262,9 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
         }
     }
 }
-fn recognize(
-    doc: &hanni_desktop::catalog::fixed::Document,
-    pages: &[usize],
-    cancel: &AtomicBool,
-) -> Result<(usize, String), Error> {
+fn languages() -> String {
     // Without a saved choice, use a language that is already on this computer.
-    let languages = match crate::view::addons::preferred() {
+    match crate::view::addons::preferred() {
         Some(codes) if !codes.is_empty() => codes,
         _ => {
             let info = hanni_desktop::addons::Inventory::scan();
@@ -228,12 +274,36 @@ fn recognize(
                 .unwrap_or("eng")
                 .into()
         }
-    };
+    }
+}
+fn recognize(
+    doc: &hanni_desktop::catalog::fixed::Document,
+    pages: &[usize],
+    cancel: &AtomicBool,
+) -> Result<(usize, String), Error> {
+    let languages = languages();
     let mut count = 0;
     for &page in pages {
         count += doc.recognize(page, &languages, cancel)?;
     }
     Ok((count, languages))
+}
+impl crate::publisher::Lettering {
+    fn volume_finished(&mut self, result: Result<usize, Error>, tx: &mut Tx) {
+        self.volume = None;
+        self.message = match result {
+            Ok(0) => "The whole book can be searched · Ctrl F".into(),
+            Ok(1) => "Book ready to search · 1 page could not be read".into(),
+            Ok(n) => format!("Book ready to search · {n} pages could not be read"),
+            Err(Error::Cancelled) => "Stopped. The pages already read are kept.".into(),
+            Err(e) => {
+                self.setup = matches!(e, Error::Ocr(_));
+                e.to_string()
+            }
+        };
+        tx.announce(self.message.clone(), LiveRegion::Polite);
+        tx.instant();
+    }
 }
 impl crate::publisher::Layout {
     fn recognized(
@@ -406,6 +476,42 @@ impl State {
         }
         if r.panel != Panel::Text {
             self.reading_panel(Panel::Text, tx);
+        }
+        tx.instant();
+    }
+    /// Read the whole comic in the background, or stop. The reader stays usable.
+    pub fn recognize_book(&mut self, tx: &mut Tx) {
+        let Some(r) = &mut self.reader else { return };
+        let (Some(l), Images::Fixed(doc)) = (&mut r.layout, &r.book.images) else {
+            return;
+        };
+        if !l.comic {
+            return;
+        }
+        if l.lettering.volume.is_some() {
+            l.lettering.cancel_volume();
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let request = Request::RecognizeBook {
+            id: l.id,
+            doc: doc.clone(),
+            start: l.section(),
+            cancel: cancel.clone(),
+        };
+        if self
+            .jobs
+            .as_ref()
+            .is_some_and(|jobs| jobs.send(Job::Read(request)).is_ok())
+        {
+            l.lettering.volume = Some(crate::publisher::Volume {
+                cancel,
+                done: 0,
+                languages: String::new(),
+            });
+            l.lettering.setup = false;
+            l.lettering.message.clear();
+            tx.announce("Reading the whole book", LiveRegion::Polite);
         }
         tx.instant();
     }
@@ -671,7 +777,6 @@ impl State {
                 }
                 Key::Command('b') => self.bookmark(tx),
                 Key::Command('l') => self.reading_panel(Panel::Notebook, tx),
-                Key::Command('f') if l.comic => return false,
                 Key::Command('r') if l.comic => self.recognize_text(tx),
                 Key::Command('f') => self.reading_panel(Panel::Find, tx),
                 Key::Command('n') => self.edit_mark(None, tx),

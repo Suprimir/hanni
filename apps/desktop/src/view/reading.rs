@@ -446,7 +446,7 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
                     s.reading_panel(Panel::Notebook, tx)
                 })
                 .description(if l.comic {
-                    "Notes, text and dictionary · Ctrl L"
+                    "Notes, search and dictionary · Ctrl L"
                 } else {
                     "Notebook, search and dictionary · Ctrl L"
                 }),
@@ -883,6 +883,13 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
     };
     let caption = if !l.lettering.message.is_empty() {
         l.lettering.message.clone()
+    } else if let Some(volume) = &l.lettering.volume {
+        format!(
+            "{} · Reading text {}/{}",
+            l.page_label(),
+            volume.done,
+            l.sections.len()
+        )
     } else if l.fixed {
         l.page_label()
     } else if width > 540. {

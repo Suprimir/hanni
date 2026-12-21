@@ -27,7 +27,8 @@ pub struct Tools {
     pub pick: Option<[f32; 4]>,
     /// The drag marks an area of a comic page instead of its text.
     pub area: bool,
-    pub flash: Option<(i32, i32)>,
+    /// The search result just opened.
+    pub flash: Option<Mark>,
     pub minutes: usize,
     pub last: Instant,
     pub undo: Option<Mark>,
@@ -299,8 +300,13 @@ impl State {
         }
         l.history.push((l.pos[0], l.pos[1]));
         l.pos[0] = l.spread_start(mark.section) as i32;
-        l.pos[1] = mark.start;
-        l.tools.flash = hit.then_some((mark.start, mark.end));
+        l.pos[1] = if mark.area.is_empty() {
+            mark.start
+        } else {
+            // In a continuous strip, leave room above so the rest of the bubble shows.
+            (mark.start - 100_000).max(1_000_000_000)
+        };
+        l.tools.flash = hit.then(|| mark.clone());
         l.request("layout", 0);
         self.reading_panel(Panel::Text, tx);
     }

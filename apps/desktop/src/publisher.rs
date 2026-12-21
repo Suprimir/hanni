@@ -15,6 +15,13 @@ use uuid::Uuid;
 
 const PAGE_ERROR: &str = "Could not display that page. Try again or jump to another page.";
 
+/// A recognition of the whole comic, running while the user reads.
+pub struct Volume {
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub done: usize,
+    pub languages: String,
+}
+
 /// Text recognition for the comic pages on screen.
 #[derive(Default)]
 pub struct Lettering {
@@ -22,6 +29,7 @@ pub struct Lettering {
     pub recognized: bool,
     /// Set while a recognition runs. Dropping the reader cancels it.
     pub job: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    pub volume: Option<Volume>,
     /// Texts on the current frame.
     pub texts: Vec<[f32; 4]>,
     pub over_text: bool,
@@ -45,9 +53,19 @@ impl Lettering {
         }
     }
 }
+impl Lettering {
+    pub fn cancel_volume(&self) {
+        if let Some(volume) = &self.volume {
+            volume
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+}
 impl Drop for Lettering {
     fn drop(&mut self) {
-        self.cancel()
+        self.cancel();
+        self.cancel_volume()
     }
 }
 
@@ -271,8 +289,12 @@ impl Layout {
                 }
             })
             .collect();
-        if let Some((a, b)) = self.tools.flash {
-            marks.push(json!([a, b, 5, self.section()]))
+        if let Some(m) = &self.tools.flash {
+            marks.push(if m.area.is_empty() {
+                json!([m.start, m.end, 5, self.section()])
+            } else {
+                json!([m.start, m.end, 5, m.section, m.area])
+            })
         }
         let pick = if op == "select" {
             self.tools.pick.take()

@@ -24,6 +24,40 @@ fn card(id: String, caption: &str, p: Theme, action: impl Fn(&mut State, &mut Tx
         .on_press(action)
         .child(prose(caption, p))
 }
+/// Start, follow or stop reading the text of the whole comic.
+fn volume(l: &Layout, p: Theme) -> El {
+    let (caption, status) = match &l.lettering.volume {
+        Some(v) => (
+            format!("Stop · {} of {}", v.done, l.sections.len()),
+            if v.languages.is_empty() {
+                "Reading the whole book. You can keep reading.".into()
+            } else {
+                format!(
+                    "Reading the whole book · {}. You can keep reading.",
+                    v.languages
+                )
+            },
+        ),
+        None => (
+            "Recognize whole book".into(),
+            if l.lettering.message.is_empty() {
+                "Reads every page in the background, so you can search the book. You can stop and continue later."
+                    .into()
+            } else {
+                l.lettering.message.clone()
+            },
+        ),
+    };
+    col()
+        .w_full()
+        .gap(6.)
+        .child(
+            row().child(
+                action("recognize-book", &caption, p, State::recognize_book).border(1., p.line),
+            ),
+        )
+        .child(prose(&status, p))
+}
 fn menu(l: &Layout, p: Theme, w: f32) -> El {
     let t = &l.tools;
     let mut body = col()
@@ -37,12 +71,9 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
                 .child(primary("tools-note", "Add page note", p, |s, tx| {
                     s.edit_mark(None, tx)
                 }))
-                .child(action(
-                    "tools-recognize",
-                    super::reading::recognize_label(l),
-                    p,
-                    State::recognize_text,
-                ))
+                .child(action("tools-find", "Find", p, |s, tx| {
+                    s.reading_panel(Panel::Find, tx)
+                }))
                 .child(action("tools-dict", "Dictionary", p, |s, tx| {
                     s.reading_panel(Panel::Dictionary, tx)
                 }))
@@ -73,7 +104,27 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
             .border(1., p.line),
         )
         .children(l.comic.then(|| {
-            action("tools-setup", "OCR languages…", p, State::open_addons).border(1., p.line)
+            col()
+                .w_full()
+                .gap(12.)
+                .child(
+                    row()
+                        .gap(6.)
+                        .child(
+                            action(
+                                "tools-recognize",
+                                super::reading::recognize_label(l),
+                                p,
+                                State::recognize_text,
+                            )
+                            .border(1., p.line),
+                        )
+                        .child(
+                            action("tools-setup", "OCR languages…", p, State::open_addons)
+                                .border(1., p.line),
+                        ),
+                )
+                .child(volume(l, p))
         }))
         .child(prose(
             if l.comic {
@@ -189,7 +240,13 @@ fn find(l: &Layout, p: Theme, w: f32) -> El {
                 .key("reader-find"),
         )
         .child(primary("search-book", "Find", p, State::find_text))
-        .child(prose(&t.message, p));
+        .child(prose(&t.message, p))
+        .children(
+            // Nothing is left to read once a search covers every page.
+            (l.comic
+                && (l.lettering.volume.is_some() || t.message.is_empty() || t.hits.skipped > 0))
+                .then(|| volume(l, p)),
+        );
     for (i, m) in t.hits.hits.iter().enumerate() {
         body = body
             .child(card(
