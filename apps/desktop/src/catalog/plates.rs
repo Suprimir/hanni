@@ -3,6 +3,7 @@
 //! Everything is local and bounded: sources are decoded by the existing hanni-pdf and
 //! hanni-comic helpers (no scripts, links or file paths), pages are adapted in memory and
 //! written as plain image containers. OCR, when requested, runs the local `tesseract` binary.
+mod bubbles;
 mod ocr;
 mod options;
 mod pipeline;
@@ -24,7 +25,9 @@ use std::{
 };
 use writer::Meta;
 
+pub(super) use bubbles::{Block, read as lettering};
 pub use options::Options;
+pub(super) use raster::Raster;
 
 const MAX_FILES: usize = 10000;
 const MAX_IMAGE: u64 = 64 << 20;

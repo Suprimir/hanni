@@ -191,8 +191,19 @@ scan of the archive.
   zoomed in. **Ctrl+0** returns to fitted pages.
 - **Pages** (Ctrl+T) offers thumbnails and page numbers. **Ctrl+B** saves
   a bookmark and **Ctrl+N** attaches a note. **Ctrl+L** opens the notebook.
-  Page images have no text layer. The reader remembers direction, layout,
-  zoom and position per edition.
+  The reader remembers direction, layout, zoom and position per edition.
+- **Recognize text** (Ctrl+R while reading) reads the pages in view with the
+  [optional OCR add-on](#optional-ocr-add-on) and briefly outlines what it
+  found. Click a bubble to take all its text, or drag over some of the words, to
+  highlight, annotate or look them up. Clicks elsewhere still turn the page. Choose the language of the comic in **Tools → OCR
+  languages**; the default is used for every comic.
+- Hold **Ctrl** and drag to mark an area of the page with a color and a note.
+  This works without OCR, for art, sound effects and missed text.
+
+Recognized text is stored in the `text` folder of the library, never in the
+archive. Highlights are tied to their place on the page, so reading a page again
+does not move them. Expect mistakes in stylized or hand-drawn lettering.
+Vertical Japanese is not supported yet.
 
 CBZ archives can be up to 1 GiB (2 GiB unpacked). CBR archives can be up
 to 256 MiB (512 MiB unpacked). Both formats support up to 10,000 image pages.

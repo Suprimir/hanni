@@ -121,6 +121,10 @@ impl State {
         tx.focus(
             if self.studio.open {
                 "ocr-manager"
+            } else if let Some(l) = self.layout_mut() {
+                l.lettering.setup = false;
+                l.lettering.message.clear();
+                "book-page"
             } else {
                 "conversions"
             },
@@ -183,6 +187,8 @@ pub(super) fn page(s: &State, p: Theme, width: f32) -> El {
             "addons-back",
             if s.studio.open {
                 "‹ Conversion"
+            } else if s.reader.is_some() {
+                "‹ Book"
             } else {
                 "‹ Library"
             },
@@ -231,7 +237,7 @@ pub(super) fn page(s: &State, p: Theme, width: f32) -> El {
     let mut body = col().w(w).py(20.).gap(10.)
         .child(label("Add-ons",14.,p.accent))
         .child(heading("Text recognition (OCR)",24.,p))
-        .child(note("Extract text from scanned PDFs. Recognition runs offline on this computer.",p))
+        .child(note("Read text in scanned PDFs and comics. Recognition runs offline on this computer.",p))
         .child(card)
         .child(heading("Language models",20.,p))
         .child(note("Select up to four languages, primary language first. Download missing models from GitHub (tessdata_fast).",p));

@@ -32,9 +32,20 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
         .py(16.)
         .child(heading("Reading tools", 25., p))
         .child(if l.comic {
-            primary("tools-note", "Add page note", p, |s, tx| {
-                s.edit_mark(None, tx)
-            })
+            row()
+                .gap(6.)
+                .child(primary("tools-note", "Add page note", p, |s, tx| {
+                    s.edit_mark(None, tx)
+                }))
+                .child(action(
+                    "tools-recognize",
+                    super::reading::recognize_label(l),
+                    p,
+                    State::recognize_text,
+                ))
+                .child(action("tools-dict", "Dictionary", p, |s, tx| {
+                    s.reading_panel(Panel::Dictionary, tx)
+                }))
         } else {
             row()
                 .gap(6.)
@@ -61,9 +72,12 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
             )
             .border(1., p.line),
         )
+        .children(l.comic.then(|| {
+            action("tools-setup", "OCR languages…", p, State::open_addons).border(1., p.line)
+        }))
         .child(prose(
             if l.comic {
-                "Notes and bookmarks stay with this page."
+                "Click recognized text to take the whole bubble, or drag over the words you want. Hold Ctrl and drag to mark any area of the page."
             } else {
                 "Drag to highlight, right-click a word or annotate a search result."
             },
@@ -99,11 +113,7 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
     }
     if t.book.marks.is_empty() {
         body = body.child(prose(
-            if l.comic {
-                "Your page notes and bookmarks will appear here."
-            } else {
-                "Your bookmarks, highlights and notes will appear here."
-            },
+            "Your bookmarks, highlights and notes will appear here.",
             p,
         ))
     }
@@ -123,7 +133,11 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
         let mut caption = format!(
             "{kind} · {}\n{}",
             section.2,
-            mark.quote.chars().take(180).collect::<String>()
+            if mark.quote.is_empty() {
+                "Marked area".into()
+            } else {
+                mark.quote.chars().take(180).collect::<String>()
+            }
         );
         if !mark.note.is_empty() {
             caption.push_str(&format!("\nNote: {}", mark.note));
@@ -241,7 +255,14 @@ fn note(l: &Layout, p: Theme, w: f32) -> El {
             25.,
             p,
         ))
-        .child(prose(&mark.quote, p));
+        .child(prose(
+            if mark.quote.is_empty() {
+                "Marked area"
+            } else {
+                &mark.quote
+            },
+            p,
+        ));
     if mark.color != 0 {
         let mut colors = row().gap(4.);
         for (i, (name, color)) in COLORS.into_iter().enumerate() {
@@ -286,7 +307,7 @@ fn note(l: &Layout, p: Theme, w: f32) -> El {
                 .child(primary("save-mark", "Save", p, State::save_mark))
                 .child(action("cancel-mark", "Cancel", p, State::reading_back)),
         );
-    if mark.color != 0 && mark.quote.len() <= 128 {
+    if mark.color != 0 && (1..=128).contains(&mark.quote.len()) {
         body = body.child(action(
             "define-selection",
             "Look up selection",
@@ -331,7 +352,10 @@ pub(super) fn popup(l: &Layout, p: Theme) -> El {
         .copied()
         .unwrap_or([vw / 2., vh / 2., 0., 0.]);
     let bottom = t.preview.last().map_or(y, |r| r[1] + r[3]);
-    let lookup = (!saved || vw >= 340.) && t.draft.as_ref().is_some_and(|m| m.quote.len() <= 128);
+    let lookup = (!saved || vw >= 340.)
+        && t.draft
+            .as_ref()
+            .is_some_and(|m| (1..=128).contains(&m.quote.len()));
     let width = 205. + if saved { 58. } else { 0. } + if lookup { 66. } else { 0. };
     let left = (x + w / 2. - width / 2.).clamp(4., (vw - width - 4.).max(4.));
     let top = if y >= 60. {

@@ -21,7 +21,7 @@ fn missing(what: &str) -> Error {
 }
 
 /// Parse Tesseract TSV into words at or above the confidence threshold.
-pub fn parse(tsv: &str, min_conf: f32) -> Vec<Word> {
+fn parse(tsv: &str, min_conf: f32) -> Vec<(Word, f32)> {
     tsv.lines()
         .skip(1)
         .filter_map(|line| {
@@ -36,13 +36,14 @@ pub fn parse(tsv: &str, min_conf: f32) -> Vec<Word> {
                 return None;
             }
             let n = |i: usize| f[i].parse::<f64>().ok();
-            Some(Word {
+            let word = Word {
                 x: n(6)?,
                 y: n(7)?,
                 w: n(8)?,
                 h: n(9)?,
                 text: text.to_string(),
-            })
+            };
+            Some((word, conf))
         })
         .collect()
 }
@@ -58,7 +59,24 @@ pub fn recognize(
 ) -> Result<(f64, Vec<Word>)> {
     let gray = page.to_gray();
     let straight = rotate(&gray, skew(&gray));
-    let (png, _) = straight.encode_png()?;
+    let words = words(engine, &straight, languages, "3", min_conf, cancel)?;
+    Ok((
+        f64::from(straight.h),
+        words.into_iter().map(|w| w.0).collect(),
+    ))
+}
+
+/// Recognize an image as is. `psm` is Tesseract's page segmentation mode. Returns words
+/// in image pixels with their confidence, 0-100.
+pub fn words(
+    engine: &crate::addons::Engine,
+    page: &Raster,
+    languages: &str,
+    psm: &str,
+    min_conf: f32,
+    cancel: &AtomicBool,
+) -> Result<Vec<(Word, f32)>> {
+    let (png, _) = page.encode_png()?;
     let mut child = engine
         .command()
         .args([
@@ -67,7 +85,7 @@ pub fn recognize(
             "-l",
             languages,
             "--psm",
-            "3",
+            psm,
             "-c",
             "tessedit_create_tsv=1",
         ])
@@ -111,10 +129,7 @@ pub fn recognize(
     if !status.success() {
         return Err(missing("recognition failed"));
     }
-    Ok((
-        f64::from(straight.h),
-        parse(&String::from_utf8_lossy(&out), min_conf),
-    ))
+    Ok(parse(&String::from_utf8_lossy(&out), min_conf))
 }
 
 #[cfg(test)]
@@ -131,8 +146,8 @@ mod tests {
         let words = parse(tsv, 40.0);
         assert_eq!(words.len(), 1);
         assert_eq!(
-            (words[0].text.as_str(), words[0].x, words[0].h),
-            ("hola", 10.0, 12.0)
+            (words[0].0.text.as_str(), words[0].0.x, words[0].1),
+            ("hola", 10.0, 93.5)
         );
         assert_eq!(parse(tsv, 0.0).len(), 2);
     }

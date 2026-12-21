@@ -153,7 +153,15 @@ impl Catalog {
         if comic || path.extension().is_some_and(|x| x == "pdf") {
             let (doc, hash) = if comic {
                 let (size, hash) = self.expected(id, asset)?;
-                (super::fixed::Document::reader(&path, size, &hash)?, hash)
+                (
+                    super::fixed::Document::reader(
+                        &path,
+                        size,
+                        &hash,
+                        self.books.parent().ok_or(Error::Invalid)?,
+                    )?,
+                    hash,
+                )
             } else {
                 let (bytes, hash) =
                     self.verified_binary(id, asset, super::fixed::MAX, Error::Pdf)?;

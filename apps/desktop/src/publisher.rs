@@ -15,7 +15,44 @@ use uuid::Uuid;
 
 const PAGE_ERROR: &str = "Could not display that page. Try again or jump to another page.";
 
+/// Text recognition for the comic pages on screen.
+#[derive(Default)]
+pub struct Lettering {
+    pub pages: Vec<usize>,
+    pub recognized: bool,
+    /// Set while a recognition runs. Dropping the reader cancels it.
+    pub job: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Texts on the current frame.
+    pub texts: Vec<[f32; 4]>,
+    pub over_text: bool,
+    /// Shown briefly after a recognition, until `outlines_due` on the app clock.
+    pub outlines: Vec<[f32; 4]>,
+    pub outlines_due: Option<f64>,
+    pub message: String,
+    pub setup: bool,
+}
+impl Lettering {
+    /// Whether a click or drag at this point selects text. Uses the same margin as the
+    /// selection itself.
+    pub fn at(&self, x: f32, y: f32) -> bool {
+        self.texts
+            .iter()
+            .any(|&[l, t, w, h]| x >= l - 5. && y >= t - 5. && x < l + w + 5. && y < t + h + 5.)
+    }
+    pub fn cancel(&self) {
+        if let Some(job) = &self.job {
+            job.store(true, std::sync::atomic::Ordering::Relaxed)
+        }
+    }
+}
+impl Drop for Lettering {
+    fn drop(&mut self) {
+        self.cancel()
+    }
+}
+
 pub struct Layout {
+    pub lettering: Lettering,
     pub fixed: bool,
     pub comic: bool,
     pub width_percent: i32,
@@ -50,6 +87,7 @@ impl Layout {
         let fixed = matches!(book.book, Images::Fixed(_));
         let comic = matches!(&book.book, Images::Fixed(doc) if doc.comic);
         Self {
+            lettering: Default::default(),
             fixed,
             comic,
             width_percent: 100,
@@ -183,6 +221,12 @@ impl Layout {
         if !matches!(op, "preview" | "select") {
             self.dismiss();
             self.clear_selection();
+            // Outlines and messages describe the frame being replaced.
+            self.lettering.outlines.clear();
+            self.lettering.outlines_due = None;
+            if self.lettering.job.is_none() {
+                self.lettering.message.clear();
+            }
         }
         if self.busy {
             match (&mut self.pending, op) {
@@ -196,7 +240,7 @@ impl Layout {
         let (path, fragment, _) = &self.sections[self.section()];
         let [w, h] = self.size;
         if op == "preview" {
-            let msg = json!({"op":op,"path":path,"w":w,"h":h,"pick":self.tools.pick});
+            let msg = json!({"op":op,"path":path,"w":w,"h":h,"pick":self.tools.pick,"area":self.tools.area});
             self.busy = self.send.send(msg).is_ok();
             return;
         }
@@ -219,10 +263,16 @@ impl Layout {
                 m.color != 0
                     && (self.fixed || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
             })
-            .map(|m| (m.start, m.end, m.color, m.section))
+            .map(|m| {
+                if m.area.is_empty() {
+                    json!([m.start, m.end, m.color, m.section])
+                } else {
+                    json!([m.start, m.end, m.color, m.section, m.area])
+                }
+            })
             .collect();
         if let Some((a, b)) = self.tools.flash {
-            marks.push((a, b, 5, self.section()))
+            marks.push(json!([a, b, 5, self.section()]))
         }
         let pick = if op == "select" {
             self.tools.pick.take()
@@ -234,7 +284,7 @@ impl Layout {
         if !self.fixed {
             style[7] = page_theme(style[7] as u8, self.app_dark).into();
         }
-        let msg = json!({"marks":marks,"pick":pick,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],
+        let msg = json!({"marks":marks,"pick":pick,"area":self.tools.area,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],
             "legacy":self.legacy,"quote":self.quote,"op":op,"delta":delta,"section":self.section()});
         self.legacy = 0;
         self.quote.clear();
@@ -510,6 +560,14 @@ fn render_frames(
                         })
                         .collect();
                     l.tools.hover = None;
+                    if l.comic {
+                        l.lettering.recognized = info["recognized"] == true;
+                        l.lettering.texts =
+                            serde_json::from_value(info["texts"].clone()).unwrap_or_default();
+                        l.lettering.over_text = false;
+                        l.lettering.pages =
+                            serde_json::from_value(info["pages"].clone()).unwrap_or_default();
+                    }
                     l.tools.minutes =
                         (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
                     if msg["op"] == "select" && l.pending.is_none() && r.panel == Panel::Text {
@@ -525,6 +583,8 @@ fn render_frames(
                                 quote: sel[2].as_str().unwrap_or_default().into(),
                                 color: 1,
                                 note: String::new(),
+                                area: serde_json::from_value(info["area"].clone())
+                                    .unwrap_or_default(),
                             };
                             l.tools.preview =
                                 serde_json::from_value(info["boxes"].clone()).unwrap_or_default();
@@ -535,7 +595,11 @@ fn render_frames(
                                 l.open_visible(i, tx);
                             } else {
                                 tx.announce(
-                                    format!("Selection: {}", mark.quote),
+                                    if mark.quote.is_empty() {
+                                        "Area selected".into()
+                                    } else {
+                                        format!("Selection: {}", mark.quote)
+                                    },
                                     LiveRegion::Polite,
                                 );
                                 l.tools.edit(mark, None);
@@ -543,7 +607,15 @@ fn render_frames(
                                 tx.focus("Amber", true);
                             }
                         } else {
-                            tx.announce("Select up to 4096 characters", LiveRegion::Polite);
+                            let hint = if l.comic {
+                                "Drag further to mark an area."
+                            } else {
+                                "Select up to 4096 characters"
+                            };
+                            if l.comic && l.lettering.job.is_none() {
+                                l.lettering.message = hint.into();
+                            }
+                            tx.announce(hint, LiveRegion::Polite);
                         }
                     }
                     if matches!(
@@ -595,6 +667,28 @@ fn render_frames(
 impl State {
     pub fn layout_mut(&mut self) -> Option<&mut Layout> {
         self.reader.as_mut()?.layout.as_mut()
+    }
+    /// Let the outlines of recognized text fade out once they have been seen.
+    pub(crate) fn poll_outlines(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let still = self.reduce_motion;
+        let Some(l) = self.layout_mut() else {
+            return false;
+        };
+        let l = &mut l.lettering;
+        if l.outlines_due.is_none_or(|due| now < due) {
+            return false;
+        }
+        l.outlines_due = None;
+        if l.job.is_none() {
+            l.message.clear();
+        }
+        if still {
+            l.outlines.clear();
+            tx.instant();
+        } else {
+            tx.animated();
+        }
+        true
     }
     pub fn full_reading(&mut self, tx: &mut Tx) {
         if let Some(l) = self.layout_mut() {
@@ -653,6 +747,63 @@ mod tests {
         assert_eq!(l.section(), 0);
         l.advance(1, false);
         assert_eq!(frames.try_recv().unwrap()["section"], 1);
+    }
+
+    #[test]
+    fn comic_clicks_take_text_and_stray_drags_do_nothing() {
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.fixed = true;
+        l.comic = true;
+        l.sections = (0..9)
+            .map(|i| (i.to_string(), String::new(), String::new()))
+            .collect();
+        l.pos = [2, 1_000_000_000, 1, 1, 100, 0, 0, 0, 0, 0];
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        l.lettering.texts = vec![[500., 100., 80., 40.]];
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (900., 700.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        assert_eq!(frames.try_recv().unwrap()["op"], "layout");
+        let [left, top, ..] = ui.presented("book-page").unwrap().0;
+        let mut drag = |from: [f32; 2], to: [f32; 2]| {
+            ui.state.layout_mut().unwrap().busy = false;
+            ui.pointer_move(left + from[0], top + from[1]);
+            ui.pointer_down(left + from[0], top + from[1]);
+            ui.frame(0.02);
+            ui.pointer_move(left + to[0], top + to[1]);
+            ui.frame(0.02);
+            ui.pointer_up(left + to[0], top + to[1]);
+            ui.frame(0.02);
+            let sent = frames.try_iter().collect::<Vec<_>>();
+            let l = ui.state.layout_mut().unwrap();
+            l.busy = false;
+            if let Some((op, n)) = l.pending.take() {
+                l.request(op, n);
+            }
+            sent.into_iter()
+                .chain(frames.try_iter())
+                .collect::<Vec<_>>()
+        };
+        assert!(drag([200., 300.], [400., 400.]).is_empty());
+        let words = drag([510., 110.], [560., 130.]);
+        assert_eq!(words.last().unwrap()["op"], "select");
+        assert_eq!(words.last().unwrap()["area"], false);
+        let bubble = drag([510., 110.], [510., 110.]);
+        assert_eq!(bubble[0]["op"], "select");
+        assert_eq!(bubble[0]["pick"], json!([510., 110., 510., 110.]));
+        let turn = drag([700., 400.], [700., 400.]);
+        assert_eq!(turn[0]["op"], "start");
+        assert_eq!(turn[0]["section"], 3);
     }
 
     #[test]

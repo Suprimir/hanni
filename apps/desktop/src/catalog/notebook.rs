@@ -13,6 +13,9 @@ pub struct Mark {
     pub quote: String,
     pub note: String,
     pub color: u8, // 0 bookmark, 1 amber, 2 green, 3 blue, 4 rose
+    /// Comic marks only: page fractions as left, top, width, height.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub area: Vec<[f32; 4]>,
 }
 #[derive(Default, Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Notebook {
@@ -38,7 +41,11 @@ impl Catalog {
     pub fn save_notebook(&self, key: &str, book: &Notebook) -> Result<()> {
         if !key.starts_with("layout:v1:")
             || book.marks.iter().any(|m| {
-                m.start < 0 || m.end < m.start || m.color > 4 || m.note.chars().count() > 4096
+                m.start < 0
+                    || m.end < m.start
+                    || m.color > 4
+                    || m.note.chars().count() > 4096
+                    || m.area.iter().flatten().any(|v| !v.is_finite())
             })
         {
             return Err(Error::Invalid);
@@ -167,6 +174,7 @@ fn scan_text<'a>(
                 .collect::<Vec<_>>()
                 .join(" "),
             color: 1,
+            area: vec![],
         });
     }
     Some(())

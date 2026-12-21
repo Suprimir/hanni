@@ -1,12 +1,12 @@
 //! PDF and comic decoders live in separate processes. No file paths or document actions cross
 //! the protocol; the renderer sees the same verified bytes as search.
-use super::{Error, Result};
+use super::{Error, Result, lettering::Lettering};
 use serde_json::Value;
 use std::{
     io::{Read, Seek, Write},
     path::PathBuf,
     process::{Child, Stdio},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
 pub const MAX: u64 = 256 << 20;
 pub const MAX_CBZ: u64 = 1 << 30;
@@ -44,6 +44,7 @@ struct ComicSession {
     size: u64,
     hash: String,
     reader: Mutex<Option<ComicReader>>,
+    lettering: Lettering,
 }
 
 impl ComicSession {
@@ -317,13 +318,19 @@ pub fn cover(input: impl Read, path: &std::path::Path) -> Result<image::RgbaImag
     request(&bytes(input, path)?, "cover", 0, image)
 }
 impl Document {
-    pub(super) fn reader(path: &std::path::Path, size: u64, hash: &str) -> Result<Self> {
+    pub(super) fn reader(
+        path: &std::path::Path,
+        size: u64,
+        hash: &str,
+        library: &std::path::Path,
+    ) -> Result<Self> {
         let (reader, info) = ComicReader::open(path, size, hash)?;
         let session = ComicSession {
             path: path.to_owned(),
             size,
             hash: hash.to_owned(),
             reader: Mutex::new(Some(reader)),
+            lettering: Lettering::new(library, hash),
         };
         Self::from_info(info, true, Source::Reader(Arc::new(session)))
     }
@@ -359,18 +366,57 @@ impl Document {
         }
     }
 
-    pub fn comic_frame(&self, msg: &Value) -> Result<(Value, Vec<u8>)> {
-        let Source::Reader(reader) = &self.source else {
+    fn comic(&self) -> Result<&ComicSession> {
+        match &self.source {
+            Source::Reader(reader) => Ok(reader),
+            Source::Bytes(_) => Err(Error::Invalid),
+        }
+    }
+
+    /// Read the lettering on one page with local OCR and keep it beside the library.
+    /// Returns the number of separate texts found. The archive is not modified.
+    pub fn recognize(&self, page: usize, languages: &str, cancel: &AtomicBool) -> Result<usize> {
+        if page >= self.pages {
             return Err(Error::Invalid);
-        };
-        if msg["op"] == "thumb"
+        }
+        let comic = self.comic()?;
+        let msg = serde_json::json!({"op":"pixels","section":page});
+        let image = comic.request(&msg, |out| {
+            let info = report(out)?;
+            let [w, h] = ["w", "h"].map(|key| info[key].as_u64().unwrap_or(0));
+            if w == 0 || h == 0 || w > 1900 || h > 30000 || w * h > 16_000_000 {
+                return Err(Error::Comic);
+            }
+            let mut data = vec![0; (w * h * 4) as usize];
+            out.read_exact(&mut data)?;
+            super::plates::Raster::from_rgba(w as u32, h as u32, &data).ok_or(Error::Comic)
+        })?;
+        comic.lettering.recognize(page, &image, languages, cancel)
+    }
+
+    /// Text positions on the last frame, in its pixels.
+    pub fn text_outlines(&self) -> Vec<[f32; 4]> {
+        self.comic()
+            .map(|c| c.lettering.outlines())
+            .unwrap_or_default()
+    }
+
+    pub fn comic_frame(&self, msg: &Value) -> Result<(Value, Vec<u8>)> {
+        let reader = self.comic()?;
+        if msg["op"] == "preview" {
+            return Ok((reader.lettering.preview(msg), vec![]));
+        }
+        if matches!(msg["op"].as_str(), Some("thumb" | "pixels"))
             || msg["section"]
                 .as_u64()
                 .is_some_and(|i| i >= self.pages as u64)
         {
             return Err(Error::Invalid);
         }
-        reader.request(msg, |out| super::publisher::read_frame(out, msg))
+        let (mut info, mut frame) =
+            reader.request(msg, |out| super::publisher::read_frame(out, msg))?;
+        reader.lettering.annotate(msg, &mut info, &mut frame)?;
+        Ok((info, frame))
     }
 
     pub fn thumbs(&self, start: usize) -> Result<Vec<image::RgbaImage>> {
