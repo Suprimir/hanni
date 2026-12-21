@@ -530,9 +530,11 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
         root = root.child(label(error, 14., p.rust))
     }
     root.child(match r.panel {
-        panel @ (Panel::Notebook | Panel::Note | Panel::Find | Panel::Dictionary) => {
-            super::tools::view(r.layout.as_ref().unwrap(), p, width, panel)
-        }
+        panel @ (Panel::Notebook
+        | Panel::Note
+        | Panel::Correct
+        | Panel::Find
+        | Panel::Dictionary) => super::tools::view(r.layout.as_ref().unwrap(), p, width, panel),
         Panel::Contents => contents(r, p, width),
         Panel::Appearance => {
             if let Some(l) = &r.layout {

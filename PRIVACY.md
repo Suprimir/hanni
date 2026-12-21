@@ -68,8 +68,9 @@ Downloaded models and default language preferences stay outside the library.
 Recognize text in the comic reader passes the visible pages to the same local
 process. The recognized text is kept in the `text` folder of the library, named
 by the hash of the comic and separate from the original file. Highlights store
-the quoted text and its position in library.db. You can delete the `text` folder
-at any time; highlights and notes remain.
+the quoted text and its position in library.db. Text you correct or add is
+kept in the same folder. You can delete the `text` folder at any time;
+highlights and notes remain, but your corrections are lost.
 
 TXT conversion runs locally. The library database and recovery JSON store
 the source hash, converter version, language and text layout settings.

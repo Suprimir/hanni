@@ -379,6 +379,51 @@ fn note(l: &Layout, p: Theme, w: f32) -> El {
     }
     body
 }
+/// Correct what recognition misread, or write what it missed.
+fn correct(l: &Layout, p: Theme, w: f32) -> El {
+    let Some(mark) = &l.tools.draft else {
+        return col();
+    };
+    let missing = mark.quote.is_empty();
+    col()
+        .w(w)
+        .gap(14.)
+        .py(18.)
+        .child(heading(
+            if missing { "Add text" } else { "Fix text" },
+            25.,
+            p,
+        ))
+        .child(prose(
+            if missing {
+                "Write what this part of the page says, so you can find, select and look it up."
+            } else {
+                "Leave it empty to remove text that is not on the page. Removed text may return if you read the page again."
+            },
+            p,
+        ))
+        .child(
+            rune_kit::TextArea::new(&l.tools.note)
+                .label("Text")
+                .width(Some(w))
+                .auto_grow(3, 9)
+                .wrap_anywhere()
+                .on_submit(State::save_text)
+                .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.note)
+                .build(&Kit::neutral(p.dark))
+                .key("correct-text"),
+        )
+        .child(
+            row()
+                .gap(10.)
+                .child(primary("save-text", "Save", p, State::save_text))
+                .child(action("cancel-text", "Cancel", p, State::reading_back)),
+        )
+        .child(prose(
+            "What you write stays in the library, even if the page is read again. The comic file does not change.",
+            p,
+        ))
+}
 pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
     let w = (width - 36.).min(660.);
     let body = match panel {
@@ -386,6 +431,7 @@ pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
         Panel::Find => find(l, p, w),
         Panel::Dictionary => dictionary(l, p, w),
         Panel::Note => note(l, p, w),
+        Panel::Correct => correct(l, p, w),
         _ => unreachable!(),
     };
     col()
@@ -413,7 +459,12 @@ pub(super) fn popup(l: &Layout, p: Theme) -> El {
         && t.draft
             .as_ref()
             .is_some_and(|m| (1..=128).contains(&m.quote.len()));
-    let width = 205. + if saved { 58. } else { 0. } + if lookup { 66. } else { 0. };
+    let fix =
+        l.comic && t.draft.as_ref().is_some_and(|m| !m.area.is_empty()) && (!saved || vw >= 420.);
+    let width = 205.
+        + if saved { 58. } else { 0. }
+        + if lookup { 66. } else { 0. }
+        + if fix { 70. } else { 0. };
     let left = (x + w / 2. - width / 2.).clamp(4., (vw - width - 4.).max(4.));
     let top = if y >= 60. {
         y - 58.
@@ -475,6 +526,18 @@ pub(super) fn popup(l: &Layout, p: Theme) -> El {
                 s.reading_panel(Panel::Dictionary, tx);
                 s.define(tx);
             })
+            .px(6.),
+        );
+    }
+    if fix {
+        let missing = t.draft.as_ref().is_some_and(|m| m.quote.is_empty());
+        bar = bar.child(
+            action(
+                "quick-fix",
+                if missing { "Add text" } else { "Fix text" },
+                p,
+                State::edit_text,
+            )
             .px(6.),
         );
     }

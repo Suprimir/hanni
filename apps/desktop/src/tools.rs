@@ -4,7 +4,12 @@ use crate::{
     publisher::Layout,
     reader::{Panel, Request},
 };
-use hanni_desktop::catalog::notebook::{Mark, Matches, Notebook};
+use hanni_desktop::catalog::{
+    Error,
+    fixed::Document,
+    notebook::{Mark, Matches, Notebook},
+    reading::Images,
+};
 use rune::{LiveRegion, TextEdit, Tx};
 use std::time::Instant;
 
@@ -210,6 +215,96 @@ impl State {
         };
         l.tools.edit(mark, index);
         self.reading_panel(Panel::Note, tx);
+    }
+    /// Open the text under the selection for correction, or an empty field where
+    /// recognition found nothing.
+    pub fn edit_text(&mut self, tx: &mut Tx) {
+        let Some(r) = &mut self.reader else { return };
+        let (Some(l), Images::Fixed(doc)) = (&mut r.layout, &r.book.images) else {
+            return;
+        };
+        let Some(mark) = &l.tools.draft else { return };
+        l.tools.note = TextEdit::new(doc.correctable_text(mark.section, &mark.area));
+        l.tools.popup = false;
+        self.reading_panel(Panel::Correct, tx);
+    }
+    pub fn save_text(&mut self, tx: &mut Tx) {
+        let Some(r) = &mut self.reader else { return };
+        let (Some(l), Images::Fixed(doc)) = (&mut r.layout, &r.book.images) else {
+            return;
+        };
+        if l.tools.note.text.chars().count() > 4096 {
+            r.error = Some("Use at most 4,096 characters.");
+            tx.announce("Use at most 4,096 characters.", LiveRegion::Assertive);
+            return;
+        }
+        let Some(mark) = l.tools.draft.take() else {
+            return;
+        };
+        l.tools.editing = None;
+        if r.error == Some("Use at most 4,096 characters.") {
+            r.error = None;
+        }
+        if let Some(jobs) = &self.jobs {
+            let _ = jobs.send(Job::Read(Request::Correct {
+                id: l.id,
+                doc: doc.clone(),
+                page: mark.section,
+                area: mark.area,
+                text: l.tools.note.text.clone(),
+            }));
+        }
+        self.reading_panel(Panel::Text, tx);
+    }
+    /// Show a stored correction and bring the quotes of the marks over it up to date.
+    pub(crate) fn corrected(
+        &mut self,
+        id: uuid::Uuid,
+        doc: &Document,
+        page: usize,
+        area: &[[f32; 4]],
+        result: Result<(), Error>,
+        tx: &mut Tx,
+    ) {
+        let Some(l) = self.layout_mut().filter(|l| l.id == id) else {
+            return;
+        };
+        let saved = result.is_ok();
+        let message = if saved {
+            "Text saved"
+        } else {
+            "Unable to save the text. Check library storage."
+        };
+        if saved {
+            let touches = |a: &[f32; 4], b: &[f32; 4]| {
+                a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3]
+            };
+            for mark in &mut l.tools.book.marks {
+                if mark.section == page
+                    && mark.area.iter().any(|a| area.iter().any(|b| touches(a, b)))
+                {
+                    mark.quote = doc.marked_text(page, &mark.area);
+                }
+            }
+            // Results quote the old text.
+            l.tools.hits = Matches::default();
+            l.tools.message.clear();
+            l.tools.flash = None;
+            l.request("refresh", 0);
+        }
+        l.lettering.message = message.into();
+        if saved {
+            self.sync_notes();
+        }
+        tx.announce(
+            message,
+            if saved {
+                LiveRegion::Polite
+            } else {
+                LiveRegion::Assertive
+            },
+        );
+        tx.instant();
     }
     pub fn save_mark(&mut self, tx: &mut Tx) {
         let Some(l) = self.layout_mut() else { return };
