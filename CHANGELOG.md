@@ -15,6 +15,8 @@ Notable changes to Hanni are recorded here. This file follows
   annotate and look it up as in other books. The CBZ or CBR is never modified.
 - Mark any area of a comic page with **Ctrl** and a drag to add a color or a
   note, with or without OCR.
+- Recognize a whole comic in the background while reading, stop and continue
+  later, and search its text with **Ctrl+F** to jump to the bubble.
 - Open the OCR manager from the conversion settings without losing changes,
   and remember default OCR languages for new conversions.
 

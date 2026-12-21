@@ -2,6 +2,7 @@
 //! Coordinates are fractions of a page, so they hold at every zoom and page layout.
 use super::{
     Error, Result,
+    notebook::{Mark, Matches, fold},
     plates::{self, Block as Found},
 };
 use serde::{Deserialize, Serialize};
@@ -229,12 +230,92 @@ fn pick(
     })
 }
 
+/// What to look for, reduced to letters and digits. Lettering is hyphenated freely and OCR
+/// misplaces spaces and apostrophes, so none of those decide a match.
+struct Query {
+    letters: String,
+    /// The reader typed several words, so a match may run across words.
+    several: bool,
+}
+
+fn plain(text: &str) -> impl Iterator<Item = char> {
+    text.chars().flat_map(fold).filter(|c| c.is_alphanumeric())
+}
+
+impl Query {
+    fn new(text: &str) -> Self {
+        Self {
+            letters: plain(text).collect(),
+            several: text
+                .trim_matches(|c: char| !c.is_alphanumeric())
+                .contains(|c: char| !c.is_alphanumeric()),
+        }
+    }
+
+    fn scan(&self, page: usize, text: &PageText, found: &mut Matches) {
+        if self.letters.is_empty() {
+            return;
+        }
+        for block in &text.blocks {
+            let words: Vec<(usize, &Word)> = block
+                .lines
+                .iter()
+                .enumerate()
+                .flat_map(|(line, words)| words.iter().map(move |w| (line, w)))
+                .collect();
+            let mut letters = String::new();
+            let mut owner = Vec::new();
+            for (i, (_, word)) in words.iter().enumerate() {
+                letters.extend(plain(&word.text));
+                owner.resize(letters.len(), i);
+            }
+            let mut from = 0;
+            while let Some(at) = letters[from..].find(&self.letters).map(|i| i + from) {
+                let end = at + self.letters.len();
+                let (first, last) = (owner[at], owner[end - 1]);
+                // "heart" is not in "THE ARTIST", but it is in "HE-" "ART".
+                if !self.several && !words[first..last].iter().all(|w| w.1.text.ends_with('-')) {
+                    from = at + letters[at..].chars().next().map_or(1, char::len_utf8);
+                    continue;
+                }
+                from = end;
+                found.total += 1;
+                if found.hits.len() >= 200 {
+                    continue;
+                }
+                let part = |range: &[(usize, &Word)]| {
+                    quote(std::iter::once(range.iter().map(|w| w.1).collect()))
+                };
+                let hit = Pick {
+                    page,
+                    area: words[first..=last]
+                        .chunk_by(|a, b| a.0 == b.0)
+                        .map(|line| union(line.iter().map(|w| w.1.area)))
+                        .collect(),
+                    quote: part(&words[first..=last]),
+                };
+                let (start, finish) = hit.range();
+                found.hits.push(Mark {
+                    section: page,
+                    start,
+                    end: finish,
+                    quote: hit.quote,
+                    note: part(&words[first.saturating_sub(12)..(last + 19).min(words.len())]),
+                    color: 1,
+                    area: hit.area,
+                });
+            }
+        }
+    }
+}
+
 fn tint(frame: &mut [u8], width: usize, [x, y, w, h]: Area, color: u8) {
-    const INK: [[u32; 3]; 4] = [
+    const INK: [[u32; 3]; 5] = [
         [0xff, 0xcb, 0x30],
         [0x42, 0xd6, 0x7e],
         [0x50, 0xb6, 0xff],
         [0xff, 0x72, 0x9e],
+        [0xff, 0x9a, 0x3c], // The search result just opened.
     ];
     let Some(ink) = INK.get((color as usize).wrapping_sub(1)) else {
         return;
@@ -328,6 +409,29 @@ impl Lettering {
         Ok(count)
     }
 
+    /// Whether this page was already read with these languages.
+    pub fn has(&self, index: usize, languages: &str) -> bool {
+        self.page(index).is_some_and(|p| p.languages == languages)
+    }
+
+    pub fn find(&self, pages: usize, query: &str) -> Matches {
+        let query = Query::new(query);
+        let mut found = Matches::default();
+        for index in 0..pages {
+            match self.page(index) {
+                Some(text) => query.scan(index, &text, &mut found),
+                None => found.skipped += 1,
+            }
+        }
+        found
+    }
+
+    /// Whether every page shown last has been read.
+    pub fn ready(&self) -> bool {
+        let placed = self.placed.lock().unwrap().clone();
+        !placed.is_empty() && placed.iter().all(|(i, _)| self.page(*i).is_some())
+    }
+
     /// Frame positions of the text on the pages shown last.
     pub fn outlines(&self) -> Vec<Area> {
         let placed = self.placed.lock().unwrap().clone();
@@ -383,6 +487,9 @@ impl Lettering {
             let boxes: Vec<_> = area.into_iter().map(|a| place(a, *bounds)).collect();
             for &area in &boxes {
                 tint(frame, width, area, mark[2].as_u64().unwrap_or(0) as u8);
+            }
+            if mark[2] == 5 {
+                continue; // A search result is not a saved highlight.
             }
             visible.push(json!([mark[0], mark[1], boxes, page]));
         }
@@ -472,6 +579,30 @@ mod tests {
         );
         // An area may also start on top of a word.
         assert_eq!(area([60., 110., 110., 300.]).unwrap().area.len(), 1);
+    }
+
+    #[test]
+    fn search_ignores_hyphens_spacing_and_case_but_not_word_limits() {
+        let search = |query: &str| {
+            let mut found = Matches::default();
+            Query::new(query).scan(3, &page(), &mut found);
+            found
+        };
+        let name = search("waguri san");
+        assert_eq!((name.total, name.hits[0].section), (1, 3));
+        assert_eq!(name.hits[0].quote, "WAGURI-SAN");
+        assert_eq!(name.hits[0].area.len(), 2);
+        assert_eq!(name.hits[0].note, "ASK WAGURI-SAN NOW");
+        assert_eq!(search("Wagurisan").total, 1);
+        assert_eq!(search("wagúri").hits[0].quote, "WAGURI-");
+        assert_eq!(search("san now").total, 1);
+        // Letters that only meet across a space are not a word.
+        assert_eq!(search("sannow").total, 0);
+        assert_eq!(search("now no").total, 0);
+        assert_eq!(search("?!").total, 0);
+        // A result is the same mark a drag over those words would create.
+        let drag = at([120., 110., 60., 140.]).unwrap().range();
+        assert_eq!((name.hits[0].start, name.hits[0].end), drag);
     }
 
     #[test]

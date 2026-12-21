@@ -355,6 +355,41 @@ fn comic_text_is_selected_highlighted_and_kept_outside_the_archive() {
     assert_eq!(info["recognized"], true);
     assert_eq!(info["visible"][0][0], mark.start);
     assert_ne!(plain, tinted);
+
+    // Searching covers what was read; the rest of the book is read on request.
+    let found = doc.find_text("brown fox");
+    assert!(found.total > 0);
+    assert_eq!(found.skipped, doc.pages - 1);
+    let hit = &found.hits[0];
+    assert_eq!((hit.section, hit.quote.as_str()), (1, "brown fox"));
+    q["marks"] = json!([[hit.start, hit.end, 5, hit.section, hit.area]]);
+    let (info, flashed) = doc.comic_frame(&q).unwrap();
+    assert_eq!(info["visible"], json!([]));
+    assert_ne!(plain, flashed);
+
+    let stop = AtomicBool::new(false);
+    let mut read = Vec::new();
+    let stopped = doc.recognize_all(1, lang, &stop, |page, done| {
+        if let Some(page) = page {
+            read.push((page, done));
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+    if doc.pages > 2 {
+        assert!(matches!(stopped, Err(Error::Cancelled)));
+        assert_eq!(read, [(2, 2)]);
+    }
+    let mut steps = Vec::new();
+    let failed = doc
+        .recognize_all(1, lang, &AtomicBool::new(false), |page, done| {
+            steps.push((page, done))
+        })
+        .unwrap();
+    assert_eq!(failed, 0);
+    assert_eq!(steps[0], (None, 1 + read.len()));
+    assert_eq!(steps.last().unwrap().1, doc.pages);
+    assert!(steps.iter().all(|s| s.0 != Some(1)));
+    assert_eq!(doc.find_text("brown fox").skipped, 0);
     assert_eq!(fs::read(db.verified_path(&id).unwrap()).unwrap(), pictures);
 }
 
