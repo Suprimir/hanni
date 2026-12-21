@@ -191,8 +191,19 @@ scan of the archive.
   zoomed in. **Ctrl+0** returns to fitted pages.
 - **Pages** (Ctrl+T) offers thumbnails and page numbers. **Ctrl+B** saves
   a bookmark and **Ctrl+N** attaches a note. **Ctrl+L** opens the notebook.
-  Page images have no text layer. The reader remembers direction, layout,
-  zoom and position per edition.
+  The reader remembers direction, layout, zoom and position per edition.
+- **Recognize text** (Ctrl+R while reading) reads the pages in view with the
+  [optional OCR add-on](#optional-ocr-add-on) and briefly outlines what it
+  found. Click a bubble to take all its text, or drag over some of the words, to
+  highlight, annotate or look them up. Clicks elsewhere still turn the page. Choose the language of the comic in **Tools → OCR
+  languages**; the default is used for every comic.
+- Hold **Ctrl** and drag to mark an area of the page with a color and a note.
+  This works without OCR, for art, sound effects and missed text.
+
+Recognized text is stored in the `text` folder of the library, never in the
+archive. Highlights are tied to their place on the page, so reading a page again
+does not move them. Expect mistakes in stylized or hand-drawn lettering.
+Vertical Japanese is not supported yet.
 
 CBZ archives can be up to 1 GiB (2 GiB unpacked). CBR archives can be up
 to 256 MiB (512 MiB unpacked). Both formats support up to 10,000 image pages.
@@ -408,11 +419,31 @@ illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
 text. Rasterizing a PDF removes the selectable text layer.
 
 For scans choose a reflowable target and turn on OCR under **Text extraction**.
-Install Tesseract and the language models you need separately. For example,
-use the English and Spanish [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
-models (Apache-2.0). Set `TESSDATA_PREFIX` if your trained data is outside
-Tesseract's default directory. OCR runs on pages with fewer than 30 digital text
-characters. Check names, columns and line breaks before saving.
+OCR runs on pages with fewer than 30 digital text characters. Check names,
+columns and line breaks before saving.
+
+### Optional OCR add-on
+
+1. Open **Convert → Add-ons** in the library, or **Manage OCR and languages**
+   under **Text extraction** while converting a PDF.
+2. If Tesseract is missing, choose **Install Tesseract**. This starts a system
+   installation using WinGet on Windows or `pkexec` with APT, DNF, Pacman or
+   Zypper on Linux. You may need administrator approval. Alternatively install
+   Tesseract yourself and choose **Refresh**. Set `TESSDATA_PREFIX` before
+   starting Hanni for a custom system model directory.
+3. Select up to four languages, primary language first. **Download** fetches
+   only missing [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
+   models (Apache-2.0) using curl. Hanni checks the size and SHA-256 of each
+   file before installing it. After a failed download, retry to resume with
+   the remaining languages.
+4. Choose **Use for OCR** to enable OCR for the current conversion, or
+   **Set as default** from the library to remember languages for new
+   conversions. OCR stays off by default. Recognition works offline.
+
+Downloaded models live in `$XDG_DATA_HOME/hanni/ocr/tessdata` (normally
+`~/.local/share/hanni/ocr/tessdata`) or `%LOCALAPPDATA%\hanni\ocr\tessdata`.
+**Remove** deletes only a downloaded model. Use your system package manager
+to update or uninstall the engine and system languages.
 
 Keep the matching helpers beside Hanni, including `hanni-print` (Qt6Gui).
 See the [CLI guide](conversion-cli.md) and [validation report](../reports/conversion-validation.md).

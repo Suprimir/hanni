@@ -247,6 +247,11 @@ impl State {
             paused: self.studio.paused,
             ..Default::default()
         };
+        if let Some(codes) = crate::view::addons::preferred() {
+            self.studio
+                .fields
+                .insert("ocr_language".into(), TextEdit::new(codes));
+        }
         self.studio_send(Work::Refresh);
         self.studio_page(Page::Start, tx);
     }

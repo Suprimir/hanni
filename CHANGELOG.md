@@ -6,6 +6,18 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Install OCR only when you want it from **Convert → Add-ons**. Hanni detects
+  Tesseract, can start its installation through the system package manager,
+  and downloads or removes verified models for 20 languages.
+- Recognize the text on comic pages with local OCR, then select, highlight,
+  annotate and look it up as in other books. The CBZ or CBR is never modified.
+- Mark any area of a comic page with **Ctrl** and a drag to add a color or a
+  note, with or without OCR.
+- Open the OCR manager from the conversion settings without losing changes,
+  and remember default OCR languages for new conversions.
+
 ## [0.13.0-alpha.1] - 2026-12-20
 
 ### Added

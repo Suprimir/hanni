@@ -7,12 +7,18 @@ use hanni_desktop::catalog::{
 use rune::{AppHandle, Key, LiveRegion, Pixels, Tx};
 use std::sync::{
     Arc,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 pub enum Request {
     Thumbs(uuid::Uuid, hanni_desktop::catalog::fixed::Document, usize),
     Notebook(String, hanni_desktop::catalog::notebook::Notebook),
+    Recognize {
+        id: uuid::Uuid,
+        doc: hanni_desktop::catalog::fixed::Document,
+        pages: Vec<usize>,
+        cancel: Arc<AtomicBool>,
+    },
     Find(
         uuid::Uuid,
         Images,
@@ -42,6 +48,24 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                     l.thumbs = thumbs;
                     tx.instant()
                 }
+            });
+        }
+        Request::Recognize {
+            id,
+            doc,
+            pages,
+            cancel,
+        } => {
+            let ui = ui.clone();
+            std::thread::spawn(move || {
+                let result = recognize(&doc, &pages, &cancel);
+                ui.update(move |s, tx| {
+                    if let Some(l) = s.layout_mut()
+                        && l.id == id
+                    {
+                        l.recognized(&doc, &pages, result, tx);
+                    }
+                });
             });
         }
         Request::Notebook(key, book) => {
@@ -188,6 +212,69 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
         }
     }
 }
+fn recognize(
+    doc: &hanni_desktop::catalog::fixed::Document,
+    pages: &[usize],
+    cancel: &AtomicBool,
+) -> Result<(usize, String), Error> {
+    // Without a saved choice, use a language that is already on this computer.
+    let languages = match crate::view::addons::preferred() {
+        Some(codes) if !codes.is_empty() => codes,
+        _ => {
+            let info = hanni_desktop::addons::Inventory::scan();
+            ["eng", "spa"]
+                .into_iter()
+                .find(|code| info.available(code))
+                .unwrap_or("eng")
+                .into()
+        }
+    };
+    let mut count = 0;
+    for &page in pages {
+        count += doc.recognize(page, &languages, cancel)?;
+    }
+    Ok((count, languages))
+}
+impl crate::publisher::Layout {
+    fn recognized(
+        &mut self,
+        doc: &hanni_desktop::catalog::fixed::Document,
+        pages: &[usize],
+        result: Result<(usize, String), Error>,
+        tx: &mut Tx,
+    ) {
+        let l = &mut self.lettering;
+        l.job = None;
+        let current = l.pages == pages;
+        l.recognized |= current && result.is_ok();
+        l.message = match result {
+            Ok((0, languages)) if current => {
+                format!("No text found · {languages}. Ctrl+drag to mark an area.")
+            }
+            Ok((n, languages)) if current => {
+                l.texts = doc.text_outlines();
+                l.outlines.clone_from(&l.texts);
+                let due = tx.clock() + 2.5;
+                l.outlines_due = Some(due);
+                tx.wake_at(due);
+                format!(
+                    "{n} {} found · {languages}. Click or drag to select.",
+                    if n == 1 { "text" } else { "texts" }
+                )
+            }
+            Ok(_) => String::new(),
+            Err(Error::Cancelled) => "Cancelled.".into(),
+            Err(e) => {
+                l.setup = matches!(e, Error::Ocr(_));
+                e.to_string()
+            }
+        };
+        if !l.message.is_empty() {
+            tx.announce(l.message.clone(), LiveRegion::Polite);
+        }
+        tx.instant();
+    }
+}
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum Panel {
     Text,
@@ -283,6 +370,44 @@ impl State {
         };
         let req = Request::Open(book.id.clone(), asset, book.title.clone());
         self.open_reading(req, tx);
+    }
+    /// Read the text on the comic pages in view, or stop a reading in progress.
+    pub fn recognize_text(&mut self, tx: &mut Tx) {
+        let Some(r) = &mut self.reader else { return };
+        let (Some(l), Images::Fixed(doc)) = (&mut r.layout, &r.book.images) else {
+            return;
+        };
+        if !l.comic || l.lettering.pages.is_empty() {
+            return;
+        }
+        if l.lettering.job.is_some() {
+            l.lettering.cancel();
+            return;
+        }
+        l.dismiss();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let request = Request::Recognize {
+            id: l.id,
+            doc: doc.clone(),
+            pages: l.lettering.pages.clone(),
+            cancel: cancel.clone(),
+        };
+        if self
+            .jobs
+            .as_ref()
+            .is_some_and(|jobs| jobs.send(Job::Read(request)).is_ok())
+        {
+            l.lettering.job = Some(cancel);
+            l.lettering.setup = false;
+            l.lettering.outlines.clear();
+            l.lettering.outlines_due = None;
+            l.lettering.message = "Reading text…".into();
+            tx.announce("Reading text", LiveRegion::Polite);
+        }
+        if r.panel != Panel::Text {
+            self.reading_panel(Panel::Text, tx);
+        }
+        tx.instant();
     }
     pub fn switch_format(&mut self, asset: &str, tx: &mut Tx) {
         let Some(r) = &self.reader else { return };
@@ -415,7 +540,7 @@ impl State {
         match panel {
             Panel::Notebook => tx.focus(
                 if r.layout.as_ref().is_some_and(|l| l.comic) {
-                    "tools-bookmark"
+                    "tools-note"
                 } else {
                     "tools-find"
                 },
@@ -546,7 +671,8 @@ impl State {
                 }
                 Key::Command('b') => self.bookmark(tx),
                 Key::Command('l') => self.reading_panel(Panel::Notebook, tx),
-                Key::Command('f' | 'k') if l.comic => return false,
+                Key::Command('f') if l.comic => return false,
+                Key::Command('r') if l.comic => self.recognize_text(tx),
                 Key::Command('f') => self.reading_panel(Panel::Find, tx),
                 Key::Command('n') => self.edit_mark(None, tx),
                 Key::Command('k') => self.reading_panel(Panel::Dictionary, tx),

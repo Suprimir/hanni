@@ -258,6 +258,107 @@ fn scanned_pdf_is_recognized_when_tesseract_is_installed() {
 }
 
 #[test]
+fn comic_text_is_selected_highlighted_and_kept_outside_the_archive() {
+    use hanni_desktop::{
+        addons::Inventory,
+        catalog::{Catalog, ImportOutcome, notebook::Mark, reading::Images},
+    };
+    let info = Inventory::scan();
+    let Some(lang) = ["eng", "spa", "afr"]
+        .into_iter()
+        .find(|l| info.version.is_some() && info.available(l))
+    else {
+        return;
+    };
+    if !ready() {
+        return;
+    }
+    let pictures = run(
+        &articles(),
+        "pdf",
+        "cbz",
+        json!({"width": 1700, "height": 2200}),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("comic.cbz");
+    fs::write(&source, &pictures).unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let plan = db.plan_import(&source).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    let open = |db: &Catalog| {
+        let book = db.open_reader(&id, None).unwrap();
+        let key = db.layout(&book).unwrap().key;
+        let Images::Fixed(doc) = book.images else {
+            panic!()
+        };
+        (doc, key)
+    };
+    let (doc, key) = open(&db);
+    let mut q = json!({"op":"layout","section":1,"w":850,"h":1100,"style":[0,1,100,0,0,0]});
+    assert_eq!(doc.comic_frame(&q).unwrap().0["recognized"], false);
+    assert!(doc.text_outlines().is_empty());
+    assert!(matches!(
+        doc.recognize(1, lang, &AtomicBool::new(true)),
+        Err(Error::Cancelled)
+    ));
+    assert!(!root.join("text").exists());
+    doc.recognize(1, lang, &AtomicBool::new(false)).unwrap();
+
+    let (info, plain) = doc.comic_frame(&q).unwrap();
+    assert_eq!(info["recognized"], true);
+    assert!(info["text"].as_str().unwrap().contains("brown fox"));
+    // Take the first word of the left column, then the whole text around it.
+    let [x, y, _, _] = *doc
+        .text_outlines()
+        .iter()
+        .filter(|a| a[1] > 100. && a[1] < 300.)
+        .min_by(|a, b| a[0].total_cmp(&b[0]))
+        .unwrap();
+    q["op"] = json!("preview");
+    q["pick"] = json!([x + 4., y + 4., x + 5., y + 4.]);
+    let (word, none) = doc.comic_frame(&q).unwrap();
+    assert!(none.is_empty());
+    assert_eq!(word["selection"][2], "Left");
+    q["op"] = json!("select");
+    q["pick"] = json!([x + 4., y + 4., x + 4., y + 4.]);
+    let (whole, _) = doc.comic_frame(&q).unwrap();
+    let quote = whole["selection"][2].as_str().unwrap().to_owned();
+    assert!(quote.contains("friends until the end"), "{quote}");
+
+    let mark = Mark {
+        section: 1,
+        start: whole["selection"][0].as_i64().unwrap() as i32,
+        end: whole["selection"][1].as_i64().unwrap() as i32,
+        quote,
+        note: "Remember".into(),
+        color: 2,
+        area: serde_json::from_value(whole["area"].clone()).unwrap(),
+    };
+    let mut notebook = db.notebook(&key).unwrap();
+    notebook.marks.push(mark.clone());
+    db.save_notebook(&key, &notebook).unwrap();
+    drop(doc);
+    drop(db);
+
+    // Text and notes return with the library; the archive never changes.
+    let db = Catalog::open(&root).unwrap();
+    let (doc, key) = open(&db);
+    let mark = &db.notebook(&key).unwrap().marks[0];
+    assert_eq!(mark.note, "Remember");
+    q["op"] = json!("layout");
+    q["marks"] = json!([[mark.start, mark.end, mark.color, mark.section, mark.area]]);
+    let (info, tinted) = doc.comic_frame(&q).unwrap();
+    assert_eq!(info["recognized"], true);
+    assert_eq!(info["visible"][0][0], mark.start);
+    assert_ne!(plain, tinted);
+    assert_eq!(fs::read(db.verified_path(&id).unwrap()).unwrap(), pictures);
+}
+
+#[test]
 fn comic_to_comic_keeps_originals_and_direction() {
     if !ready() {
         return;
@@ -640,4 +741,58 @@ fn rejects_unsupported_wrong_and_cancelled_requests() {
         run(&src[..src.len() / 2], "cbz", "cbz", Value::Null),
         Err(Error::Comic)
     ));
+}
+
+#[test]
+#[ignore = "downloads official Spanish and English models; requires Tesseract and PDF helpers"]
+fn downloaded_ocr_models() {
+    use hanni_desktop::addons::{Inventory, MODELS};
+    assert!(ready());
+    // Keep real user models and system data out of the test, even on failure.
+    if std::env::var_os("HANNI_OCR_TEST_ROOT").is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "downloaded_ocr_models"])
+            .env("HANNI_OCR_TEST_ROOT", root.path())
+            .env("XDG_DATA_HOME", root.path())
+            .env("TESSDATA_PREFIX", root.path())
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("HANNI_OCR_TEST_ROOT").unwrap());
+    assert_eq!(std::env::var_os("XDG_DATA_HOME").unwrap(), root);
+    let spanish = MODELS.iter().find(|m| m.code == "spa").unwrap();
+    let english = MODELS.iter().find(|m| m.code == "eng").unwrap();
+    spanish.download().unwrap();
+    english.download().unwrap();
+    let info = Inventory::scan();
+    assert!(info.available("spa") && info.available("eng"));
+    let pictures = run(
+        &articles(),
+        "pdf",
+        "cbz",
+        json!({"width":1700,"height":2200}),
+    )
+    .unwrap();
+    let scan = run(&pictures, "cbz", "pdf", Value::Null).unwrap();
+    let recognize = || {
+        let result = run(&scan, "pdf", "txt", json!({"ocr":true})).unwrap();
+        assert!(
+            String::from_utf8(result)
+                .unwrap()
+                .to_lowercase()
+                .contains("brown fox and keeps")
+        );
+    };
+    recognize();
+    // Simulate English supplied by the system alongside a user Spanish model.
+    let system = root.join("eng.traineddata");
+    fs::copy(root.join("hanni/ocr/tessdata/eng.traineddata"), &system).unwrap();
+    english.remove().unwrap();
+    recognize();
+    spanish.remove().unwrap();
+    assert!(system.is_file());
+    assert!(!Inventory::scan().available("spa"));
 }

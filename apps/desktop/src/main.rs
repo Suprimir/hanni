@@ -272,6 +272,7 @@ enum Sort {
 
 #[derive(Default)]
 struct State {
+    addons: view::addons::Manager,
     desk: organize::Desk,
     shelves: Vec<(String, String)>,
     profiles:
@@ -479,6 +480,10 @@ impl State {
         tx.instant();
         tx.focus("back", true);
     }
+    fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let outlines = self.poll_outlines(now, tx);
+        self.poll_details(now, tx) || outlines
+    }
     fn poll_details(&mut self, now: f64, tx: &mut Tx) -> bool {
         let Some((id, due)) = &self.pending_details else {
             return false;
@@ -574,7 +579,7 @@ fn main() {
     }
     let appearance = appearance::Appearance::load();
     let app = AppSpec {
-        poll: Some(State::poll_details),
+        poll: Some(State::poll),
         on_key: Some(|s: &mut State, e, tx| {
             if s.book_menu.is_open()
                 || s.book_context.is_open()
@@ -583,6 +588,13 @@ fn main() {
                 || s.conversion_menu.is_open()
                 || s.studio.outputs.is_open()
             {
+                return false;
+            }
+            if s.addons.open {
+                if e.key == Key::Escape {
+                    s.close_addons(tx);
+                    return true;
+                }
                 return false;
             }
             if s.reading_busy {

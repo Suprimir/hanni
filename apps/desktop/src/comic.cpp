@@ -269,12 +269,29 @@ struct Comic {
     }
     return true;
   }
+  // A page prepared for text recognition: about 1900 pixels wide, with small
+  // scans enlarged at most twice and tall strips bounded in total size.
+  bool pixels(int i) {
+    if (i < 0 || i >= pages.size())
+      return false;
+    auto size = dimensions(i);
+    double w = size.width(), h = size.height();
+    double scale =
+        std::min({2., 1900 / w, std::sqrt(16000000 / (w * h)), 30000 / h});
+    auto img = image(i)
+                   .scaled(std::max(1, int(w * scale)),
+                           std::max(1, int(h * scale)), Qt::IgnoreAspectRatio,
+                           Qt::SmoothTransformation)
+                   .convertToFormat(QImage::Format_RGBA8888);
+    return !img.isNull() &&
+           send({{"w", img.width()}, {"h", img.height()}}, img);
+  }
   bool paint(const Object &q) {
     auto op = q["op"].toString();
+    if (op == "pixels")
+      return pixels(q["section"].toInt(-1));
     if (op == "thumb")
       return thumbnails(q["section"].toInt(-1), false);
-    if (op == "preview")
-      return send({{"boxes", Array{}}});
     int w = q["w"].toInt(), h = q["h"].toInt(), i = q["section"].toInt();
     int n = pages.size();
     if (w < 120 || w > 4096 || h < 100 || h > 4096 || i < 0 || i >= n)
@@ -289,6 +306,12 @@ struct Comic {
     int zoom = std::clamp(style[2].toInt(), 10, 300), pan = 0;
     double fraction = 0;
     bool bottom = true;
+    // Where each visible page sits in the frame, for text and highlights.
+    Array placed;
+    auto place = [&](int page, const QRectF &r) {
+      placed.append(
+          Array{page, Array{r.x(), r.y(), r.width(), r.height()}});
+    };
     if (fit) {
       auto ratioOf = [&](int k) {
         auto size = dimensions(k);
@@ -299,13 +322,16 @@ struct Comic {
       double height = std::min(h - 12., (w - 16.) / (ratio + other));
       double left = (w - height * (ratio + other)) / 2.,
              top = (h - height) / 2.;
-      painter.drawImage(QRectF(left + (reverse ? other * height : 0), top,
-                               ratio * height, height),
-                        image(i));
-      if (spread)
-        painter.drawImage(QRectF(left + (reverse ? 0 : ratio * height), top,
-                                 other * height, height),
-                          image(i + 1));
+      QRectF first(left + (reverse ? other * height : 0), top, ratio * height,
+                   height);
+      painter.drawImage(first, image(i));
+      place(i, first);
+      if (spread) {
+        QRectF second(left + (reverse ? 0 : ratio * height), top,
+                      other * height, height);
+        painter.drawImage(second, image(i + 1));
+        place(i + 1, second);
+      }
       zoom = std::max(1, int(std::round(ratio * height * 100 / w)));
     } else {
       double width = w * zoom / 100.;
@@ -358,6 +384,7 @@ struct Comic {
             image(k),
             QRectF(0, start * s.height() / ph, s.width(),
                    (end - start) * s.height() / ph));
+        place(k, QRectF((w - width) / 2 - pan, y, width, ph));
         y += ph;
       }
       bottom = endPage == n && remaining <= h + 0.5;
@@ -372,7 +399,7 @@ struct Comic {
                  {"top", fraction == 0},
                  {"bottom", bottom},
                  {"text", pages[i].name},
-                 {"visible", Array{}},
+                 {"placed", placed},
                  {"boxes", Array{}}},
                 frame);
   }

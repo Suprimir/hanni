@@ -25,6 +25,8 @@ pub struct Tools {
     pub preview: Vec<[f32; 4]>,
     pub dragging: bool,
     pub pick: Option<[f32; 4]>,
+    /// The drag marks an area of a comic page instead of its text.
+    pub area: bool,
     pub flash: Option<(i32, i32)>,
     pub minutes: usize,
     pub last: Instant,
@@ -48,6 +50,7 @@ impl Tools {
             preview: Vec::new(),
             dragging: false,
             pick: None,
+            area: false,
             flash: None,
             minutes: 0,
             last: Instant::now(),
@@ -141,6 +144,7 @@ impl Layout {
             quote: self.text.chars().take(100).collect(),
             note: String::new(),
             color: 0,
+            area: vec![],
         }
     }
     pub fn preview_selection(&mut self, points: [f32; 4]) {

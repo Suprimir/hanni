@@ -446,7 +446,7 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
                     s.reading_panel(Panel::Notebook, tx)
                 })
                 .description(if l.comic {
-                    "Page notes and bookmarks · Ctrl L"
+                    "Notes, text and dictionary · Ctrl L"
                 } else {
                     "Notebook, search and dictionary · Ctrl L"
                 }),
@@ -672,6 +672,16 @@ fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         .child(row().w_full().justify_center().child(body))
 }
 
+pub(super) fn recognize_label(l: &crate::publisher::Layout) -> &'static str {
+    if l.lettering.job.is_some() {
+        "Cancel"
+    } else if l.lettering.recognized {
+        "Read text again"
+    } else {
+        "Recognize text"
+    }
+}
+
 fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
     let mut surface = col()
         .key("book-page")
@@ -707,8 +717,10 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 && !l.tools.popup
             {
                 let hover = l.hit(e.x, e.y);
-                if hover != l.tools.hover {
+                let text = l.comic && l.lettering.at(e.x, e.y);
+                if hover != l.tools.hover || text != l.lettering.over_text {
                     l.tools.hover = hover;
+                    l.lettering.over_text = text;
                     tx.instant();
                 }
             }
@@ -722,7 +734,13 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         .on_drag(|s: &mut State, d, tx| {
             let Some(l) = s.layout_mut() else { return };
             if l.comic {
-                return;
+                // Moving the mouse while reading must not mark the art. Text responds to
+                // a plain drag; an area needs Ctrl (Command on macOS) from the start.
+                let area = d.press_mods().cmd;
+                if !area && !l.lettering.at(d.start_x, d.start_y) {
+                    return;
+                }
+                l.tools.area = area;
             }
             let points = [d.start_x, d.start_y, d.x, d.y];
             if l.tools.popup && d.dx.hypot(d.dy) <= 5. {
@@ -748,12 +766,22 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             if let Some(at) = tx.press_point()
                 && let Some(l) = s.layout_mut()
             {
-                if l.tools.popup {
+                let text = l.comic && !tx.mods().cmd && l.lettering.at(at.x, at.y);
+                let selected =
+                    l.tools.preview.iter().any(|&[x, y, w, h]| {
+                        at.x >= x && at.y >= y && at.x < x + w && at.y < y + h
+                    });
+                if l.tools.popup && (!text || selected) {
                     l.dismiss();
                     tx.focus("book-page", true);
                     tx.instant();
                 } else if let Some(i) = l.hit(at.x, at.y) {
                     l.open_visible(i, tx)
+                } else if text {
+                    l.tools.area = false;
+                    l.select([at.x, at.y, at.x, at.y])
+                } else if l.comic && tx.mods().cmd {
+                    // A click that was meant to start an area does not turn the page.
                 } else if l.full && (at.x - at.w / 2.).abs() < at.w * 0.10 {
                     s.full_reading(tx)
                 } else {
@@ -770,6 +798,21 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 .transition(rune::Transition::opacity()),
         );
     }
+    for (i, &[x, y, w, h]) in l.lettering.outlines.iter().enumerate() {
+        surface = surface.child(
+            el().key(format!("text-{i}"))
+                .absolute(x - 4., y - 4.)
+                .size(w + 8., h + 8.)
+                .radius(4.)
+                .border(2., Color::srgb(0x3789ef).alpha(0.75))
+                .opacity(if l.lettering.outlines_due.is_some() {
+                    1.
+                } else {
+                    0.
+                })
+                .opacity_motion(rune::Curve::tween(0.9, rune::Easing::Linear)),
+        );
+    }
     for (i, [x, y, w, h]) in l.tools.preview.iter().copied().enumerate() {
         surface = surface.child(
             el().key(format!("selection-{i}"))
@@ -781,6 +824,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                     Color::srgb(0x3789ef).alpha(0.40)
                 }),
         );
+    }
+    if l.lettering.over_text && !l.tools.popup {
+        surface = surface.cursor(rune::Cursor::Text);
     }
     if let Some(i) = l.tools.hover
         && !l.tools.dragging
@@ -835,7 +881,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
     } else {
         (l.section() as f32 + l.page as f32 / l.count as f32) / l.sections.len() as f32
     };
-    let caption = if l.fixed {
+    let caption = if !l.lettering.message.is_empty() {
+        l.lettering.message.clone()
+    } else if l.fixed {
         l.page_label()
     } else if width > 540. {
         format!(
@@ -879,6 +927,19 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 }))
             }
         }
+    }
+    if l.comic && width > 560. {
+        footer = footer.child(if l.lettering.setup {
+            action("setup-ocr", "Set up OCR…", p, State::open_addons)
+        } else {
+            action(
+                "recognize-text",
+                recognize_label(l),
+                p,
+                State::recognize_text,
+            )
+            .description("Select, highlight and look up text · Ctrl R")
+        });
     }
     footer = footer.child(
         row()

@@ -21,6 +21,7 @@ pub use destination::Destination;
 pub mod export;
 pub mod formats;
 mod import;
+mod lettering;
 pub use import::ImportPlan;
 pub mod fixed;
 pub mod helpers;

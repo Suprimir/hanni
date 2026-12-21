@@ -58,7 +58,18 @@ queue. Conversion history retains hashes and timestamps after a copy is
 removed. Recovery metadata includes output settings and quality summaries,
 but omits text samples, replacement rules, manual chapter edits and font
 and cover paths. Preview pages are rendered locally. Optional OCR passes
-page images to a local Tesseract process. Hanni never fetches language data.
+page images to a local Tesseract process. Opening Add-ons checks local
+installations. Only an explicit install or download contacts external services:
+the system package manager uses its repositories and curl requests selected
+language files from raw.githubusercontent.com. The hosts receive your IP
+address and the requested package or language codes, not books or page images.
+Downloaded models and default language preferences stay outside the library.
+
+Recognize text in the comic reader passes the visible pages to the same local
+process. The recognized text is kept in the `text` folder of the library, named
+by the hash of the comic and separate from the original file. Highlights store
+the quoted text and its position in library.db. You can delete the `text` folder
+at any time; highlights and notes remain.
 
 TXT conversion runs locally. The library database and recovery JSON store
 the source hash, converter version, language and text layout settings.

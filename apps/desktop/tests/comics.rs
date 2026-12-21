@@ -352,3 +352,33 @@ fn reject_empty_corrupt_wrong_container_and_traversal() {
     }
     assert!(db.library_books().unwrap().is_empty());
 }
+
+#[test]
+#[ignore = "set HANNI_OCR_CBZ to a local comic; prints the text of a few pages"]
+fn read_a_local_comic() {
+    let src = std::path::PathBuf::from(std::env::var_os("HANNI_OCR_CBZ").unwrap());
+    let languages = std::env::var("HANNI_OCR_LANGUAGES").unwrap_or("eng".into());
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Catalog::open(dir.path()).unwrap();
+    let plan = db.plan_import(&src).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    let Images::Fixed(doc) = db.open_reader(&id, None).unwrap().images else {
+        panic!()
+    };
+    for page in std::iter::once(5).chain((1..8).map(|i| doc.pages * i / 8)) {
+        let start = std::time::Instant::now();
+        let count = doc
+            .recognize(page, &languages, &std::sync::atomic::AtomicBool::new(false))
+            .unwrap();
+        let time = start.elapsed();
+        let q = json!({"op":"layout","section":page,"w":1000,"h":1400,"style":[0,1,100,0,0,0]});
+        let (info, _) = doc.comic_frame(&q).unwrap();
+        assert_eq!(doc.text_outlines().len(), count);
+        eprintln!("## Page {} · {time:.1?}", page + 1);
+        if count > 0 {
+            eprintln!("{}", info["text"].as_str().unwrap());
+        }
+    }
+}
