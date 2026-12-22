@@ -328,18 +328,28 @@ fn failure(code: Option<i32>, stderr: &str) -> String {
     if stderr.contains("dpkg frontend lock") {
         return "Your system is still installing other updates. Try again when they finish.".into();
     }
+    // Arch mirrors drop old versions, and refreshing only the lists would leave a
+    // partially upgraded system. That decision belongs to the user.
+    if stderr.contains("failed to retrieve some files") {
+        return "Could not download Tesseract. Check your connection. If your package lists are old, update your system with pacman -Syu, then try again.".into();
+    }
     let lines = || stderr.lines().map(str::trim).filter(|l| !l.is_empty());
     let reason = lines()
         .rfind(|l| l.starts_with("E: "))
         .or(lines().next_back());
     let reason: String = match reason {
-        Some(line) => format!(": {}", line.trim_start_matches("E: "))
-            .chars()
-            .take(240)
-            .collect(),
-        None => ".".into(),
+        Some(line) => format!(
+            ": {}",
+            line.trim_start_matches("E: ")
+                .trim_start_matches("error: ")
+                .trim_end_matches('.')
+        )
+        .chars()
+        .take(240)
+        .collect(),
+        None => String::new(),
     };
-    format!("Installation failed{reason} {MANUAL}")
+    format!("Installation failed{reason}. {MANUAL}")
 }
 
 pub fn install_engine() -> io::Result<()> {
@@ -384,6 +394,12 @@ mod tests {
         assert!(apt.starts_with("Installation failed: Unable to locate package tesseract-ocr"));
         let busy = "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend)";
         assert!(failure(Some(100), busy).contains("other updates"));
+        let old = "error: failed retrieving file 'tesseract-5.5.5-1-x86_64.pkg.tar.zst'\nerror: failed to commit transaction (failed to retrieve some files)";
+        assert!(failure(Some(1), old).contains("pacman -Syu"));
+        assert!(
+            failure(Some(1), "error: target not found: tesseract\n")
+                .starts_with("Installation failed: target not found: tesseract. ")
+        );
         assert!(failure(Some(1), "").starts_with("Installation failed. Install"));
         #[cfg(target_os = "linux")]
         assert_eq!(
