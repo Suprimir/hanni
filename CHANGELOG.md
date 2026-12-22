@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.2] - 2026-12-22
+
 ### Added
 
 - Install OCR only when you want it from **Convert → Add-ons**. Hanni detects
