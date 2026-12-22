@@ -314,6 +314,12 @@ fn installer() -> Option<Command> {
     None
 }
 
+const MANUAL: &str = if cfg!(windows) {
+    "Try again, or install Tesseract from github.com/tesseract-ocr/tesseract, then refresh."
+} else {
+    "Install Tesseract with your system package manager, then refresh."
+};
+
 /// Say why an installation stopped. pkexec returns 126 when its dialog is dismissed.
 fn failure(code: Option<i32>, stderr: &str) -> String {
     if cfg!(target_os = "linux") && code == Some(126) {
@@ -333,9 +339,7 @@ fn failure(code: Option<i32>, stderr: &str) -> String {
             .collect(),
         None => ".".into(),
     };
-    format!(
-        "Installation failed{reason} Install Tesseract with your system package manager, then refresh."
-    )
+    format!("Installation failed{reason} {MANUAL}")
 }
 
 pub fn install_engine() -> io::Result<()> {
@@ -348,6 +352,11 @@ pub fn install_engine() -> io::Result<()> {
         .stderr(Stdio::piped())
         .output()
         .map_err(|e| {
+            if cfg!(windows) && e.kind() == io::ErrorKind::NotFound {
+                return io::Error::other(format!(
+                    "WinGet is not available. Get App Installer from the Microsoft Store. {MANUAL}"
+                ));
+            }
             io::Error::other(format!(
                 "Cannot start {}: {e}",
                 cmd.get_program().to_string_lossy()
