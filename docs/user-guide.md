@@ -441,9 +441,10 @@ columns and line breaks before saving.
    under **Text extraction** while converting a PDF.
 2. If Tesseract is missing, choose **Install Tesseract**. This starts a system
    installation using WinGet on Windows or `pkexec` with APT, DNF, Pacman or
-   Zypper on Linux. You may need administrator approval. Alternatively install
-   Tesseract yourself and choose **Refresh**. Set `TESSDATA_PREFIX` before
-   starting Hanni for a custom system model directory.
+   Zypper on Linux. You may need administrator approval. With APT, Hanni first
+   refreshes the package lists and waits up to 10 minutes for other updates to
+   finish. Alternatively install Tesseract yourself and choose **Refresh**. Set
+   `TESSDATA_PREFIX` before starting Hanni for a custom system model directory.
 3. Select up to four languages, primary language first. **Download** fetches
    only missing [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
    models (Apache-2.0) using curl. Hanni checks the size and SHA-256 of each

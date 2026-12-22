@@ -250,14 +250,27 @@ impl Engine {
 #[cfg(target_os = "linux")]
 fn installer() -> Option<Command> {
     let packages: &[(&str, &[&str])] = &[
+        // A new system has no package lists yet, and automatic updates often hold the
+        // lock. A broken third-party source must not stop the installation either.
         (
             "/usr/bin/apt-get",
-            &["install", "-y", "--no-remove", "tesseract-ocr"],
+            &[
+                "/bin/sh",
+                "-c",
+                "export DEBIAN_FRONTEND=noninteractive; \
+                 /usr/bin/apt-get -qq update; \
+                 exec /usr/bin/apt-get -qq -o DPkg::Lock::Timeout=600 \
+                 install -y --no-remove tesseract-ocr",
+            ],
         ),
-        ("/usr/bin/dnf", &["install", "-y", "tesseract"]),
+        (
+            "/usr/bin/dnf",
+            &["/usr/bin/dnf", "install", "-y", "tesseract"],
+        ),
         (
             "/usr/bin/pacman",
             &[
+                "/usr/bin/pacman",
                 "-S",
                 "--needed",
                 "--noconfirm",
@@ -267,12 +280,17 @@ fn installer() -> Option<Command> {
         ),
         (
             "/usr/bin/zypper",
-            &["--non-interactive", "install", "tesseract-ocr"],
+            &[
+                "/usr/bin/zypper",
+                "--non-interactive",
+                "install",
+                "tesseract-ocr",
+            ],
         ),
     ];
-    let (path, args) = packages.iter().find(|(p, _)| Path::new(p).is_file())?;
+    let (_, args) = packages.iter().find(|(p, _)| Path::new(p).is_file())?;
     let mut cmd = helper_command("/usr/bin/pkexec");
-    cmd.arg(path).args(*args);
+    cmd.args(*args);
     Some(cmd)
 }
 
@@ -296,24 +314,72 @@ fn installer() -> Option<Command> {
     None
 }
 
+/// Say why an installation stopped. pkexec returns 126 when its dialog is dismissed.
+fn failure(code: Option<i32>, stderr: &str) -> String {
+    if cfg!(target_os = "linux") && code == Some(126) {
+        return "Installation cancelled.".into();
+    }
+    if stderr.contains("dpkg frontend lock") {
+        return "Your system is still installing other updates. Try again when they finish.".into();
+    }
+    let lines = || stderr.lines().map(str::trim).filter(|l| !l.is_empty());
+    let reason = lines()
+        .rfind(|l| l.starts_with("E: "))
+        .or(lines().next_back());
+    let reason: String = match reason {
+        Some(line) => format!(": {}", line.trim_start_matches("E: "))
+            .chars()
+            .take(240)
+            .collect(),
+        None => ".".into(),
+    };
+    format!(
+        "Installation failed{reason} Install Tesseract with your system package manager, then refresh."
+    )
+}
+
 pub fn install_engine() -> io::Result<()> {
     let mut cmd = installer().ok_or_else(|| {
         io::Error::other("Install Tesseract with your system package manager, then refresh.")
     })?;
-    let status = cmd
+    let output = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .status()
+        .stderr(Stdio::piped())
+        .output()
         .map_err(|e| {
             io::Error::other(format!(
                 "Cannot start {}: {e}",
                 cmd.get_program().to_string_lossy()
             ))
         })?;
-    if !status.success() {
-        return Err(io::Error::other(
-            "Installation cancelled or failed. Install Tesseract with your system package manager, then refresh.",
-        ));
+    if !output.status.success() {
+        return Err(io::Error::other(failure(
+            output.status.code(),
+            &String::from_utf8_lossy(&output.stderr),
+        )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installation_errors_name_the_cause() {
+        let apt = failure(
+            Some(100),
+            "W: Some source failed\nE: Unable to locate package tesseract-ocr\n\n",
+        );
+        assert!(apt.starts_with("Installation failed: Unable to locate package tesseract-ocr"));
+        let busy = "E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend)";
+        assert!(failure(Some(100), busy).contains("other updates"));
+        assert!(failure(Some(1), "").starts_with("Installation failed. Install"));
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            failure(Some(126), "Request dismissed"),
+            "Installation cancelled."
+        );
+    }
 }
