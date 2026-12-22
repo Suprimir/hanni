@@ -17,6 +17,9 @@ Notable changes to Hanni are recorded here. This file follows
   note, with or without OCR.
 - Recognize a whole comic in the background while reading, stop and continue
   later, and search its text with **Ctrl+F** to jump to the bubble.
+- Correct misread text in a comic with **Fix text**, or write the text of a
+  missed bubble with **Add text**. Changes survive a new recognition and
+  update the quotes of your highlights.
 - Open the OCR manager from the conversion settings without losing changes,
   and remember default OCR languages for new conversions.
 

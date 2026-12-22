@@ -25,6 +25,13 @@ pub enum Request {
         start: usize,
         cancel: Arc<AtomicBool>,
     },
+    Correct {
+        id: uuid::Uuid,
+        doc: hanni_desktop::catalog::fixed::Document,
+        page: usize,
+        area: Vec<[f32; 4]>,
+        text: String,
+    },
     Find(
         uuid::Uuid,
         Images,
@@ -111,6 +118,16 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                     }
                 });
             });
+        }
+        Request::Correct {
+            id,
+            doc,
+            page,
+            area,
+            text,
+        } => {
+            let result = doc.correct_text(page, &area, &text);
+            ui.update(move |s, tx| s.corrected(id, &doc, page, &area, result, tx));
         }
         Request::Notebook(key, book) => {
             if db.save_notebook(&key, &book).is_err() {
@@ -354,6 +371,7 @@ pub enum Panel {
     Find,
     Dictionary,
     Note,
+    Correct,
 }
 pub struct Reader {
     pub edition: String,
@@ -655,6 +673,7 @@ impl State {
             Panel::Find => tx.focus("reader-find", true),
             Panel::Dictionary => tx.focus("dictionary-word", true),
             Panel::Note => tx.focus("mark-note", true),
+            Panel::Correct => tx.focus("correct-text", true),
             Panel::Text => {
                 if r.layout.is_some() {
                     tx.focus("book-page", true);
@@ -704,7 +723,7 @@ impl State {
             } else {
                 Panel::Text
             };
-            if panel == Panel::Note
+            if matches!(panel, Panel::Note | Panel::Correct)
                 && let Some(l) = self.layout_mut()
             {
                 l.tools.draft = None;
@@ -772,7 +791,11 @@ impl State {
                     tx.cancel_pointer();
                 }
                 Key::Escape => self.reading_back(tx),
-                _ if matches!(panel, Panel::Note | Panel::Dictionary | Panel::Find) => {
+                _ if matches!(
+                    panel,
+                    Panel::Note | Panel::Correct | Panel::Dictionary | Panel::Find
+                ) =>
+                {
                     return false;
                 }
                 Key::Command('b') => self.bookmark(tx),

@@ -436,6 +436,29 @@ impl Document {
         Ok(failed)
     }
 
+    /// Correct the recognized text under a mark, or write the text of an area without
+    /// any. It is kept when the page is recognized again.
+    pub fn correct_text(&self, page: usize, areas: &[[f32; 4]], text: &str) -> Result<()> {
+        if page >= self.pages || text.chars().count() > 4096 {
+            return Err(Error::Invalid);
+        }
+        self.comic()?.lettering.correct(page, areas, text)
+    }
+
+    /// The text `correct_text` would replace; empty where there is none.
+    pub fn correctable_text(&self, page: usize, areas: &[[f32; 4]]) -> String {
+        self.comic()
+            .map(|c| c.lettering.correctable(page, areas))
+            .unwrap_or_default()
+    }
+
+    /// The current text under a mark.
+    pub fn marked_text(&self, page: usize, areas: &[[f32; 4]]) -> String {
+        self.comic()
+            .map(|c| c.lettering.quote(page, areas))
+            .unwrap_or_default()
+    }
+
     /// Search the pages read so far. `skipped` counts the ones without text yet.
     pub fn find_text(&self, query: &str) -> super::notebook::Matches {
         self.comic()

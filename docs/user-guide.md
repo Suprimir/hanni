@@ -198,6 +198,11 @@ scan of the archive.
   highlight, annotate or look them up. Clicks elsewhere still turn the page.
   Choose the language of the comic in **Tools → OCR languages**; the default is
   used for every comic.
+- Select misread words or a whole bubble and choose **Fix text** to correct them.
+  Leave the field empty to remove text that is not on the page. For a bubble that
+  recognition missed, hold **Ctrl**, drag over it and choose **Add text**. Search
+  finds the corrected text and highlights over it are updated. Reading the page
+  again keeps what you wrote, but text you removed may return.
 - **Tools → Recognize whole book** reads every page in the background, starting
   at the current one, while you keep reading. Stop it or close the book at any
   time: finished pages are kept, and pressing the button again continues with the

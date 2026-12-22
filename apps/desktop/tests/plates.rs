@@ -390,6 +390,18 @@ fn comic_text_is_selected_highlighted_and_kept_outside_the_archive() {
     assert_eq!(steps.last().unwrap().1, doc.pages);
     assert!(steps.iter().all(|s| s.0 != Some(1)));
     assert_eq!(doc.find_text("brown fox").skipped, 0);
+
+    // A correction is searchable at once and survives reading the page again.
+    let area = &hit.area;
+    assert_eq!(doc.correctable_text(1, area), "brown fox");
+    doc.correct_text(1, area, "crimson fox").unwrap();
+    assert_eq!(doc.marked_text(1, area), "crimson fox");
+    doc.recognize(1, lang, &AtomicBool::new(false)).unwrap();
+    assert_eq!(doc.marked_text(1, area), "crimson fox");
+    let fixed = doc.find_text("crimson fox");
+    assert_eq!((fixed.total, fixed.hits[0].section), (1, 1));
+    assert_eq!(fixed.hits[0].start, hit.start);
+    assert!(doc.correct_text(doc.pages, area, "x").is_err());
     assert_eq!(fs::read(db.verified_path(&id).unwrap()).unwrap(), pictures);
 }
 

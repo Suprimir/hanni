@@ -29,6 +29,9 @@ struct Word {
 #[derive(Clone, Serialize, Deserialize)]
 struct Block {
     lines: Vec<Vec<Word>>,
+    /// Written or corrected by the reader, so recognition must not replace it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    edited: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -44,6 +47,99 @@ fn union(areas: impl IntoIterator<Item = Area>) -> Area {
         |[l, t, r, b], [x, y, w, h]| [l.min(x), t.min(y), r.max(x + w), b.max(y + h)],
     );
     [l, t, r - l, b - t]
+}
+
+impl Word {
+    fn inside(&self, areas: &[Area]) -> bool {
+        let [x, y, w, h] = self.area;
+        areas.iter().any(|&[l, t, aw, ah]| {
+            // A little slack absorbs rounding.
+            contains(
+                [l - 1e-4, t - 1e-4, aw + 2e-4, ah + 2e-4],
+                x + w / 2.,
+                y + h / 2.,
+            )
+        })
+    }
+}
+
+fn hyphenated(text: &str) -> bool {
+    text.ends_with('-') && !text.ends_with("--") && text != "-"
+}
+
+/// Lay words over the lines the old ones took, each in proportion to its length.
+fn spread(old: &[(usize, Word)], new: &[&str]) -> Vec<(usize, Word)> {
+    // Break again at a hyphen when the old word was broken there.
+    let pieces: Vec<&str> = if old.len() > new.len() {
+        new.iter()
+            .flat_map(|w| w.split_inclusive('-'))
+            .collect::<Vec<_>>()
+    } else {
+        new.to_vec()
+    };
+    let slots: Vec<(usize, Area)> = old
+        .chunk_by(|a, b| a.0 == b.0)
+        .map(|line| match line {
+            // Exact, so repeated corrections cannot drift.
+            [(i, word)] => (*i, word.area),
+            _ => (line[0].0, union(line.iter().map(|w| w.1.area))),
+        })
+        .collect();
+    let size = |text: &str| text.chars().count() as f32 + 1.;
+    let total: f32 = pieces.iter().map(|w| size(w)).sum();
+    let width: f32 = slots.iter().map(|s| s.1[2]).sum();
+    let mut lines: Vec<Vec<&str>> = vec![vec![]; slots.len()];
+    let mut done = 0.;
+    for word in pieces {
+        let middle = (done + size(word) / 2.) / total * width;
+        done += size(word);
+        let mut end = 0.;
+        let line = slots.iter().position(|s| {
+            end += s.1[2];
+            middle < end
+        });
+        lines[line.unwrap_or(slots.len() - 1)].push(word);
+    }
+    let mut out = Vec::new();
+    for ((line, [x, y, w, h]), words) in slots.into_iter().zip(lines) {
+        let total: f32 = words.iter().map(|w| size(w)).sum();
+        let mut at = x;
+        for word in words {
+            let step = w * size(word) / total;
+            out.push((
+                line,
+                Word {
+                    text: word.into(),
+                    area: [at, y, step, h],
+                },
+            ));
+            at += step;
+        }
+    }
+    out
+}
+
+/// Lines of text the reader typed for an area without any.
+fn typed([x, y, w, h]: Area, text: &str) -> Block {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // Letters are about 0.6 as wide as a line is tall, on a page 1.45 times taller
+    // than wide.
+    let letters = text.chars().count() as f32;
+    let rows = (0.6 * letters * h * 1.45 / w.max(1e-4)).sqrt().ceil() as usize;
+    let rows = rows.clamp(1, words.len().max(1));
+    let blank = |i: usize| Word {
+        text: String::new(),
+        area: [x, y + h * i as f32 / rows as f32, w, h / rows as f32],
+    };
+    let slots: Vec<_> = (0..rows).map(|i| (i, blank(i))).collect();
+    let words = spread(&slots, &words);
+    Block {
+        lines: words
+            .chunk_by(|a, b| a.0 == b.0)
+            .map(|line| line.iter().map(|w| w.1.clone()).collect())
+            .collect(),
+        edited: true,
+    }
 }
 
 /// Map a page fraction to the frame that shows the page at `page`.
@@ -77,6 +173,69 @@ impl Block {
     fn area(&self) -> Area {
         union(self.lines.iter().flatten().map(|w| w.area))
     }
+
+    fn words(&self) -> impl Iterator<Item = (usize, &Word)> {
+        let lines = self.lines.iter().enumerate();
+        lines.flat_map(|(i, line)| line.iter().map(move |w| (i, w)))
+    }
+
+    /// First and last word whose center lies in one of the areas.
+    fn span(&self, areas: &[Area]) -> Option<(usize, usize)> {
+        let mut inside = self
+            .words()
+            .enumerate()
+            .filter(|(_, (_, w))| w.inside(areas))
+            .map(|(i, _)| i);
+        let first = inside.next()?;
+        Some((first, inside.last().unwrap_or(first)))
+    }
+
+    /// Replace a range of words. Unchanged words keep their exact place.
+    fn correct(&mut self, first: usize, last: usize, text: &str) {
+        let words: Vec<(usize, Word)> = self.words().map(|(i, w)| (i, w.clone())).collect();
+        // A word hyphenated across lines reads as one, both here and in the text field.
+        let old: Vec<&[(usize, Word)]> = words[first..=last]
+            .chunk_by(|a, _| hyphenated(&a.1.text))
+            .collect();
+        let new: Vec<&str> = text.split_whitespace().collect();
+        let same = |(a, b): &(&&[(usize, Word)], &&str)| {
+            quote(std::iter::once(a.iter().map(|w| &w.1).collect())) == **b
+        };
+        let mut head = old.iter().zip(&new).take_while(same).count();
+        let rest = old.len().min(new.len()) - head;
+        let mut tail = old
+            .iter()
+            .rev()
+            .zip(new.iter().rev())
+            .take(rest)
+            .take_while(same)
+            .count();
+        // An added word shares the place of a neighbor.
+        if old.len() == head + tail && new.len() > old.len() {
+            if head > 0 {
+                head -= 1;
+            } else {
+                tail -= 1;
+            }
+        }
+        let (old_mid, new_mid) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+        let mut out = words[..first].to_vec();
+        out.extend(old[..head].concat());
+        if old_mid.len() == new_mid.len() {
+            for (place, word) in old_mid.iter().zip(new_mid) {
+                out.extend(spread(place, &[*word]));
+            }
+        } else {
+            out.extend(spread(&old_mid.concat(), new_mid));
+        }
+        out.extend(old[old.len() - tail..].concat());
+        out.extend_from_slice(&words[last + 1..]);
+        self.lines = out
+            .chunk_by(|a, b| a.0 == b.0)
+            .map(|line| line.iter().map(|w| w.1.clone()).collect())
+            .collect();
+        self.edited = true;
+    }
 }
 
 impl PageText {
@@ -101,12 +260,58 @@ impl PageText {
                             .collect()
                     })
                     .collect(),
+                edited: false,
             })
             .collect();
         Self {
             version: VERSION,
             languages: languages.into(),
             blocks,
+        }
+    }
+
+    /// Pages with only typed text have not been recognized.
+    fn read(&self) -> bool {
+        !self.languages.is_empty()
+    }
+
+    /// Bring over what the reader wrote, in place of the same text recognized again.
+    fn keep_edits(&mut self, old: &PageText) {
+        let edits: Vec<_> = old.blocks.iter().filter(|b| b.edited).cloned().collect();
+        let places: Vec<Area> = edits
+            .iter()
+            .flat_map(|b| &b.lines)
+            .map(|line| union(line.iter().map(|w| w.area)))
+            .collect();
+        for block in &mut self.blocks {
+            for line in &mut block.lines {
+                line.retain(|w| !w.inside(&places));
+            }
+            block.lines.retain(|line| !line.is_empty());
+        }
+        self.blocks.retain(|b| !b.lines.is_empty());
+        self.blocks.extend(edits);
+    }
+
+    /// The text a mark covers: a block and its first and last word.
+    fn target(&self, areas: &[Area]) -> Option<(usize, usize, usize)> {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| b.span(areas).map(|(first, last)| (i, first, last)))
+            .max_by_key(|(_, first, last)| last - first)
+    }
+
+    fn correct(&mut self, areas: &[Area], text: &str) {
+        match self.target(areas) {
+            Some((i, first, last)) => {
+                self.blocks[i].correct(first, last, text);
+                self.blocks.retain(|b| !b.lines.is_empty());
+            }
+            None if !text.trim().is_empty() && !areas.is_empty() => {
+                self.blocks.push(typed(union(areas.iter().copied()), text));
+            }
+            None => {}
         }
     }
 
@@ -340,6 +545,8 @@ pub(super) struct Lettering {
     dir: PathBuf,
     pages: Mutex<HashMap<usize, Option<Arc<PageText>>>>,
     placed: Mutex<Vec<(usize, Area)>>,
+    /// Held while a page is read, changed and stored again.
+    writing: Mutex<()>,
 }
 
 impl Lettering {
@@ -349,6 +556,7 @@ impl Lettering {
             dir: root.join("text").join(hash),
             pages: Mutex::default(),
             placed: Mutex::default(),
+            writing: Mutex::default(),
         }
     }
 
@@ -403,10 +611,51 @@ impl Lettering {
     ) -> Result<usize> {
         let engine = crate::addons::Engine::prepare(languages).map_err(Error::Ocr)?;
         let found = plates::lettering(&engine, page, languages, cancel)?;
-        let text = PageText::new(languages, found, page.w.into(), page.h.into());
+        let mut text = PageText::new(languages, found, page.w.into(), page.h.into());
+        let _writing = self.writing.lock().unwrap();
+        if let Some(old) = self.page(index) {
+            text.keep_edits(&old);
+        }
         let count = text.blocks.len();
         self.save(index, text)?;
         Ok(count)
+    }
+
+    /// Replace the text under a mark, or write it where there is none. Empty text
+    /// removes it.
+    pub fn correct(&self, index: usize, areas: &[Area], text: &str) -> Result<()> {
+        let _writing = self.writing.lock().unwrap();
+        let old = self.page(index);
+        let mut page = PageText {
+            version: VERSION,
+            languages: old.as_ref().map_or(String::new(), |p| p.languages.clone()),
+            blocks: old.map_or(vec![], |p| p.blocks.clone()),
+        };
+        page.correct(areas, text);
+        self.save(index, page)
+    }
+
+    /// The text that `correct` would replace.
+    pub fn correctable(&self, index: usize, areas: &[Area]) -> String {
+        let page = self.page(index);
+        page.and_then(|p| {
+            let (i, first, last) = p.target(areas)?;
+            let words = p.blocks[i].words().skip(first).take(last - first + 1);
+            Some(quote(std::iter::once(words.map(|w| w.1).collect())))
+        })
+        .unwrap_or_default()
+    }
+
+    /// All the text under a mark, to refresh its quote.
+    pub fn quote(&self, index: usize, areas: &[Area]) -> String {
+        self.page(index).map_or(String::new(), |p| {
+            quote(
+                p.blocks
+                    .iter()
+                    .flat_map(|b| &b.lines)
+                    .map(|line| line.iter().filter(|w| w.inside(areas)).collect()),
+            )
+        })
     }
 
     /// Whether this page was already read with these languages.
@@ -419,7 +668,10 @@ impl Lettering {
         let mut found = Matches::default();
         for index in 0..pages {
             match self.page(index) {
-                Some(text) => query.scan(index, &text, &mut found),
+                Some(text) => {
+                    query.scan(index, &text, &mut found);
+                    found.skipped += usize::from(!text.read());
+                }
                 None => found.skipped += 1,
             }
         }
@@ -429,7 +681,10 @@ impl Lettering {
     /// Whether every page shown last has been read.
     pub fn ready(&self) -> bool {
         let placed = self.placed.lock().unwrap().clone();
-        !placed.is_empty() && placed.iter().all(|(i, _)| self.page(*i).is_some())
+        !placed.is_empty()
+            && placed
+                .iter()
+                .all(|(i, _)| self.page(*i).is_some_and(|p| p.read()))
     }
 
     /// Frame positions of the text on the pages shown last.
@@ -496,7 +751,8 @@ impl Lettering {
         info["visible"] = json!(visible);
         info["texts"] = json!(self.outlines());
         let texts: Vec<_> = placed.iter().map(|(i, _)| self.page(*i)).collect();
-        info["recognized"] = json!(!texts.is_empty() && texts.iter().all(Option::is_some));
+        info["recognized"] =
+            json!(!texts.is_empty() && texts.iter().all(|t| t.as_ref().is_some_and(|t| t.read())));
         info["pages"] = json!(placed.iter().map(|p| p.0).collect::<Vec<_>>());
         let text = texts
             .iter()
@@ -533,9 +789,11 @@ mod tests {
                         vec![word("ASK", 0.1, 0.1), word("WAGURI-", 0.22, 0.1)],
                         vec![word("SAN", 0.1, 0.13), word("NOW", 0.22, 0.13)],
                     ],
+                    edited: false,
                 },
                 Block {
                     lines: vec![vec![word("NO!", 0.7, 0.1)]],
+                    edited: false,
                 },
             ],
         })
@@ -603,6 +861,81 @@ mod tests {
         // A result is the same mark a drag over those words would create.
         let drag = at([120., 110., 60., 140.]).unwrap().range();
         assert_eq!((name.hits[0].start, name.hits[0].end), drag);
+    }
+
+    #[test]
+    fn corrections_keep_the_other_words_in_place() {
+        let whole = at([60., 110., 60., 110.]).unwrap().area;
+        let fix = |text: &str| {
+            let mut page = Arc::into_inner(page()).unwrap();
+            page.correct(&whole, text);
+            page
+        };
+        let line = |p: &PageText, i: usize| -> Vec<String> {
+            p.blocks[0].lines[i]
+                .iter()
+                .map(|w| w.text.clone())
+                .collect()
+        };
+        // One word replaced in place, with the line break of the hyphenated name kept.
+        let p = fix("ASK WAGURI-SAN HOW");
+        assert_eq!(line(&p, 0), ["ASK", "WAGURI-"]);
+        assert_eq!(line(&p, 1), ["SAN", "HOW"]);
+        assert_eq!(p.blocks[0].lines[1][1].area, [0.22, 0.13, 0.1, 0.02]);
+        assert!(p.blocks[0].edited && !p.blocks[1].edited);
+        let p = fix("ASK KAORUKO-SAN NOW");
+        assert_eq!(line(&p, 0), ["ASK", "KAORUKO-"]);
+        assert_eq!(line(&p, 1), ["SAN", "NOW"]);
+        // A word split in two shares the old place.
+        let p = fix("ASK WAGURI-SAN NO W");
+        assert_eq!(line(&p, 1), ["SAN", "NO", "W"]);
+        let [a, b] = [&p.blocks[0].lines[1][1].area, &p.blocks[0].lines[1][2].area];
+        assert!(a[0] >= 0.21 && a[0] < b[0] && b[0] + b[2] <= 0.3201);
+        assert_eq!(
+            fix("ASK WAGURI-SAN RIGHT NOW").text(),
+            "ASK WAGURI-SAN RIGHT NOW\nNO!"
+        );
+        assert_eq!(
+            fix("PLEASE ASK WAGURI-SAN NOW").text(),
+            "PLEASE ASK WAGURI-SAN NOW\nNO!"
+        );
+        assert_eq!(fix("NOW").text(), "NOW\nNO!");
+        assert_eq!(
+            fix("something else entirely, much longer").text(),
+            "something else entirely, much longer\nNO!"
+        );
+        assert_eq!(fix(" ").text(), "NO!");
+    }
+
+    #[test]
+    fn typed_text_survives_recognition_and_updates_quotes() {
+        let dir = tempfile::tempdir().unwrap();
+        let layer = Lettering::new(dir.path(), "abc");
+        let bubble = [[0.4, 0.4, 0.1, 0.1]];
+        layer.correct(0, &bubble, "...HUH? WHAT NOW").unwrap();
+        assert_eq!(layer.correctable(0, &bubble), "...HUH? WHAT NOW");
+        assert!(!layer.has(0, "eng"));
+        let found = layer.find(1, "huh");
+        assert_eq!((found.total, found.skipped), (1, 1));
+
+        let mut again = Arc::into_inner(page()).unwrap();
+        again.blocks.push(Block {
+            lines: vec![vec![Word {
+                text: "HUN2".into(),
+                area: [0.42, 0.41, 0.05, 0.02],
+            }]],
+            edited: false,
+        });
+        again.keep_edits(&layer.page(0).unwrap());
+        assert_eq!(again.text(), "ASK WAGURI-SAN NOW\nNO!\n...HUH? WHAT NOW");
+        layer.save(0, again).unwrap();
+
+        let now = [[0.22, 0.13, 0.1, 0.02]];
+        layer.correct(0, &now, "HOW").unwrap();
+        let reopened = Lettering::new(dir.path(), "abc");
+        assert_eq!(reopened.quote(0, &now), "HOW");
+        let all = at([60., 110., 60., 110.]).unwrap().area;
+        assert_eq!(reopened.quote(0, &all), "ASK WAGURI-SAN HOW");
     }
 
     #[test]
