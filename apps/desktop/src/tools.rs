@@ -27,6 +27,9 @@ pub struct Tools {
     pub hits: Matches,
     pub message: String,
     pub definition: String,
+    /// Highlights and selection of the page as readable text, by range.
+    pub copies: Vec<(i32, i32, String)>,
+    pub copied: bool,
     pub preview: Vec<[f32; 4]>,
     pub dragging: bool,
     pub pick: Option<[f32; 4]>,
@@ -53,6 +56,8 @@ impl Tools {
             hits: Matches::default(),
             message: String::new(),
             definition: String::new(),
+            copies: Vec::new(),
+            copied: false,
             preview: Vec::new(),
             dragging: false,
             pick: None,
@@ -71,6 +76,7 @@ impl Tools {
     pub fn edit(&mut self, mark: Mark, index: Option<usize>) {
         self.note = TextEdit::new(mark.note.clone());
         self.editing = index;
+        self.copied = false;
         self.draft = Some(mark);
     }
 }
@@ -215,6 +221,38 @@ impl State {
         };
         l.tools.edit(mark, index);
         self.reading_panel(Panel::Note, tx);
+    }
+    /// Copy the selected text or the open highlight to the system clipboard.
+    pub fn copy_text(&mut self, tx: &mut Tx) {
+        let Some(l) = self.layout_mut() else { return };
+        let text = l.tools.draft.as_ref().filter(|_| l.tools.popup).map(|m| {
+            l.tools
+                .copies
+                .iter()
+                .find(|c| !l.fixed && (c.0, c.1) == (m.start, m.end))
+                .map(|c| c.2.clone())
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| m.quote.split_whitespace().collect::<Vec<_>>().join(" "))
+        });
+        let Some(text) = text.filter(|t| !t.is_empty()) else {
+            tx.announce("Select text to copy", LiveRegion::Polite);
+            return;
+        };
+        tx.copy_then(text, |s: &mut Self, result, tx| {
+            let copied = result.is_ok();
+            if let Some(l) = s.layout_mut() {
+                l.tools.copied = copied;
+            }
+            tx.announce(
+                if copied {
+                    "Text copied"
+                } else {
+                    "Unable to copy the text"
+                },
+                LiveRegion::Polite,
+            );
+            tx.instant();
+        });
     }
     /// Open the text under the selection for correction, or an empty field where
     /// recognition found nothing.

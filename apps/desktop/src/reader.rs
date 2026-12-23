@@ -778,6 +778,7 @@ impl State {
                     tx.focus("book-page", true);
                     tx.instant();
                 }
+                Key::Command('c') if panel == Panel::Text => self.copy_text(tx),
                 Key::Delete if l.tools.popup => self.delete_active(tx),
                 Key::Function(10) if panel == Panel::Text && tx.mods().shift => l.cycle_visible(tx),
                 Key::ContextMenu if panel == Panel::Text => l.cycle_visible(tx),

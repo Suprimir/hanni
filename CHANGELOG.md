@@ -6,6 +6,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Copy selected text or an open highlight with **Ctrl+C** or **Copy**, in books,
+  PDFs and recognized comics, and paste it in any other application.
+
 ## [0.13.0-alpha.2] - 2026-12-22
 
 ### Added

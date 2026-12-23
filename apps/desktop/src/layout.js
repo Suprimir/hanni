@@ -52,6 +52,14 @@
     }
     return boxes;
   }
+  // Text as the page shows it: collapsed whitespace and a break between paragraphs.
+  function plain(range){
+    const s=getSelection();
+    s.removeAllRanges();s.addRange(range);
+    const text=s.toString();
+    s.removeAllRanges();
+    return text.trim();
+  }
   const boxes=lineBoxes(selection && span(selection[0],selection[1]));
   if(q.op==='preview' && !q.countOnly){
     return {boxes,selection};
@@ -173,20 +181,21 @@
     }
   }
   // CSS Highlights leave the publisher DOM, pagination and offsets intact.
-  const ranges=[];
+  const ranges=[],copies=[];
   const marked=[[],[],[],[],[],[]];
   for(const [start,end,color] of q.marks||[]){
     const r=span(start,end);
     if(r && marked[color]){
       marked[color].push(r);
       const lines=color===5?[]:lineBoxes(r);
-      if(lines.length)ranges.push([start,end,lines]);
+      if(lines.length){ranges.push([start,end,lines]);copies.push([start,end,plain(r)]);}
     }
   }
   CSS.highlights.clear();
   for(let i=1;i<marked.length;i++)if(marked[i].length)
     CSS.highlights.set('hanni'+i,new Highlight(...marked[i]));
+  if(selection)copies.push([selection[0],selection[1],plain(span(selection[0],selection[1]))]);
   const remaining=body.textContent.slice(Math.max(0,anchor)).trim().split(/\s+/u).filter(Boolean).length;
-  return {visible:ranges,boxes,selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
+  return {visible:ranges,copies,boxes,selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
           page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
 })
