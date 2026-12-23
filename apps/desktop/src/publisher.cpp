@@ -190,14 +190,19 @@ class Renderer : public QObject {
     QTimer watchdog;
 
     void fail() { QCoreApplication::exit(4); }
-    void paint() {
+    void paint(int retries = 60) {
+        command["settled"] = !retries;
         auto json = QJsonDocument(command).toJson(QJsonDocument::Compact);
         view.page()->runJavaScript(
             script + "(" + QString::fromUtf8(json) + ")", QWebEngineScript::ApplicationWorld,
-            [this](const QVariant &answer) {
+            [this, retries](const QVariant &answer) {
                 const auto report = QJsonDocument::fromVariant(answer);
                 if (!report.isObject()) {
                     fail();
+                    return;
+                }
+                if (report.object().contains("resizing")) {
+                    QTimer::singleShot(16, this, [this, retries] { paint(retries - 1); });
                     return;
                 }
                 auto bytes = report.toJson(QJsonDocument::Compact);

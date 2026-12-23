@@ -346,6 +346,7 @@ impl State {
     }
     pub fn save_mark(&mut self, tx: &mut Tx) {
         let Some(l) = self.layout_mut() else { return };
+        let from_page = l.tools.popup;
         let Some(mut mark) = l.tools.draft.clone() else {
             return;
         };
@@ -371,7 +372,13 @@ impl State {
         {
             r.error = None;
         }
-        self.reading_panel(Panel::Text, tx);
+        if from_page && self.reader.as_ref().is_some_and(|r| r.page_active()) {
+            // Highlighting keeps the panel beside the page.
+            tx.focus("book-page", true);
+            tx.instant();
+        } else {
+            self.reading_panel(Panel::Text, tx);
+        }
         tx.announce("Saved to notebook", LiveRegion::Polite);
     }
     pub fn delete_active(&mut self, tx: &mut Tx) {
@@ -400,7 +407,10 @@ impl State {
         }
         l.request("refresh", 0);
         self.sync_notes();
-        let reading = self.reader.as_ref().is_some_and(|r| r.panel == Panel::Text);
+        let reading = self
+            .reader
+            .as_ref()
+            .is_some_and(|r| r.panel != Panel::Notebook);
         tx.focus(
             if reading {
                 "book-page"
@@ -441,7 +451,11 @@ impl State {
         };
         l.tools.flash = hit.then(|| mark.clone());
         l.request("layout", 0);
-        self.reading_panel(Panel::Text, tx);
+        if self.reader.as_ref().is_some_and(|r| r.side.get()) {
+            tx.instant();
+        } else {
+            self.reading_panel(Panel::Text, tx);
+        }
     }
     pub fn highlight_hit(&mut self, index: usize, tx: &mut Tx) {
         self.go_mark(index, true, tx);

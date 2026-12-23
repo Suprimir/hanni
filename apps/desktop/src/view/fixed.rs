@@ -35,7 +35,7 @@ pub(super) fn controls(l: &Layout, p: Theme) -> El {
             .child(label("+", 20., p.ink)),
         )
 }
-pub(super) fn settings(l: &Layout, p: Theme, width: f32) -> El {
+pub(super) fn settings(l: &Layout, p: Theme, width: f32, side: bool) -> El {
     let mut list = col()
         .w((width - 32.).min(480.))
         .gap(14.)
@@ -45,7 +45,8 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32) -> El {
             24.,
             p,
         ))
-        .child(controls(l, p));
+        // Beside the page, the toolbar already shows them.
+        .children((!side).then(|| controls(l, p)));
     if l.comic {
         list = list.child(label("Reading direction", 15., p.soft));
         for (key, name, rtl) in [
@@ -103,7 +104,11 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32) -> El {
                         l.set(3, mode)
                     }
                 }
-                s.reading_panel(crate::reader::Panel::Text, tx);
+                if s.reader.as_ref().is_some_and(|r| r.side.get()) {
+                    tx.instant();
+                } else {
+                    s.reading_panel(crate::reader::Panel::Text, tx);
+                }
             })
             .description(if selected {
                 "Selected"
@@ -120,12 +125,9 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32) -> El {
     };
     list = list
         .child(text(help).wrap_anywhere().w_full().color(p.soft))
-        .child(primary(
-            "resume-reading",
-            "Return to book",
-            p,
-            State::reading_back,
-        ));
+        .children(
+            (!side).then(|| primary("resume-reading", "Return to book", p, State::reading_back)),
+        );
     col()
         .grow(1.)
         .min_h(0.)
@@ -220,7 +222,7 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
     }
     col()
         .key("reading-contents")
-        .on_escape(State::reading_back)
+        .on_escape(State::panel_escape)
         .grow(1.)
         .min_h(0.)
         .w_full()

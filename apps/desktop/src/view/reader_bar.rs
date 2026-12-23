@@ -102,7 +102,7 @@ pub(super) fn tools(bar: El, r: &Reader, p: Theme, available: f32) -> El {
     };
     let mut bar = bar.gap(if available > 420. { 6. } else { 0. });
     if let Some(l) = &r.layout {
-        if !l.history.is_empty() && r.panel == Panel::Text {
+        if !l.history.is_empty() && r.page_active() {
             bar = bar.child(
                 action("history", "Back", p, |s, _| {
                     if let Some(l) = s.layout_mut() {
@@ -113,7 +113,7 @@ pub(super) fn tools(bar: El, r: &Reader, p: Theme, available: f32) -> El {
             )
         }
         // Whatever comes and goes stays on the left, so the rest never moves.
-        if l.fixed && r.panel == Panel::Text && available > 620. {
+        if l.fixed && r.page_active() && available > 620. {
             bar = bar.child(super::fixed::controls(l, p));
         }
         bar = bar.child(tool(
@@ -220,12 +220,7 @@ pub(super) fn tools(bar: El, r: &Reader, p: Theme, available: f32) -> El {
                 named,
             },
             p,
-            |s, tx| {
-                if s.reader.as_ref().is_some_and(|r| r.panel != Panel::Text) {
-                    s.reading_panel(Panel::Text, tx)
-                }
-                s.full_reading(tx)
-            },
+            State::full_reading,
         ));
     }
     bar

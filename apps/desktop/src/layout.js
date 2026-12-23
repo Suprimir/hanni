@@ -3,6 +3,9 @@
 (q => {
   const root = document.documentElement, body = document.body;
   const w = innerWidth, h = innerHeight;
+  // The page learns its new size after the view. Measuring before that keeps the
+  // margins and columns of the old one.
+  if(q.w && !q.settled && (w!==q.w || h!==q.h)) return {resizing:true};
   const nodes = [];
   let length = 0;
   const walker = document.createTreeWalker(body,NodeFilter.SHOW_TEXT);

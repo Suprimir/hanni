@@ -3,6 +3,9 @@ use crate::reader::{Panel, Reader, Request};
 use hanni_desktop::catalog::reading::{AUTO_THEME, Block, page_theme};
 use std::sync::atomic::Ordering;
 
+/// Narrower windows show a panel instead of the page.
+const SIDE_FROM: f32 = 900.;
+
 fn contents(r: &Reader, p: Theme, width: f32) -> El {
     if let Some(l) = &r.layout
         && l.fixed
@@ -379,8 +382,11 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
             .w_full()
             .h_full()
             .fill(p.paper)
-            .child(rendered(l, p, width));
+            .child(rendered(l, p, width, false));
     }
+    let side = r.layout.is_some() && width >= SIDE_FROM;
+    r.side.set(side);
+    let beside = side && r.panel != Panel::Text;
     let mut layer = Vec::new();
     let mut bar = row()
         .w_full()
@@ -390,17 +396,25 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
         .gap(6.)
         .child(action(
             "reader-back",
-            if r.panel == Panel::Text {
+            if r.page_active() {
                 "‹ Library"
             } else {
                 "‹ Book"
             },
             p,
-            State::reading_back,
+            |s, tx| {
+                if s.reader
+                    .as_ref()
+                    .is_some_and(|r| r.panel != Panel::Text && r.page_active())
+                {
+                    s.reading_panel(Panel::Text, tx)
+                }
+                s.reading_back(tx)
+            },
         ));
     bar = bar.child(label(&r.title, 15., p.soft).grow(1.).shrink().min_w(0.));
     let mut header = col().w_full();
-    if r.panel == Panel::Text && r.files.len() > 1 {
+    if r.page_active() && r.files.len() > 1 {
         let options = r.files.iter().enumerate().map(|(i, file)| {
             let kind = if file.original {
                 "Original".into()
@@ -425,8 +439,8 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
         }
     }
     // While a note is being written, only its own buttons can leave it.
-    if r.panel == Panel::Text || r.layout.as_ref().is_none_or(|l| l.tools.draft.is_none()) {
-        let picker = r.panel == Panel::Text && r.files.len() > 1;
+    if r.page_active() || r.layout.as_ref().is_none_or(|l| l.tools.draft.is_none()) {
+        let picker = r.page_active() && r.files.len() > 1;
         let available = width - if picker { 100. } else { 0. };
         bar = super::reader_bar::tools(bar, r, p, available);
     }
@@ -439,34 +453,94 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
     if let Some(error) = r.error {
         root = root.child(label(error, 14., p.rust))
     }
-    root.child(match r.panel {
+    let room = if beside {
+        (width * 0.32).clamp(380., 420.)
+    } else {
+        width
+    };
+    let page = || match &r.layout {
+        Some(l) => rendered(
+            l,
+            p,
+            width - if beside { room + 1. } else { 0. },
+            r.writing(),
+        ),
+        None => passage(s, r, p, width, height),
+    };
+    let panel = match r.panel {
+        Panel::Text => None,
         panel @ (Panel::Notebook
         | Panel::Note
         | Panel::Correct
         | Panel::Find
-        | Panel::Dictionary) => super::tools::view(r.layout.as_ref().unwrap(), p, width, panel),
-        Panel::Contents => contents(r, p, width),
-        Panel::Appearance => {
-            if let Some(l) = &r.layout {
-                settings(l, p, width)
-            } else {
-                appearance(r, p, width)
-            }
-        }
-        Panel::Text => {
-            if let Some(l) = &r.layout {
-                rendered(l, p, width)
-            } else {
-                passage(s, r, p, width, height)
-            }
-        }
+        | Panel::Dictionary) => Some(super::tools::view(
+            r.layout.as_ref().unwrap(),
+            p,
+            room,
+            panel,
+        )),
+        Panel::Contents => Some(contents(r, p, room)),
+        Panel::Appearance => Some(match &r.layout {
+            Some(l) => settings(l, p, room, side),
+            None => appearance(r, p, room),
+        }),
+    };
+    // The book takes its new width at once; only the panel slides, over the page.
+    root.child(match panel {
+        panel if side => row()
+            .key("reader-row")
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            // Until the panel arrives, its place still looks like the page. Always here,
+            // behind the page, so it never has to appear.
+            .children(r.layout.as_ref().map(|l| {
+                col()
+                    .key("reader-behind")
+                    .absolute(0., 0.)
+                    .w_full()
+                    .h_full()
+                    .child(el().w_full().grow(1.).fill(Color::srgb(l.backdrop)))
+                    .child(el().h(53.))
+            }))
+            .child(
+                col()
+                    .key("reader-page")
+                    .frame_motion(rune::Anim::INSTANT)
+                    .grow(1.)
+                    .min_w(0.)
+                    .h_full()
+                    .child(page()),
+            )
+            .children(panel.map(|panel| {
+                col()
+                    .key("reader-side")
+                    .role("complementary")
+                    .label("Reading panel")
+                    .w(room + 1.)
+                    .h_full()
+                    .fill(p.paper)
+                    .transition(rune::Transition::move_edge(rune::Edge::Trailing).fade_last(0.01))
+                    .child(panel)
+                    .child(el().absolute(0., 0.).w(1.).h_full().fill(p.line))
+                    .child(
+                        button("close-panel", "Close panel", p, State::panel_escape)
+                            .help("Close · Escape")
+                            .absolute(room - 46., 10.)
+                            .w(36.)
+                            .px(0.)
+                            .child(rune::icon(&rune_kit::glyphs::CLOSE, 16.).color(p.soft)),
+                    )
+            })),
+        None => page(),
+        Some(panel) => panel,
     })
     .children(layer)
 }
 
-fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
+fn settings(l: &crate::publisher::Layout, p: Theme, width: f32, side: bool) -> El {
     if l.fixed {
-        return super::fixed::settings(l, p, width);
+        return super::fixed::settings(l, p, width, side);
     }
     let mut body = col()
         .w((width - 28.).min(480.))
@@ -567,12 +641,9 @@ fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             body = body.child(label(title, 14., p.soft)).child(group)
         }
     }
-    body = body.child(primary(
-        "resume-reading",
-        "Return to book",
-        p,
-        State::reading_back,
-    ));
+    body = body.children(
+        (!side).then(|| primary("resume-reading", "Return to book", p, State::reading_back)),
+    );
     col()
         .key("reading-style")
         .grow(1.)
@@ -594,9 +665,10 @@ pub(super) fn recognize_label(l: &crate::publisher::Layout) -> &'static str {
     }
 }
 
-fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
+fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -> El {
     let mut surface = col()
         .key("book-page")
+        .frame_motion(rune::Anim::INSTANT)
         .grow(1.)
         .min_h(0.)
         .w_full()
@@ -643,7 +715,10 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 tx.instant()
             }
         })
-        .on_drag(|s: &mut State, d, tx| {
+        .on_drag(move |s: &mut State, d, tx| {
+            if writing {
+                return;
+            }
             let Some(l) = s.layout_mut() else { return };
             if l.comic {
                 // Moving the mouse while reading must not mark the art. Text responds to
@@ -667,15 +742,17 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             }
             tx.instant();
         })
-        .on_secondary_press_local(|s: &mut State, at, _| {
-            if let Some(l) = s.layout_mut()
+        .on_secondary_press_local(move |s: &mut State, at, _| {
+            if !writing
+                && let Some(l) = s.layout_mut()
                 && !l.comic
             {
                 l.select([at.x, at.y, at.x, at.y])
             }
         })
-        .on_press(|s: &mut State, tx: &mut Tx| {
-            if let Some(at) = tx.press_point()
+        .on_press(move |s: &mut State, tx: &mut Tx| {
+            if !writing
+                && let Some(at) = tx.press_point()
                 && let Some(l) = s.layout_mut()
             {
                 let text = l.comic && !tx.mods().cmd && l.lettering.at(at.x, at.y);
@@ -702,9 +779,20 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
             }
         });
     if let Some(frame) = &l.pixels {
+        // Until the page is drawn again for a new width, keep the old one at its size
+        // instead of scaling the text.
+        let [w, h] = l.frame.map(|v| v as f32);
+        let leaf = if l.frame == l.size || w == 0. {
+            el().w_full().h_full()
+        } else if l.fixed {
+            surface = surface.fill(Color::srgb(l.backdrop));
+            el().absolute((l.size[0] as f32 - w) / 2., 0.).size(w, h)
+        } else {
+            surface = surface.fill(Color::srgb(l.backdrop));
+            el().absolute(0., 0.).size(w, h)
+        };
         surface = surface.child(
-            el().w_full()
-                .h_full()
+            leaf.frame_motion(rune::Anim::INSTANT)
                 .key(format!("leaf-{}-{}", l.section(), l.page))
                 .pixels_fit(frame, SurfaceFit::Fit)
                 .transition(rune::Transition::opacity()),
@@ -868,6 +956,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         }))
     }
     col()
+        .frame_motion(rune::Anim::INSTANT)
         .grow(1.)
         .w_full()
         .min_h(0.)
