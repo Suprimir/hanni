@@ -704,7 +704,7 @@ impl State {
                 if r.layout.as_ref().is_some_and(|l| l.fixed) {
                     "fit-page"
                 } else if r.layout.is_some() {
-                    "original"
+                    "custom"
                 } else {
                     "font-larger"
                 },

@@ -11,6 +11,21 @@ Notable changes to Hanni are recorded here. This file follows
 - Copy selected text or an open highlight with **Ctrl+C** or **Copy**, in books,
   PDFs and recognized comics, and paste it in any other application.
 
+### Changed
+
+- Find your way in the reader with icons, tooltips with shortcuts and a visible
+  **Find** button. The toolbar stays in place while a panel is open and marks it.
+- See both page modes of a PDF or comic, with the current one marked, instead of
+  a button that only named the other one.
+- Choose **Personal** or **Publisher** under **Aa Style** or with **Ctrl+D**; the
+  separate toolbar button is gone.
+
+### Fixed
+
+- Name the book design correctly in reading settings. **Personal** and
+  **Publisher** were swapped.
+- Leave Find, Dictionary and Pages with a single **Escape** from a text field.
+
 ## [0.13.0-alpha.2] - 2026-12-22
 
 ### Added

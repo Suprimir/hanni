@@ -21,6 +21,7 @@ pub(super) fn controls(l: &Layout, p: Theme) -> El {
                     zoom(l, -25)
                 }
             })
+            .help("Zoom out · Ctrl −")
             .child(label("−", 20., p.ink)),
         )
         .child(label(mode, 14., p.ink))
@@ -30,6 +31,7 @@ pub(super) fn controls(l: &Layout, p: Theme) -> El {
                     zoom(l, 25)
                 }
             })
+            .help("Zoom in · Ctrl +")
             .child(label("+", 20., p.ink)),
         )
 }
@@ -218,6 +220,7 @@ pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
     }
     col()
         .key("reading-contents")
+        .on_escape(State::reading_back)
         .grow(1.)
         .min_h(0.)
         .w_full()

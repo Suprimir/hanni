@@ -287,13 +287,13 @@ beside the desktop binary with the corresponding system libraries installed
 
 Select **Read in Hanni** or press **Ctrl+R**. TXT editions use their
 generated EPUB when available and otherwise open directly. The reader displays the book in
-the library window. Switch between **Publisher** and **Personal** with
-the toolbar or **Ctrl+D**. Both designs share the same text position.
+the library window. Switch between **Publisher** and **Personal** under
+**Aa Style** or with **Ctrl+D**. Both designs share the same text position.
 The original EPUB is never rewritten.
 
 New reflowable books start in **Personal** with **Page theme → Auto**.
 Auto follows Hanni's appearance, using Paper in light mode and Night in
-dark mode. Choose **Paper**, **Sepia** or **Night** under **Aa** to keep
+dark mode. Choose **Paper**, **Sepia** or **Night** under **Aa Style** to keep
 that page color for this file. Choosing a page theme switches to Personal.
 **Publisher** uses the book's own styling, which may include a white page.
 Saved choices are preserved. PDF and comic pages keep their original colors.
@@ -303,7 +303,11 @@ format. Open that list to choose another file without returning to the library.
 The menu identifies the original and numbered copies by size. Each distinct
 file keeps its own reading position and notes.
 
-- **Aa** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
+- The toolbar has **Find**, **Contents**, **Bookmark**, **Tools**, **Aa Style** and
+  **Full screen**. Rest the pointer on a button to see what it does and its
+  shortcut. An open panel stays marked; press its button again to return to
+  the book. Narrow windows show only the icons.
+- **Aa Style** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
   margins, size, typeface, page theme, line height and letter spacing.
   Text adjustments switch to Personal. Ctrl++ and Ctrl+- change text size.
 - **Ctrl+P** switches between pages and scrolling. Use Left/Right or Page

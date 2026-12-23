@@ -400,126 +400,35 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
         ));
     bar = bar.child(label(&r.title, 15., p.soft).grow(1.).shrink().min_w(0.));
     let mut header = col().w_full();
-    if r.panel == Panel::Text {
-        if r.files.len() > 1 {
-            let options = r.files.iter().enumerate().map(|(i, file)| {
-                let kind = if file.original {
-                    "Original".into()
-                } else {
-                    format!("Copy {i}")
-                };
-                rune_kit::SelectOption::new(&file.id, file.format.to_uppercase())
-                    .detail(format!("{kind} · {}", super::studio::size(file.size)))
-            });
-            let picker = rune_kit::Select::options("reader-format", options)
-                .label("Reading format")
-                .help("Switch reading format")
-                .current(Some(&r.selected))
-                .menu_width(248.)
-                .open_state(&s.format_picker, |s: &mut State| &mut s.format_picker)
-                .on_choose(|s: &mut State, id, tx| s.switch_format(id, tx))
-                .build(&Kit::neutral(p.dark), &mut layer);
-            bar = bar.child(picker);
-            if width < 600. && r.layout.is_some() {
-                header = header.child(bar);
-                bar = row().w_full().h(44.).center_y().justify_center().gap(6.);
-            }
+    if r.panel == Panel::Text && r.files.len() > 1 {
+        let options = r.files.iter().enumerate().map(|(i, file)| {
+            let kind = if file.original {
+                "Original".into()
+            } else {
+                format!("Copy {i}")
+            };
+            rune_kit::SelectOption::new(&file.id, file.format.to_uppercase())
+                .detail(format!("{kind} · {}", super::studio::size(file.size)))
+        });
+        let picker = rune_kit::Select::options("reader-format", options)
+            .label("Reading format")
+            .help("Switch reading format")
+            .current(Some(&r.selected))
+            .menu_width(248.)
+            .open_state(&s.format_picker, |s: &mut State| &mut s.format_picker)
+            .on_choose(|s: &mut State, id, tx| s.switch_format(id, tx))
+            .build(&Kit::neutral(p.dark), &mut layer);
+        bar = bar.child(picker);
+        if width < 600. && r.layout.is_some() {
+            header = header.child(bar);
+            bar = row().w_full().h(44.).center_y().justify_center().gap(6.);
         }
-        if let Some(l) = &r.layout {
-            let available = width - if r.files.len() > 1 { 100. } else { 0. };
-            if available > 640. {
-                bar = bar.child(
-                    action(
-                        "bookmark",
-                        if l.bookmark().is_some() {
-                            "Saved ✓"
-                        } else {
-                            "Bookmark"
-                        },
-                        p,
-                        State::bookmark,
-                    )
-                    .description("Toggle bookmark · Ctrl B"),
-                );
-            }
-            bar = bar.child(
-                action("reader-tools", "Tools", p, |s, tx| {
-                    s.reading_panel(Panel::Notebook, tx)
-                })
-                .description(if l.comic {
-                    "Notes, search and dictionary · Ctrl L"
-                } else {
-                    "Notebook, search and dictionary · Ctrl L"
-                }),
-            );
-            if !l.history.is_empty() {
-                bar = bar.child(action("history", "Back", p, |s, _| {
-                    if let Some(l) = s.layout_mut() {
-                        l.back()
-                    }
-                }))
-            }
-            if l.fixed && available > 790. {
-                bar = bar.child(super::fixed::controls(l, p));
-            }
-            if !l.fixed && available > 790. {
-                bar = bar.child(
-                    action(
-                        "design",
-                        if l.pos[2] == 1 {
-                            "Publisher"
-                        } else {
-                            "Personal"
-                        },
-                        p,
-                        |s, _| {
-                            if let Some(l) = s.layout_mut() {
-                                l.set(2, 1 - l.pos[2])
-                            }
-                        },
-                    )
-                    .description("Toggle book design · Ctrl D"),
-                );
-            }
-            bar = bar.child(
-                action(
-                    "full",
-                    if available > 530. {
-                        "Full screen"
-                    } else {
-                        "⛶"
-                    },
-                    p,
-                    State::full_reading,
-                )
-                .description("Full screen · F11 or Escape to exit"),
-            );
-        }
-        bar = bar
-            .child(action(
-                "reader-toc",
-                if r.layout.as_ref().is_some_and(|l| l.fixed) {
-                    "Pages"
-                } else {
-                    "Contents"
-                },
-                p,
-                |s, tx| s.reading_panel(Panel::Contents, tx),
-            ))
-            .child(
-                button("reader-style", "Reading settings", p, |s, tx| {
-                    s.reading_panel(Panel::Appearance, tx)
-                })
-                .child(heading(
-                    if r.layout.as_ref().is_some_and(|l| l.fixed) {
-                        "View"
-                    } else {
-                        "Aa"
-                    },
-                    18.,
-                    p,
-                )),
-            );
+    }
+    // While a note is being written, only its own buttons can leave it.
+    if r.panel == Panel::Text || r.layout.as_ref().is_none_or(|l| l.tools.draft.is_none()) {
+        let picker = r.panel == Panel::Text && r.files.len() > 1;
+        let available = width - if picker { 100. } else { 0. };
+        bar = super::reader_bar::tools(bar, r, p, available);
     }
     let mut root = col()
         .w_full()
@@ -568,7 +477,7 @@ fn settings(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         (
             2,
             "Book design",
-            &[("original", "Publisher"), ("custom", "Personal")][..],
+            &[("custom", "Personal"), ("original", "Publisher")][..],
         ),
         (
             3,
@@ -907,24 +816,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
         format!("{} / {}", l.page, l.count)
     };
     if l.fixed && width > 670. {
-        footer = footer.child(action(
-            "pdf-mode",
-            if l.comic && l.pos[3] == 1 {
-                "Vertical"
-            } else if l.comic {
-                "Pages"
-            } else if l.pos[3] == 1 {
-                "Fit width"
-            } else {
-                "Fit page"
-            },
-            p,
-            |s, _| {
-                if let Some(l) = s.layout_mut() {
-                    l.set(3, 1 - l.pos[3])
-                }
-            },
-        ));
+        footer = footer.child(super::reader_bar::modes(l, p));
         if l.pos[4] > 100 {
             for (id, name, dx) in [
                 ("pan-left", "Pan left", -160),
@@ -948,7 +840,8 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
                 p,
                 State::recognize_text,
             )
-            .description("Select, highlight and look up text · Ctrl R")
+            .help("Select, copy, highlight and look up text · Ctrl R")
+            .description("Select, copy, highlight and look up text")
         });
     }
     footer = footer.child(
