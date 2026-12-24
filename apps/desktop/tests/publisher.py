@@ -200,9 +200,10 @@ def check_place(binary):
     with opened() as reading, opened() as again:
         for pages in (0, 1):
             here, image = viewport(reading, pages=pages)
+            # A quarter of a screen lands on every place where the page number changes.
             while not here["bottom"]:
                 here, image = viewport(reading, "turn" if pages else "scroll", pages=pages,
-                                       delta=1 if pages else 137)
+                                       delta=1 if pages else 82)
                 place = dict(anchor=here["anchor"], shift=here["shift"], pages=pages)
                 viewport(again, "start", pages=pages)
                 back, same = viewport(again, **place)

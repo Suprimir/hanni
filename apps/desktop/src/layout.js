@@ -111,7 +111,8 @@
   if(q.countOnly) return {count};
   const clamp = n => Math.min(end,Math.max(0,n));
   const axis = rect => pages ? rect.left + scrollX : rect.top + scrollY;
-  const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : n;
+  // Whole pixels: a fraction less than before would already count as the previous page.
+  const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : Math.round(n);
   const range = document.createRange();
   const PICTURE = 1500000000, pictures = Array.from(document.querySelectorAll('img,svg'));
   function box(offset) {
