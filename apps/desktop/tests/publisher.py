@@ -158,6 +158,10 @@ def check_layout(binary):
         assert "Line040" in jumped["text"]
         last, _ = viewport(proc, "last")
         assert last["page"] == last["count"] and "Line079" in last["text"], last
+        # The progress bar and the page it opens agree.
+        for page in (1, 2, last["count"]):
+            there, _ = viewport(proc, "jump", delta=round(page / last["count"] * 10000 - .5))
+            assert there["page"] == page, (page, there["page"])
         start, _ = viewport(proc, "start", pages=0)
         scrolled, dark = viewport(proc, "scroll", pages=0, delta=320, theme=2)
         assert scrolled["anchor"] > start["anchor"]

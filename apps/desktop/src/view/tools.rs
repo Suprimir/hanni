@@ -65,43 +65,18 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
         .gap(12.)
         .py(16.)
         .child(heading("Reading tools", 25., p))
-        .child(if l.comic {
-            row()
-                .gap(6.)
-                .child(primary("tools-note", "Add page note", p, |s, tx| {
-                    s.edit_mark(None, tx)
-                }))
-                .child(action("tools-find", "Find", p, |s, tx| {
-                    s.reading_panel(Panel::Find, tx)
-                }))
-                .child(action("tools-dict", "Dictionary", p, |s, tx| {
-                    s.reading_panel(Panel::Dictionary, tx)
-                }))
-        } else {
-            row()
-                .gap(6.)
-                .child(primary("tools-find", "Find", p, |s, tx| {
-                    s.reading_panel(Panel::Find, tx)
-                }))
-                .child(action("tools-dict", "Dictionary", p, |s, tx| {
-                    s.reading_panel(Panel::Dictionary, tx)
-                }))
-                .child(action("tools-note", "Add note", p, |s, tx| {
-                    s.edit_mark(None, tx)
-                }))
-        })
         .child(
-            action(
-                "tools-bookmark",
-                if l.bookmark().is_some() {
-                    "Remove bookmark"
-                } else {
-                    "Bookmark this page"
-                },
-                p,
-                State::bookmark,
-            )
-            .border(1., p.line),
+            row()
+                .gap(6.)
+                .child(primary(
+                    "tools-note",
+                    if l.comic { "Add page note" } else { "Add note" },
+                    p,
+                    |s, tx| s.edit_mark(None, tx),
+                ))
+                .child(action("tools-dict", "Dictionary", p, |s, tx| {
+                    s.reading_panel(Panel::Dictionary, tx)
+                })),
         )
         .children(l.comic.then(|| {
             col()

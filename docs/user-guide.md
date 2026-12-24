@@ -194,7 +194,7 @@ scan of the archive.
   The reader remembers direction, layout, zoom and position per edition.
 - **Recognize text** (Ctrl+R while reading) reads the pages in view with the
   [optional OCR add-on](#optional-ocr-add-on) and briefly outlines what it
-  found. Click a bubble to take all its text, or drag over some of the words, to
+  found, with a hint on how to select it. Click a bubble to take all its text, or drag over some of the words, to
   highlight, annotate, copy (Ctrl+C) or look them up. Clicks elsewhere still turn the page.
   Choose the language of the comic in **Tools → OCR languages**; the default is
   used for every comic.
@@ -320,6 +320,10 @@ file keeps its own reading position and notes.
   view click the left or right side to turn. At a document boundary Hanni
   moves to the adjacent spine document. Chapter page counts depend on
   layout, and the book percentage is an estimate based on sections.
+- Move the pointer near the left or right edge of a paged view to show an arrow
+  that turns the page. In right-to-left comics the left one goes forward.
+- Click or drag the **progress bar** under the page to go to another part of the
+  book. The label shows where it leads; **Back** or Backspace returns.
 - **Contents** (Ctrl+T) jumps to a section. Ctrl+[ and Ctrl+] step through
   the contents, Home and End reach the book boundaries. Follow a link to
   another spine location and use Back or Backspace to return.

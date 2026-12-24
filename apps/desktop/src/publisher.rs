@@ -92,6 +92,10 @@ pub struct Layout {
     /// Set by a change that should carry the page to its new layout, not by a window resize.
     pub glide: bool,
     pub motion: Option<crate::motion::Motion>,
+    /// The pointer is close to the left or right edge of the page.
+    pub edge: Option<bool>,
+    /// Point of the progress bar under the pointer, from 0 to 1.
+    pub seek: Option<f32>,
     pub text: String,
     pub page: usize,
     pub count: usize,
@@ -131,6 +135,8 @@ impl Layout {
             backdrop: 0,
             glide: false,
             motion: None,
+            edge: None,
+            seek: None,
             text: String::new(),
             page: 1,
             count: 1,
@@ -225,6 +231,80 @@ impl Layout {
             format!("{} · {page}", self.sections[self.section()].2)
         }
     }
+    /// Whether there is anything before and after what is on screen.
+    pub fn around(&self) -> (bool, bool) {
+        let path = &self.sections[self.section()].0;
+        if self.fixed {
+            let strip = self.comic && self.pos[3] == 0;
+            return (
+                self.section() > 0 || strip && !self.top,
+                if strip {
+                    !self.bottom
+                } else {
+                    self.last_displayed() + 1 < self.sections.len()
+                },
+            );
+        }
+        (
+            *path != self.sections[0].0 || !self.top,
+            *path != self.sections.last().unwrap().0 || !self.bottom,
+        )
+    }
+    /// Contents entries that share the document of this one, as a half-open range.
+    fn document(&self, index: usize) -> (usize, usize) {
+        let path = &self.sections[index].0;
+        let same = |s: &&Destination| s.0 == *path;
+        (
+            index - self.sections[..index].iter().rev().take_while(same).count(),
+            index + self.sections[index..].iter().take_while(same).count(),
+        )
+    }
+    /// How much of the book has been reached. Sections of a book count the same.
+    pub fn progress(&self) -> f32 {
+        let total = self.sections.len() as f32;
+        if self.fixed {
+            return (self.last_displayed() + 1) as f32 / total;
+        }
+        let (first, end) = self.document(self.section());
+        let read = self.page as f32 / self.count.max(1) as f32;
+        (first as f32 + (end - first) as f32 * read) / total
+    }
+    fn page_at(&self, share: f32) -> usize {
+        let total = self.sections.len();
+        ((share * total as f32).ceil() as usize).clamp(1, total) - 1
+    }
+    pub fn seek_label(&self, share: f32) -> String {
+        if self.fixed {
+            return format!(
+                "Page {} of {}",
+                self.page_at(share) + 1,
+                self.sections.len()
+            );
+        }
+        let index = self.page_at(share);
+        let percent = format!("{:.0}%", share * 100.);
+        // The place of each entry inside a shared document is not known until it is open.
+        match self.document(index) {
+            (first, end) if end - first == 1 => {
+                format!("{} · {percent}", self.sections[index].2)
+            }
+            _ => percent,
+        }
+    }
+    /// Go to a point of the progress bar. Back returns from it.
+    pub fn seek_to(&mut self, share: f32) {
+        let index = self.page_at(share);
+        self.history.push((self.pos[0], self.pos[1]));
+        if self.fixed {
+            self.visit(index, false);
+            return;
+        }
+        let (first, end) = self.document(index);
+        let inside = (share * self.sections.len() as f32 - first as f32) / (end - first) as f32;
+        self.pos[0] = first as i32;
+        self.pos[1] = -1;
+        self.request("jump", (inside.clamp(0., 1.) * 10000.).round() as i32);
+    }
     pub fn section(&self) -> usize {
         self.pos[0] as usize
     }
@@ -261,7 +341,7 @@ impl Layout {
             match (&mut self.pending, op) {
                 (Some((other, _)), "preview") if *other != "preview" => {}
                 (Some(("scroll", old)), "scroll") => *old = old.saturating_add(delta),
-                (Some(("start" | "last" | "link", _)), "layout") => {}
+                (Some(("start" | "last" | "link" | "jump", _)), "layout") => {}
                 _ => self.pending = Some((op, delta)),
             }
             return;
@@ -280,7 +360,7 @@ impl Layout {
             .filter(|(_, s)| s.0 == *path && !s.1.is_empty())
             .map(|(i, s)| (i, &s.1))
             .collect();
-        if matches!(op, "start" | "last" | "turn" | "scroll" | "link") {
+        if matches!(op, "start" | "last" | "turn" | "scroll" | "link" | "jump") {
             self.tools.flash = None
         }
         let mut marks: Vec<_> = self
@@ -568,7 +648,7 @@ fn render_frames(
             {
                 l.busy = false;
                 if msg["section"] == l.pos[0]
-                    && !matches!(l.pending, Some(("start" | "last" | "link", _)))
+                    && !matches!(l.pending, Some(("start" | "last" | "link" | "jump", _)))
                 {
                     if let Some(section) = info["section"].as_u64().map(|v| v as usize)
                         && section < l.sections.len()
@@ -986,6 +1066,92 @@ mod tests {
         ui.frame(0.);
         assert!(ui.find("reader-search").is_none());
         assert!(ui.find("save-mark").is_some());
+    }
+
+    #[test]
+    fn the_progress_bar_goes_where_its_label_says() {
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.size = [800, 600];
+        // The second document has two contents entries.
+        l.sections = [("a", "One"), ("b", "Two"), ("b", "Three"), ("c", "Four")]
+            .map(|(path, title)| (path.into(), String::new(), title.into()))
+            .to_vec();
+        l.pos[0] = 2;
+        (l.page, l.count) = (5, 10);
+        assert_eq!(l.progress(), 0.5);
+        assert_eq!(l.seek_label(0.2), "One · 20%");
+        assert_eq!(l.seek_label(0.6), "60%");
+        l.seek_to(0.5);
+        let msg = frames.try_iter().last().unwrap();
+        assert_eq!(
+            (&msg["op"], &msg["path"], &msg["delta"]),
+            (&json!("jump"), &json!("b"), &json!(5000))
+        );
+        // Both ends stay inside the book, and Back returns.
+        for (at, path) in [(0., "a"), (1., "c")] {
+            l.busy = false;
+            l.seek_to(at);
+            assert_eq!(frames.try_iter().last().unwrap()["path"], path);
+        }
+        assert_eq!(l.history[0].0, 2);
+        l.busy = false;
+        l.fixed = true;
+        l.seek_to(0.75);
+        assert_eq!(l.section(), 2);
+        assert_eq!(l.seek_label(0.75), "Page 3 of 4");
+    }
+
+    #[test]
+    fn arrows_appear_at_the_edges_and_follow_the_reading_direction() {
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        (l.fixed, l.comic) = (true, true);
+        l.sections = (0..5)
+            .map(|i| (i.to_string(), String::new(), String::new()))
+            .collect();
+        l.pos = [2, 1_000_000_000, 1, 1, 100, 0, 1, 0, 0, 0];
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1200., 760.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        frames.try_iter().count();
+        assert!(ui.find("edge-left").is_none());
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            l.busy = false;
+            l.pending = None;
+            l.edge = Some(false);
+        });
+        ui.frame(0.);
+        ui.frame(0.3);
+        // Manga advances to the left.
+        ui.click("edge-left");
+        assert_eq!(frames.try_iter().last().unwrap()["section"], 3);
+        ui.update(|s, _| s.layout_mut().unwrap().pos[0] = 4);
+        ui.frame(0.);
+        ui.frame(0.5);
+        ui.frame(0.5);
+        assert!(
+            ui.find("edge-left").is_none(),
+            "Nothing after the last page"
+        );
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            l.pos[3] = 0;
+            l.pos[0] = 2;
+        });
+        ui.frame(0.);
+        assert!(ui.find("edge-left").is_none(), "A strip has no sides");
     }
 
     #[test]

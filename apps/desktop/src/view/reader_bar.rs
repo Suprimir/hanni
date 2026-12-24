@@ -50,6 +50,8 @@ line_icon!(
     "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5ZM9 14.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5Z"
 );
 line_icon!(FULL, "full", "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5");
+line_icon!(LEFT, "left", "M14.5 5.5 8 12l6.5 6.5");
+line_icon!(RIGHT, "right", "M9.5 5.5 16 12l-6.5 6.5");
 line_icon!(PAGE, "page", "M6 3h12v18H6Z");
 line_icon!(
     SCROLL,
@@ -146,30 +148,27 @@ pub(super) fn tools(bar: El, r: &Reader, p: Theme, available: f32) -> El {
     });
     if let Some(l) = &r.layout {
         let saved = l.bookmark().is_some();
-        // The tools panel also has it.
-        if available > 380. {
-            bar = bar.child(
-                tool(
-                    "bookmark",
-                    if saved { &BOOKMARKED } else { &BOOKMARK },
-                    [
-                        "Bookmark",
-                        if saved {
-                            "Remove bookmark · Ctrl B"
-                        } else {
-                            "Bookmark this page · Ctrl B"
-                        },
-                    ],
-                    Look {
-                        active: saved,
-                        named,
+        bar = bar.child(
+            tool(
+                "bookmark",
+                if saved { &BOOKMARKED } else { &BOOKMARK },
+                [
+                    "Bookmark",
+                    if saved {
+                        "Remove bookmark · Ctrl B"
+                    } else {
+                        "Bookmark this page · Ctrl B"
                     },
-                    p,
-                    State::bookmark,
-                )
-                .description(if saved { "Saved" } else { "Not saved" }),
-            );
-        }
+                ],
+                Look {
+                    active: saved,
+                    named,
+                },
+                p,
+                State::bookmark,
+            )
+            .description(if saved { "Saved" } else { "Not saved" }),
+        );
         bar = bar.child(tool(
             "reader-tools",
             &TOOLS,
@@ -268,4 +267,167 @@ pub(super) fn modes(l: &Layout, p: Theme) -> El {
         );
     }
     group
+}
+
+/// Room at each side of the page where the pointer brings up an arrow.
+const EDGE: f32 = 90.;
+/// Which edge the pointer is close to: true is the right one.
+pub(super) fn edge(x: f32, width: f32) -> Option<bool> {
+    if x < EDGE {
+        Some(false)
+    } else {
+        (x > width - EDGE).then_some(true)
+    }
+}
+/// The arrow that turns the page toward the edge under the pointer. The footer and the
+/// keyboard have the same actions, so it is only for the pointer.
+pub(super) fn arrow(l: &Layout, p: Theme) -> Option<El> {
+    let right = l.edge?;
+    let forward = right != l.rtl();
+    let (before, after) = l.around();
+    if l.pos[3] == 0 || l.tools.popup || l.tools.dragging || !(if forward { after } else { before })
+    {
+        return None;
+    }
+    let button = row()
+        .key(if right { "edge-right" } else { "edge-left" })
+        .a11y_hidden()
+        .size(44., 44.)
+        .radius(22.)
+        .center()
+        .fill(p.paper)
+        .border(1., p.line)
+        .hover(p.selected)
+        .cursor(rune::Cursor::Pointer)
+        .transition(rune::Transition::opacity())
+        .on_press(move |s: &mut State, tx: &mut Tx| s.turn(if forward { 1 } else { -1 }, tx))
+        .child(rune::icon(if right { &RIGHT } else { &LEFT }, 22.).color(p.ink));
+    let y = (l.size[1] as f32 - 44.) / 2.;
+    let x = if right { l.size[0] as f32 - 58. } else { 14. };
+    Some(button.absolute(x, y))
+}
+fn share(x: f32, width: f32) -> f32 {
+    (x / width.max(1.)).clamp(0., 1.)
+}
+/// Reading progress. Hovering tells where a point leads and a click or drag goes there.
+pub(super) fn progress(l: &Layout, p: Theme, width: f32, writing: bool) -> El {
+    let done = l.progress();
+    let bar = row()
+        .key("reading-progress")
+        .role("slider")
+        .label("Reading progress")
+        .a11y_value(format!("{:.0}%", done * 100.))
+        .w_full()
+        .h(3.)
+        .fill(p.line)
+        .child(el().w(width * done).h(3.).fill(p.accent));
+    if writing {
+        return bar;
+    }
+    let mut bar = bar;
+    if let Some(at) = l.seek {
+        let x = width * at;
+        let room = (width - 16.).min(300.);
+        bar = bar
+            .child(el().absolute(0., -3.).w_full().h(6.).fill(p.line))
+            .child(el().absolute(0., -3.).w(width * done).h(6.).fill(p.accent))
+            .child(
+                el().absolute((x - 6.).clamp(0., width - 12.), -6.)
+                    .size(12., 12.)
+                    .radius(6.)
+                    .fill(p.ink),
+            )
+            .child(
+                row()
+                    .key("seek-label")
+                    .absolute((x - room / 2.).clamp(8., width - room - 8.), -46.)
+                    .w(room)
+                    .justify_center()
+                    .child(
+                        row()
+                            .h(30.)
+                            .px(12.)
+                            .min_w(0.)
+                            .shrink()
+                            .center()
+                            .radius(6.)
+                            .fill(p.pane)
+                            .border(1., p.line)
+                            .child(label(l.seek_label(at), 14., p.ink).min_w(0.).shrink()),
+                    ),
+            );
+    }
+    // The line is thin: the area that answers reaches a little over the page.
+    bar.child(
+        el().key("seek-area")
+            .absolute(0., -9.)
+            .w_full()
+            .h(14.)
+            .cursor(rune::Cursor::Pointer)
+            .on_pointer_move_local(|s: &mut State, e, tx| {
+                if let Some(l) = s.layout_mut() {
+                    l.seek = Some(share(e.x, e.w));
+                    tx.instant();
+                }
+            })
+            .on_hover_change(|s: &mut State, inside, tx| {
+                if !inside && let Some(l) = s.layout_mut() {
+                    l.seek = None;
+                    tx.instant();
+                }
+            })
+            .on_drag(|s: &mut State, d, tx| {
+                let Some(l) = s.layout_mut() else { return };
+                let at = share(d.x, d.w);
+                l.seek = (!d.cancelled()).then_some(at);
+                if matches!(d.phase, rune::Phase::Up) {
+                    l.seek = None;
+                    if !d.cancelled() {
+                        l.seek_to(at);
+                        tx.focus("book-page", true);
+                    }
+                }
+                tx.instant();
+            }),
+    )
+}
+/// What to do with the text just outlined on a comic. It leaves with the outlines.
+pub(super) fn hint(l: &Layout, p: Theme) -> Option<El> {
+    if l.lettering.outlines.is_empty() || l.tools.popup || l.tools.dragging {
+        return None;
+    }
+    Some(
+        row()
+            .key("text-hint")
+            .absolute(0., l.size[1] as f32 - 62.)
+            .w(l.size[0] as f32)
+            .px(12.)
+            .justify_center()
+            .opacity(if l.lettering.outlines_due.is_some() {
+                1.
+            } else {
+                0.
+            })
+            .opacity_motion(rune::Curve::tween(0.5, rune::Easing::Linear))
+            .child(
+                row()
+                    .h(38.)
+                    .px(16.)
+                    .min_w(0.)
+                    .shrink()
+                    .center()
+                    .radius(19.)
+                    .fill(p.pane)
+                    .border(1., p.line)
+                    .child(
+                        label(
+                            "Click a bubble to select its text, or drag over some words",
+                            14.,
+                            p.ink,
+                        )
+                        .min_w(0.)
+                        .shrink(),
+                    ),
+            ),
+    )
 }

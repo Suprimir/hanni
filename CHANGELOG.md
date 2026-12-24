@@ -10,6 +10,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 - Copy selected text or an open highlight with **Ctrl+C** or **Copy**, in books,
   PDFs and recognized comics, and paste it in any other application.
+- Turn pages with arrows that appear when the pointer nears the left or right edge,
+  also in full screen.
+- Click or drag the progress bar to go to another part of the book. A label shows
+  where it leads and **Back** returns.
+- Show how to select text over the comic page right after recognizing it.
 
 ### Changed
 
@@ -23,6 +28,7 @@ Notable changes to Hanni are recorded here. This file follows
   that the page is drawn instead of waiting a fixed time.
 - See both page modes of a PDF or comic, with the current one marked, instead of
   a button that only named the other one.
+- Remove **Find** and **Bookmark** from **Tools**; both are always in the toolbar.
 - Choose **Personal** or **Publisher** under **Aa Style** or with **Ctrl+D**; the
   separate toolbar button is gone.
 

@@ -411,16 +411,7 @@ impl State {
             .reader
             .as_ref()
             .is_some_and(|r| r.panel != Panel::Notebook);
-        tx.focus(
-            if reading {
-                "book-page"
-            } else if self.layout_mut().is_some_and(|l| l.comic) {
-                "tools-bookmark"
-            } else {
-                "tools-find"
-            },
-            true,
-        );
+        tx.focus(if reading { "book-page" } else { "tools-note" }, true);
         tx.announce(
             if index.is_some() {
                 "Removed. Ctrl Z to undo."
