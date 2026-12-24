@@ -5,20 +5,25 @@ use rune::{Anim, Curve, Easing, El, Pixels, PixelsWrap, Transition, Tx, el};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// Seconds that the page travels, then seconds that the real page takes to fade in under it.
 const TRAVEL: f32 = 0.34;
-const SETTLE: f64 = 0.16;
+const EASE: Easing = Easing::cubic(0.25, 0.8, 0.25, 1.);
+/// Seconds for the real page to become solid over the pieces of text. Removing them any
+/// sooner shows it half transparent.
+const SETTLE: f64 = 0.6;
 
 type Rect = [f32; 4];
 
 /// What the renderer said about a drawn page: text offsets or page numbers, and where they are.
 pub struct Drawn {
     pub size: [u32; 2],
+    /// The very image on screen: a copy would be missing until the GPU has it.
+    pixels: Pixels,
     rgba: Vec<u8>,
     boxes: Vec<(i64, Rect)>,
 }
 impl Drawn {
-    pub fn new(size: [u32; 2], rgba: &[u8], info: &Value) -> Self {
+    /// `rgba` is only needed to take text apart.
+    pub fn new(size: [u32; 2], pixels: Pixels, rgba: Vec<u8>, info: &Value) -> Self {
         let boxes = info["words"]
             .as_array()
             .into_iter()
@@ -31,7 +36,8 @@ impl Drawn {
             .collect();
         Self {
             size,
-            rgba: rgba.to_vec(),
+            pixels,
+            rgba,
             boxes,
         }
     }
@@ -52,6 +58,26 @@ struct Piece {
     shift: [f32; 2],
     scale: f32,
 }
+/// Where a whole page is drawn: offset, then scale around its corner.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Pose {
+    shift: [f32; 2],
+    scale: f32,
+}
+impl Pose {
+    const REST: Self = Self {
+        shift: [0.; 2],
+        scale: 1.,
+    };
+    /// The pose of a piece at `corner` once its whole page is drawn in this one.
+    fn carry(self, corner: [f32; 2], piece: Self) -> Self {
+        Self {
+            shift: [0, 1]
+                .map(|i| self.scale * (corner[i] + piece.shift[i]) + self.shift[i] - corner[i]),
+            scale: self.scale * piece.scale,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
@@ -64,6 +90,12 @@ pub struct Motion {
     id: uuid::Uuid,
     old: Pixels,
     new: Pixels,
+    /// The old page as it was on screen.
+    page: Pixels,
+    fixed: bool,
+    /// How the new page as a whole starts, and where the old one already was.
+    lead: Pose,
+    from: Pose,
     sizes: [[u32; 2]; 2],
     pieces: Vec<Piece>,
     stage: Stage,
@@ -121,16 +153,24 @@ fn outline([x, y, w, h]: Rect, size: [u32; 2]) -> Option<Rect> {
     (right > left && bottom > top).then_some([left, top, right - left, bottom - top])
 }
 
+fn drift(old: &Drawn, new: &Drawn) -> [f32; 2] {
+    let before: HashMap<_, _> = old.boxes.iter().copied().collect();
+    [0, 1].map(|i| {
+        middle(
+            new.boxes
+                .iter()
+                .filter_map(|(id, n)| Some(n[i] - before.get(id)?[i]))
+                .collect(),
+        )
+        .round()
+    })
+}
+
 fn pieces(old: &Drawn, new: &Drawn) -> Vec<Piece> {
     let before: HashMap<_, _> = old.boxes.iter().copied().collect();
     let after: HashMap<_, _> = new.boxes.iter().copied().collect();
-    let pairs = || {
-        new.boxes
-            .iter()
-            .filter_map(|(id, n)| Some((before.get(id)?, n)))
-    };
     // How the page moves as a whole, for what has no place on the other one.
-    let drift = [0, 1].map(|i| middle(pairs().map(|(o, n)| n[i] - o[i]).collect()).round());
+    let drift = drift(old, new);
     // A word that jumps to another line would cross the text of its neighbors.
     let far = (new.size[0] as f32 * 0.2).min(180.);
     let stays = |o: &Rect, n: &Rect| (n[0] - o[0] - drift[0]).abs() <= far;
@@ -210,22 +250,27 @@ fn pages(old: &Drawn, new: &Drawn) -> Vec<Piece> {
     };
     let scale = o[2] / n[2];
     let whole = |size: [u32; 2]| [0., 0., size[0] as f32, size[1] as f32];
-    vec![
-        Piece {
-            kind: Kind::Move,
-            old: true,
-            rect: whole(old.size),
-            shift: [0, 1].map(|i| n[i] - o[i] / scale),
-            scale: 1. / scale,
-        },
-        Piece {
-            kind: Kind::Move,
-            old: false,
-            rect: whole(new.size),
-            shift: [0, 1].map(|i| o[i] - n[i] * scale),
-            scale,
-        },
-    ]
+    let before = |kind| Piece {
+        kind,
+        old: true,
+        rect: whole(old.size),
+        shift: [0, 1].map(|i| n[i] - o[i] / scale),
+        scale: 1. / scale,
+    };
+    let after = Piece {
+        kind: Kind::Move,
+        old: false,
+        rect: whole(new.size),
+        shift: [0, 1].map(|i| o[i] - n[i] * scale),
+        scale,
+    };
+    // The old drawing stays below for what the new one does not reach yet.
+    let mut all = vec![before(Kind::Move), after];
+    if (scale - 1.).abs() > 1e-3 {
+        // Scaling softens fine tones. Give way to the new drawing gradually.
+        all.push(before(Kind::Out));
+    }
+    all
 }
 
 impl Motion {
@@ -242,17 +287,30 @@ impl Motion {
             return None;
         }
         let bitmap = |d: &Drawn| {
-            let rgba = if fixed {
-                d.rgba.clone()
+            if fixed {
+                d.pixels.clone()
             } else {
-                ink(&d.rgba, paper)
-            };
-            Pixels::from_rgba(d.size[0], d.size[1], rgba)
+                Pixels::from_rgba(d.size[0], d.size[1], ink(&d.rgba, paper))
+            }
+        };
+        let lead = match pieces.iter().find(|p| !p.old) {
+            Some(p) if fixed => Pose {
+                shift: p.shift,
+                scale: p.scale,
+            },
+            _ => Pose {
+                shift: drift(old, new).map(|v| -v),
+                scale: 1.,
+            },
         };
         Some(Self {
             id: uuid::Uuid::new_v4(),
             old: bitmap(old),
             new: bitmap(new),
+            page: old.pixels.clone(),
+            fixed,
+            lead,
+            from: Pose::REST,
             sizes: [old.size, new.size],
             pieces,
             stage: Stage::Ready,
@@ -263,9 +321,25 @@ impl Motion {
     pub fn piece(&self, i: usize) -> String {
         format!("piece-{}-{i}", self.id)
     }
-    /// Whether the real page is drawn already, below the moving pieces.
+    /// Whether the real page is drawn already, over the pieces.
     pub fn settling(&self) -> bool {
         self.stage == Stage::Settling
+    }
+    /// Start where an unfinished motion has the page, instead of where it was going.
+    pub fn follow(&mut self, last: &Self, now: f64) {
+        let left = match last.stage {
+            Stage::Ready => 1.,
+            Stage::Moving => {
+                let time = 1. - (last.due - now) as f32 / TRAVEL;
+                1. - EASE.eval(time.clamp(0., 1.))
+            }
+            Stage::Settling => 0.,
+        };
+        let start = last.from.carry([0.; 2], last.lead);
+        self.from = Pose {
+            shift: start.shift.map(|v| v * left),
+            scale: 1. + (start.scale - 1.) * left,
+        };
     }
     /// The old page is on screen as pieces: let them go.
     pub fn start(&mut self, tx: &mut Tx) {
@@ -281,7 +355,8 @@ impl Motion {
         if self.stage == Stage::Ready || now < self.due {
             return (false, false);
         }
-        if self.stage == Stage::Moving {
+        // A whole page ends exactly as the real one. Text still lacks lines and borders.
+        if self.stage == Stage::Moving && !self.fixed {
             self.stage = Stage::Settling;
             self.due = now + SETTLE;
             tx.wake_at(self.due);
@@ -302,7 +377,7 @@ impl Motion {
             .a11y_hidden()
             .transition(Transition::none());
         let started = self.stage != Stage::Ready;
-        let travel: Anim = Curve::tween(TRAVEL, Easing::cubic(0.25, 0.8, 0.25, 1.)).into();
+        let travel: Anim = Curve::tween(TRAVEL, EASE).into();
         for (i, p) in self.pieces.iter().enumerate() {
             let (pixels, size) = if p.old {
                 (&self.old, self.sizes[0])
@@ -311,7 +386,17 @@ impl Motion {
             };
             let [x, y, w, h] = p.rect;
             // Pieces of the old page rest where the trip starts, the new ones where it ends.
-            let away = p.old == started;
+            let mut pose = if p.old == started {
+                Pose {
+                    shift: p.shift,
+                    scale: p.scale,
+                }
+            } else {
+                Pose::REST
+            };
+            if !started {
+                pose = self.from.carry([x, y], pose);
+            }
             let mut piece = el()
                 .key(format!("piece-{}-{i}", self.id))
                 .absolute(x, y)
@@ -325,8 +410,13 @@ impl Motion {
                 .offset_motion(travel)
                 .scale_motion(travel)
                 .transition(Transition::none());
-            if away {
-                piece = piece.offset(p.shift[0], p.shift[1]).scale(p.scale);
+            if pose != Pose::REST {
+                piece = piece.offset(pose.shift[0], pose.shift[1]).scale(pose.scale);
+            }
+            // Between two pixels, screentones and small letters blur and sharpen again on
+            // every frame.
+            if p.scale == 1. && self.from.scale == 1. {
+                piece = piece.motion_snaps();
             }
             if p.kind != Kind::Move {
                 let shown = (p.kind == Kind::In) == started;
@@ -342,6 +432,21 @@ impl Motion {
             }
             all = all.child(piece);
         }
+        if !started && !self.fixed {
+            // The pieces are new to the GPU. Until they arrive the page itself covers them:
+            // drawn twice, letters look bold.
+            let [w, h] = self.sizes[0].map(|v| v as f32);
+            all = all.child(
+                el().key(format!("page-{}", self.id))
+                    .absolute(0., 0.)
+                    .size(w, h)
+                    .origin(0., 0.)
+                    .offset(self.from.shift[0], self.from.shift[1])
+                    .scale(self.from.scale)
+                    .pixels(&self.page)
+                    .transition(Transition::none()),
+            );
+        }
         all
     }
 }
@@ -355,7 +460,8 @@ mod tests {
         let size = [width, 200];
         Drawn::new(
             size,
-            &vec![255; (width * 200 * 4) as usize],
+            Pixels::new(),
+            vec![255; (width * 200 * 4) as usize],
             &json!({ "words": words }),
         )
     }
@@ -395,6 +501,30 @@ mod tests {
         assert_eq!((all[1].scale, all[1].shift), (2., [0., -100.]));
         assert_eq!((all[0].scale, all[0].shift), (0.5, [0., 50.]));
         assert!(pages(&old, &drawn(300, json!([[4, 0, 0, 9, 9]]))).is_empty());
+    }
+
+    #[test]
+    fn an_interrupted_motion_goes_on_from_where_it_was() {
+        let wide = drawn(600, json!([[3, 100, 0, 400, 200]]));
+        let slim = drawn(300, json!([[3, 50, 50, 200, 100]]));
+        let mut first = Motion::new(&wide, &slim, true, 0).unwrap();
+        (first.stage, first.due) = (Stage::Moving, 10.);
+        let mut back = Motion::new(&slim, &wide, true, 0).unwrap();
+        // Barely started: the page is still almost at its wide place.
+        back.follow(&first, 10. - f64::from(TRAVEL));
+        assert_eq!(back.from, first.lead);
+        let piece = &back.pieces[1];
+        let start = back.from.carry(
+            [0.; 2],
+            Pose {
+                shift: piece.shift,
+                scale: piece.scale,
+            },
+        );
+        assert!((start.scale - 1.).abs() < 1e-4, "{start:?}");
+        assert!(start.shift.iter().all(|v| v.abs() < 1e-3), "{start:?}");
+        back.follow(&first, 10.);
+        assert_eq!(back.from, Pose::REST);
     }
 
     #[test]

@@ -630,16 +630,23 @@ fn render_frames(
         let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap() as u32);
         has_frame = true;
         let corner = (w as usize - 1) * 4;
-        let backdrop = rgba[corner..corner + 3]
-            .iter()
-            .fold(0, |color, v| color << 8 | u32::from(*v));
-        let drawn = crate::motion::Drawn::new([w, h], &rgba, &info);
+        // Comics and PDFs keep the color around the page that their renderers use. The corner
+        // could be any part of the drawing.
+        let backdrop = match (fixed, comic) {
+            (true, true) => 0x1e1f21,
+            (true, false) => 0xe4e2dd,
+            _ => rgba[corner..corner + 3]
+                .iter()
+                .fold(0, |color, v| color << 8 | u32::from(*v)),
+        };
+        let text = if fixed { vec![] } else { rgba.clone() };
+        let pixels = Pixels::from_rgba(w, h, rgba);
+        let drawn = crate::motion::Drawn::new([w, h], pixels.clone(), text, &info);
         let motion = last
             .as_ref()
             .filter(|_| msg["glide"] == true)
             .and_then(|old| crate::motion::Motion::new(old, &drawn, fixed, backdrop));
         last = Some(drawn);
-        let pixels = Pixels::from_rgba(w, h, rgba);
         ui.update(move |s, tx| {
             let page_active = s.reader.as_ref().is_some_and(|r| r.page_active());
             if let Some(r) = &mut s.reader
@@ -669,7 +676,13 @@ fn render_frames(
                     l.pixels = Some(pixels);
                     l.frame = [w, h];
                     l.backdrop = backdrop;
-                    l.motion = motion.filter(|_| !s.reduce_motion);
+                    let before = l.motion.take();
+                    l.motion = motion.filter(|_| !s.reduce_motion).map(|mut motion| {
+                        if let Some(before) = before {
+                            motion.follow(&before, tx.clock())
+                        }
+                        motion
+                    });
                     l.displayed = l.pos;
                     if r.error == Some(PAGE_ERROR) && msg["op"] != "layout" {
                         r.error = None;
@@ -1177,17 +1190,27 @@ mod tests {
             l.busy = false;
             l.pending = None;
             l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+            l.frame = l.size;
         });
         ui.frame(0.);
+        let leaf = |ui: &Runtime<State>| {
+            let l = ui.state.reader.as_ref().unwrap().layout.as_ref().unwrap();
+            let key = format!("leaf-{}-{}", l.section(), l.page);
+            ui.presented(&key).unwrap().0
+        };
+        let before = leaf(&ui);
         ui.click("reader-toc");
         ui.frame(0.);
+        // The page waits for its new drawing without changing size, not even for a frame.
+        assert_eq!(leaf(&ui), before);
         ui.frame(0.02);
         ui.frame(0.02);
         assert_eq!(frames.try_iter().last().unwrap()["glide"], true);
         let page = |width: u32, x: f32| {
             Drawn::new(
                 [width, 300],
-                &vec![255; (width * 300 * 4) as usize],
+                Pixels::new(),
+                vec![255; (width * 300 * 4) as usize],
                 &json!({"words":[[0,x,20,60,20]]}),
             )
         };
@@ -1216,7 +1239,7 @@ mod tests {
             ui.frame(0.02);
         }
         assert!((x(&ui) - (start - 200.)).abs() < 1.);
-        for _ in 0..20 {
+        for _ in 0..40 {
             ui.frame(0.02);
         }
         assert!(ui.state.layout_mut().unwrap().motion.is_none());
