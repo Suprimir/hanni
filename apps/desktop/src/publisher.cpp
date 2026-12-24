@@ -107,6 +107,12 @@ class Page final : public QWebEnginePage {
             settings()->setAttribute(option, false);
         }
         settings()->setDefaultTextEncoding("UTF-8");
+#ifdef _WIN32
+        // Qt picks Arial for every one of these when it runs without a visible window.
+        settings()->setFontFamily(S::StandardFont, "Georgia");
+        settings()->setFontFamily(S::SerifFont, "Georgia");
+        settings()->setFontFamily(S::FixedFont, "Consolas");
+#endif
         settings()->setUnknownUrlSchemePolicy(S::DisallowUnknownUrlSchemes);
         setAudioMuted(true);
     }

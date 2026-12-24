@@ -11,6 +11,12 @@ Notable changes to Hanni are recorded here. This file follows
 - Scroll a whole book in **Continuous** without a jump between chapters: the end of one
   and the start of the next share the screen.
 
+### Fixed
+
+- Center the last page of each chapter like the others in **Pages**. It was shifted to the
+  right, and going back from it skipped a page.
+- Use a serif typeface for **Serif** on Windows. It showed Arial.
+
 ## [0.13.0-alpha.3] - 2026-12-24
 
 ### Added

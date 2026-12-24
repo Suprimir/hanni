@@ -108,6 +108,20 @@
     a {text-decoration:underline!important}
     `}`;
   if (sheet.textContent !== css) sheet.textContent = css;
+  // The columns end without the margin of the last page, so it could not be scrolled into
+  // place: it showed off center and going back from it skipped a page. Make room for it.
+  // Measuring without that room moves the page: remember where it was.
+  const [wasX,wasY] = [scrollX,scrollY];
+  globalThis.room?.remove();
+  if (pages) {
+    const whole = Math.ceil((root.scrollWidth-1)/w)*w;
+    globalThis.room ||= document.createElementNS('http://www.w3.org/1999/xhtml','div');
+    room.setAttribute('aria-hidden','true');
+    const look={all:'initial',position:'absolute',left:'0',top:'0',width:whole+'px',height:'1px',
+      visibility:'hidden','pointer-events':'none'};
+    for(const [name,value] of Object.entries(look))room.style.setProperty(name,value,'important');
+    root.appendChild(room);
+  }
   const maxX = Math.max(0,root.scrollWidth-w), maxY = Math.max(0,root.scrollHeight-h);
   let tall = root.scrollHeight;
   if (q.flow && tall<=h) {
@@ -137,7 +151,7 @@
     if (!rect) return 0;
     return snap(axis(rect)+(pages?0:shift?shift/1000*rect.height:-8));
   }
-  let pos=pages?scrollX:scrollY;
+  let pos=pages?wasX:wasY;
   const op=q.measure||q.op;
   if(op==='layout') {
     if(q.anchor>=0) pos=q.anchor===0&&!q.shift?0:locate(q.anchor,q.shift);

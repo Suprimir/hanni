@@ -162,6 +162,21 @@ def check_layout(binary):
         for page in (1, 2, last["count"]):
             there, _ = viewport(proc, "jump", delta=round(page / last["count"] * 10000 - .5))
             assert there["page"] == page, (page, there["page"])
+        # The last page lines up like the others, and going back does not skip any.
+        for margin_width in (540, 900):
+            here, _ = viewport(proc, "start", width=margin_width)
+            edges, order = [], []
+            while True:
+                edges.append(min(word[1] for word in here["words"]))
+                order.append(here["page"])
+                if here["bottom"]:
+                    break
+                here, _ = viewport(proc, "turn", delta=1, width=margin_width)
+            assert max(edges) - min(edges) < 1, edges
+            assert order == list(range(1, here["count"] + 1)), order
+            for page in reversed(order[:-1]):
+                here, _ = viewport(proc, "turn", delta=-1, width=margin_width)
+                assert here["page"] == page, (here["page"], page)
         start, _ = viewport(proc, "start", pages=0)
         scrolled, dark = viewport(proc, "scroll", pages=0, delta=320, theme=2)
         assert scrolled["anchor"] > start["anchor"]
