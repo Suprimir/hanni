@@ -250,22 +250,27 @@ fn pages(old: &Drawn, new: &Drawn) -> Vec<Piece> {
     };
     let scale = o[2] / n[2];
     let whole = |size: [u32; 2]| [0., 0., size[0] as f32, size[1] as f32];
-    vec![
-        Piece {
-            kind: Kind::Move,
-            old: true,
-            rect: whole(old.size),
-            shift: [0, 1].map(|i| n[i] - o[i] / scale),
-            scale: 1. / scale,
-        },
-        Piece {
-            kind: Kind::Move,
-            old: false,
-            rect: whole(new.size),
-            shift: [0, 1].map(|i| o[i] - n[i] * scale),
-            scale,
-        },
-    ]
+    let before = |kind| Piece {
+        kind,
+        old: true,
+        rect: whole(old.size),
+        shift: [0, 1].map(|i| n[i] - o[i] / scale),
+        scale: 1. / scale,
+    };
+    let after = Piece {
+        kind: Kind::Move,
+        old: false,
+        rect: whole(new.size),
+        shift: [0, 1].map(|i| o[i] - n[i] * scale),
+        scale,
+    };
+    // The old drawing stays below for what the new one does not reach yet.
+    let mut all = vec![before(Kind::Move), after];
+    if (scale - 1.).abs() > 1e-3 {
+        // Scaling softens fine tones. Give way to the new drawing gradually.
+        all.push(before(Kind::Out));
+    }
+    all
 }
 
 impl Motion {
@@ -288,7 +293,7 @@ impl Motion {
                 Pixels::from_rgba(d.size[0], d.size[1], ink(&d.rgba, paper))
             }
         };
-        let lead = match pieces.last() {
+        let lead = match pieces.iter().find(|p| !p.old) {
             Some(p) if fixed => Pose {
                 shift: p.shift,
                 scale: p.scale,
@@ -407,6 +412,11 @@ impl Motion {
                 .transition(Transition::none());
             if pose != Pose::REST {
                 piece = piece.offset(pose.shift[0], pose.shift[1]).scale(pose.scale);
+            }
+            // Between two pixels, screentones and small letters blur and sharpen again on
+            // every frame.
+            if p.scale == 1. && self.from.scale == 1. {
+                piece = piece.motion_snaps();
             }
             if p.kind != Kind::Move {
                 let shown = (p.kind == Kind::In) == started;

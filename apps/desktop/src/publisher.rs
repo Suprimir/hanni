@@ -630,9 +630,15 @@ fn render_frames(
         let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap() as u32);
         has_frame = true;
         let corner = (w as usize - 1) * 4;
-        let backdrop = rgba[corner..corner + 3]
-            .iter()
-            .fold(0, |color, v| color << 8 | u32::from(*v));
+        // Comics and PDFs keep the color around the page that their renderers use. The corner
+        // could be any part of the drawing.
+        let backdrop = match (fixed, comic) {
+            (true, true) => 0x1e1f21,
+            (true, false) => 0xe4e2dd,
+            _ => rgba[corner..corner + 3]
+                .iter()
+                .fold(0, |color, v| color << 8 | u32::from(*v)),
+        };
         let text = if fixed { vec![] } else { rgba.clone() };
         let pixels = Pixels::from_rgba(w, h, rgba);
         let drawn = crate::motion::Drawn::new([w, h], pixels.clone(), text, &info);
