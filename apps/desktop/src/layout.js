@@ -2,6 +2,8 @@
 // Anchors are offsets in the original body text, independent of wrapping. From PICTURE on they
 // number the pictures instead, for screens without text. `shift` is how far the top of the
 // screen is past the top of the anchor, in thousandths of its height; 0 means unknown.
+// In continuous reading (`flow`) other documents may show above and below this one. Then `pos`
+// can be past either end, and flow.rs puts the pieces together.
 (q => {
   const root = document.documentElement, body = document.body;
   const w = innerWidth, h = innerHeight;
@@ -47,12 +49,14 @@
   }
   // Preview and release use exactly the same word boundaries. While dragging,
   // return only the selected line boxes; the page itself does not change.
+  // Rows of this view that end up on screen.
+  let [lo,hi]=q.view||[0,h];
   function lineBoxes(selected){
     const boxes=[];
 
     if(selected)for(const rect of selected.getClientRects()){
-      const x=Math.max(0,rect.left),y=Math.max(0,rect.top);
-      const width=Math.min(w,rect.right)-x,height=Math.min(h,rect.bottom)-y;
+      const x=Math.max(0,rect.left),y=Math.max(lo,rect.top);
+      const width=Math.min(w,rect.right)-x,height=Math.min(hi,rect.bottom)-y;
       if(width>0 && height>0)boxes.push([x,y,width,height]);
     }
     return boxes;
@@ -66,7 +70,7 @@
     return text.trim();
   }
   const boxes=lineBoxes(selection && span(selection[0],selection[1]));
-  if(q.op==='preview' && !q.countOnly){
+  if(q.op==='preview' && !q.countOnly && !q.measure){
     return {boxes,selection};
   }
   const [original, pages, size, sans, margin, theme, leading, spacing] = q.style;
@@ -87,7 +91,7 @@
     ::highlight(hanni4){color:#43182b;background-color:#ffb7ce}
     ::highlight(hanni5){color:#fff;background-color:#276658}
     html {scroll-behavior:auto!important; scrollbar-width:none!important; overflow:hidden!important}
-    body {box-sizing:border-box!important; margin:0!important; padding:18px ${inset}px!important;
+    body {box-sizing:border-box!important; margin:0!important; padding:18px ${inset}px ${q.flow?72:18}px!important;
           ${pages ? `height:${h}px!important;column-width:${w-2*inset}px!important;
           column-gap:${2*inset}px!important;column-fill:auto!important;` : ''}}
     img,svg,video {max-width:100%!important;max-height:${h-40}px!important;object-fit:contain}
@@ -105,7 +109,12 @@
     `}`;
   if (sheet.textContent !== css) sheet.textContent = css;
   const maxX = Math.max(0,root.scrollWidth-w), maxY = Math.max(0,root.scrollHeight-h);
-  const end = plate ? 0 : pages ? maxX : maxY;
+  let tall = root.scrollHeight;
+  if (q.flow && tall<=h) {
+    const all=document.createRange();all.selectNodeContents(body);
+    tall=Math.min(h,Math.ceil(Math.max(body.getBoundingClientRect().bottom,all.getBoundingClientRect().bottom)+scrollY));
+  }
+  const end = q.flow ? Math.max(0,tall-h) : plate ? 0 : pages ? maxX : maxY;
   const step = pages ? w : Math.max(1,h-42);
   const count = Math.ceil(end/step)+1;
   if(q.countOnly) return {count};
@@ -129,27 +138,30 @@
     return snap(axis(rect)+(pages?0:shift?shift/1000*rect.height:-8));
   }
   let pos=pages?scrollX:scrollY;
-  if(q.op==='layout') {
-    if(q.anchor>=0) pos=q.anchor===0?0:locate(q.anchor,q.shift);
+  const op=q.measure||q.op;
+  if(op==='layout') {
+    if(q.anchor>=0) pos=q.anchor===0&&!q.shift?0:locate(q.anchor,q.shift);
     else if(q.legacy) pos=q.legacy;
     else if(q.quote){
       const offset=body.textContent.indexOf(q.quote);
       pos=offset<0?0:locate(offset);
     } else pos=0;
   }
-  if(q.op==='start'||q.op==='last'||q.op==='link'){
-    const dest=document.getElementById(q.op==='link'?q.quote:q.fragment);
-    pos=q.op==='last'?end:dest?snap(axis(dest.getBoundingClientRect())):0;
+  if(op==='start'||op==='last'||op==='link'){
+    const dest=document.getElementById(op==='link'?q.quote:q.fragment);
+    pos=op==='last'?end:dest?snap(axis(dest.getBoundingClientRect())):0;
   }
   if(q.op==='proof') pos=step*q.delta;
-  if(q.op==='jump') {
+  if(op==='jump') {
     // The same share of the document that the progress bar shows for a page.
     const share=q.delta/10000;
     pos=pages?step*(Math.max(1,Math.ceil(share*count))-1):end*share;
   }
   if(q.op==='turn') pos+=step*q.delta;
   if(q.op==='scroll') pos+=pages?step*Math.sign(q.delta):q.delta;
-  pos=pos>=end?end:clamp(snap(pos));
+  if(q.measure) return {pos:Math.round(pos),size:tall};
+  if(q.op==='show') pos=q.pos;
+  else pos=pos>=end?end:clamp(snap(pos));
   scrollTo(pages?pos:0,pages?0:pos);
   // A corner in a color of this request. Once it is in a capture, so is this layout.
   if(q.stamp){
@@ -162,7 +174,11 @@
       'z-index':'2147483647','pointer-events':'none',background:q.stamp};
     for(const [name,value] of Object.entries(look))stamp.style.setProperty(name,value,'important');
   } else globalThis.stamp?.remove();
-  const visible=r=>r.bottom>0 && r.top<h && r.right>0 && r.left<w;
+  if(q.op==='show'){
+    const shift=scrollY-pos;
+    lo=Math.max(0,-shift);hi=Math.min(h,q.until-shift);
+  }
+  const visible=r=>r.bottom>lo && r.top<hi && r.right>0 && r.left<w;
   let anchor=-1, first=null, text='';
   for (const {node,start} of nodes) {
     if (!node.data.trim()) continue;
@@ -178,14 +194,14 @@
         const mid=(a+b)>>1;
         range.setStart(node,mid);range.setEnd(node,mid+1);
         const r=range.getBoundingClientRect();
-        if (pages ? (after?r.left>=w:r.right>0) : (after?r.top>=h:r.bottom>0)) b=mid;
+        if (pages ? (after?r.left>=w:r.right>0) : (after?r.top>=hi:r.bottom>lo)) b=mid;
         else a=mid+1;
       }
       return a;
     }
-    const lo=line===0?0:boundary(false);
-    if(anchor<0){anchor=start+lo;first=node;}
-    text+=node.data.slice(lo,visible(rects.at(-1))?node.length:boundary(true))+' ';
+    const from=line===0?0:boundary(false);
+    if(anchor<0){anchor=start+from;first=node;}
+    text+=node.data.slice(from,visible(rects.at(-1))?node.length:boundary(true))+' ';
     if(text.length>12000)break;
   }
   if(!text.trim())text=Array.from(document.images).filter(i=>visible(i.getBoundingClientRect())).map(i=>i.alt||'Illustration').join(' ');
@@ -193,8 +209,8 @@
   const picture=pictures.findIndex(p=>{
     const r=p.getBoundingClientRect();
     if(!visible(r) || first && !(p.compareDocumentPosition(first)&Node.DOCUMENT_POSITION_FOLLOWING))return false;
-    const shown=(Math.min(r.right,w)-Math.max(r.left,0))*(Math.min(r.bottom,h)-Math.max(r.top,0));
-    return shown*2>=Math.min(r.width,w)*Math.min(r.height,h);
+    const shown=(Math.min(r.right,w)-Math.max(r.left,0))*(Math.min(r.bottom,hi)-Math.max(r.top,lo));
+    return shown*2>=Math.min(r.width,w)*Math.min(r.height,hi-lo);
   });
   // The text after it, to count the words that remain.
   let after=Math.max(0,anchor);
@@ -203,11 +219,12 @@
     if(!first)after=nodes.find(t=>pictures[picture].compareDocumentPosition(t.node)&Node.DOCUMENT_POSITION_FOLLOWING)?.start??length;
   }
   const kept=['layout','refresh','select'].includes(q.op) && q.anchor>=0;
-  anchor=kept?q.anchor:pos===0||anchor<0?0:anchor;
+  // A document without anything on screen leaves the place to the next one.
+  if(!q.flow || anchor>=0)anchor=kept?q.anchor:pos===0||anchor<0?0:anchor;
   let shift=kept?q.shift??0:0;
-  if(!kept && !pages && anchor>0){
+  if(!kept && !pages && (anchor>0 || q.flow && anchor===0 && pos!==0)){
     const r=box(anchor);
-    if(r?.height>0)shift=Math.round(-r.top/r.height*1000)||1;
+    if(r?.height>0)shift=Math.round((pos-axis(r))/r.height*1000)||1;
   }
   // Where each word and picture is, so the reader can carry them to the next layout.
   // Scripts without spaces go letter by letter.
@@ -235,7 +252,7 @@
     const iw=image.naturalWidth*k, ih=image.naturalHeight*k;
     words.push([-1-i,r.left+(r.width-iw)/2,r.top+(r.height-ih)/2,iw,ih]);
   });
-  const page=pos>=end?count:Math.floor(pos/step)+1;
+  const page=pos>=end?count:Math.max(0,Math.floor(pos/step))+1;
   if(q.op==='proof') return {page,count,proofX:scrollX};
   const links=[];
   for(const a of document.querySelectorAll('a[href]')){
@@ -248,7 +265,7 @@
   }
   // Resolve the active TOC label when scrolling a multi-chapter XHTML file.
   let section=q.section;
-  if(['scroll','turn','link','jump'].includes(q.op)) {
+  if(['scroll','turn','link','jump','show'].includes(q.op)) {
     for(const [index,id] of q.targets||[]) {
       const el=document.getElementById(id);
       if(el && snap(axis(el.getBoundingClientRect()))<=pos+1)section=index;
@@ -271,5 +288,5 @@
   if(selection)copies.push([selection[0],selection[1],plain(span(selection[0],selection[1]))]);
   const remaining=body.textContent.slice(after).trim().split(/\s+/u).filter(Boolean).length;
   return {words,visible:ranges,copies,boxes,selection,remaining,links,section:section??0,anchor,shift,
-          page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
+          pos,size:tall,scroll:scrollY,page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
 })

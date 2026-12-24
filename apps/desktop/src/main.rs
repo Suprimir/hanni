@@ -3,6 +3,7 @@
 mod appearance;
 mod dictionary;
 #[cfg(any(target_os = "linux", windows))]
+mod flow;
 mod kindle;
 mod motion;
 mod organize;

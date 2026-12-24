@@ -135,7 +135,14 @@ impl Layout {
             .filter(|_| self.tools.popup)
             .and_then(|m| {
                 self.tools.visible.iter().position(|(a, b, _, page)| {
-                    (*a, *b) == (m.start, m.end) && (!self.fixed || *page == m.section)
+                    (*a, *b) == (m.start, m.end)
+                        && if self.fixed {
+                            *page == m.section
+                        } else {
+                            // Two chapters on screen can have a highlight at the same offsets.
+                            self.sections.get(m.section).map(|s| &s.0)
+                                == self.sections.get(*page).map(|s| &s.0)
+                        }
                 })
             })
             .map(|i| (i + 1) % n)

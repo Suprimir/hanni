@@ -235,6 +235,10 @@ impl Layout {
             format!("{} · {page}", self.sections[self.section()].2)
         }
     }
+    /// Whether chapters follow each other on the screen, without a page turn between them.
+    fn flow(&self) -> bool {
+        !self.fixed && self.pos[3] == 0
+    }
     /// Whether there is anything before and after what is on screen.
     pub fn around(&self) -> (bool, bool) {
         let path = &self.sections[self.section()].0;
@@ -248,6 +252,9 @@ impl Layout {
                     self.last_displayed() + 1 < self.sections.len()
                 },
             );
+        }
+        if self.flow() {
+            return (!self.top, !self.bottom);
         }
         (
             *path != self.sections[0].0 || !self.top,
@@ -268,6 +275,10 @@ impl Layout {
         let total = self.sections.len() as f32;
         if self.fixed {
             return (self.last_displayed() + 1) as f32 / total;
+        }
+        // The last chapter can be too short to ever reach the top of the screen.
+        if self.flow() && self.bottom {
+            return 1.;
         }
         let (first, end) = self.document(self.section());
         let read = self.page as f32 / self.count.max(1) as f32;
@@ -374,7 +385,9 @@ impl Layout {
             .iter()
             .filter(|m| {
                 m.color != 0
-                    && (self.fixed || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
+                    && (self.fixed
+                        || self.flow() && m.section < self.sections.len()
+                        || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
             })
             .map(|m| {
                 if m.area.is_empty() {
@@ -450,6 +463,14 @@ impl Layout {
             }
             return;
         }
+        if self.flow() {
+            if scroll {
+                self.request("scroll", delta)
+            } else {
+                self.request("turn", direction)
+            }
+            return;
+        }
         if !self.busy && ((delta < 0 && self.top) || (delta > 0 && self.bottom)) {
             // Several TOC anchors can share one spine document. Never loop
             // back into it after reaching its final viewport.
@@ -464,8 +485,6 @@ impl Layout {
                 }
                 i = next;
             }
-        } else if scroll && self.pos[3] == 0 {
-            self.request("scroll", delta)
         } else if !scroll || !self.busy {
             self.request("turn", direction)
         }
@@ -565,6 +584,7 @@ fn render(
         let mut output = child.stdout.take().unwrap();
         let fixed = matches!(book.book, Images::Fixed(_));
         book.stream(&mut input)?;
+        let mut flow = (!fixed).then(|| crate::flow::Flow::new(&book.sections));
         drop(book);
         if !fixed {
             let js = include_bytes!("layout.js");
@@ -572,11 +592,17 @@ fn render(
             input.write_all(js)?;
         }
         render_frames(receive, id, ui, [fixed, false], |msg| {
-            writeln!(input, "{msg}")?;
-            Ok(hanni_desktop::catalog::publisher::read_frame(
-                &mut output,
-                msg,
-            )?)
+            let mut ask = |msg: &Value| -> RenderResult<(Value, Vec<u8>)> {
+                writeln!(input, "{msg}")?;
+                Ok(hanni_desktop::catalog::publisher::read_frame(
+                    &mut output,
+                    msg,
+                )?)
+            };
+            match &mut flow {
+                Some(flow) => flow.frame(msg, &mut ask),
+                None => ask(msg),
+            }
         })
     })();
     let _ = child.kill();
@@ -664,7 +690,9 @@ fn render_frames(
                 {
                     if let Some(section) = info["section"].as_u64().map(|v| v as usize)
                         && section < l.sections.len()
-                        && (l.fixed || l.sections[section].0 == l.sections[l.section()].0)
+                        && (l.fixed
+                            || l.flow()
+                            || l.sections[section].0 == l.sections[l.section()].0)
                     {
                         l.pos[0] = section as i32;
                     }

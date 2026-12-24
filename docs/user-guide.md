@@ -320,8 +320,9 @@ file keeps its own reading position and notes.
   scrolling. New books open the way you last chose; books already opened keep
   their own. Narrow windows leave the buttons out. Use Left/Right or Page
   Up/Down to turn pages, or scroll with the wheel or Up/Down. In a paged
-  view click the left or right side to turn. At a document boundary Hanni
-  moves to the adjacent spine document. Chapter page counts depend on
+  view click the left or right side to turn. In pages, each chapter
+  file starts on a new page. In Continuous, chapters follow each other on the same
+  screen; a selection stays in the chapter where it starts. Chapter page counts depend on
   layout, and the book percentage is an estimate based on sections.
 - Move the pointer near the left or right edge of a paged view to show an arrow
   that turns the page. In right-to-left comics the left one goes forward.
