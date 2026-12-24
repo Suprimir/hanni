@@ -133,6 +133,11 @@
     pos=q.op==='last'?end:dest?snap(axis(dest.getBoundingClientRect())):0;
   }
   if(q.op==='proof') pos=step*q.delta;
+  if(q.op==='jump') {
+    // The same share of the document that the progress bar shows for a page.
+    const share=q.delta/10000;
+    pos=pages?step*(Math.max(1,Math.ceil(share*count))-1):end*share;
+  }
   if(q.op==='turn') pos+=step*q.delta;
   if(q.op==='scroll') pos+=pages?step*Math.sign(q.delta):q.delta;
   pos=pos>=end?end:clamp(snap(pos));
@@ -214,7 +219,7 @@
   }
   // Resolve the active TOC label when scrolling a multi-chapter XHTML file.
   let section=q.section;
-  if(q.op==='scroll'||q.op==='turn'||q.op==='link') {
+  if(['scroll','turn','link','jump'].includes(q.op)) {
     for(const [index,id] of q.targets||[]) {
       const el=document.getElementById(id);
       if(el && snap(axis(el.getBoundingClientRect()))<=pos+1)section=index;

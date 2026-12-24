@@ -341,7 +341,7 @@ impl crate::publisher::Layout {
             Ok((n, languages)) if current => {
                 l.texts = doc.text_outlines();
                 l.outlines.clone_from(&l.texts);
-                let due = tx.clock() + 2.5;
+                let due = tx.clock() + 4.;
                 l.outlines_due = Some(due);
                 tx.wake_at(due);
                 format!(
@@ -679,14 +679,7 @@ impl State {
         }
         r.panel = panel;
         match panel {
-            Panel::Notebook => tx.focus(
-                if r.layout.as_ref().is_some_and(|l| l.comic) {
-                    "tools-note"
-                } else {
-                    "tools-find"
-                },
-                true,
-            ),
+            Panel::Notebook => tx.focus("tools-note", true),
             Panel::Find => tx.focus("reader-find", true),
             Panel::Dictionary => tx.focus("dictionary-word", true),
             Panel::Note => tx.focus("mark-note", true),

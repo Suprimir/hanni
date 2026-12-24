@@ -695,7 +695,14 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             }
             true
         })
-        .on_pointer_move_local(|s: &mut State, e, tx| {
+        .on_pointer_move_local(move |s: &mut State, e, tx| {
+            if let Some(l) = s.layout_mut() {
+                let edge = super::reader_bar::edge(e.x, e.w).filter(|_| !writing);
+                if edge != l.edge {
+                    l.edge = edge;
+                    tx.animated();
+                }
+            }
             if let Some(l) = s.layout_mut()
                 && !l.tools.dragging
                 && !l.tools.popup
@@ -712,7 +719,8 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside && let Some(l) = s.layout_mut() {
                 l.tools.hover = None;
-                tx.instant()
+                l.edge = None;
+                tx.animated()
             }
         })
         .on_drag(move |s: &mut State, d, tx| {
@@ -851,6 +859,10 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                 .child(el().absolute(x, y + h - 2.).size(w, 2.).fill(p.accent));
         }
     }
+    if !writing {
+        surface = surface.children(super::reader_bar::arrow(l, p));
+    }
+    surface = surface.children(super::reader_bar::hint(l, p));
     if l.tools.popup {
         surface = surface.child(super::tools::popup(l, p));
     }
@@ -859,16 +871,8 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
     }
     let mut footer = row().w_full().h(50.).px(12.).center_y().gap(6.);
     let vertical = l.comic && l.pos[3] == 0;
-    let at_end = if vertical {
-        l.bottom
-    } else if l.fixed {
-        l.last_displayed() + 1 == l.sections.len()
-    } else {
-        l.sections[l.section()].0 == l.sections.last().unwrap().0 && l.bottom
-    };
-    let has_previous = l.section() > 0 && l.fixed
-        || vertical && !l.top
-        || !l.fixed && (l.sections[l.section()].0 != l.sections[0].0 || !l.top);
+    let (has_previous, more) = l.around();
+    let at_end = !more;
     if l.rtl() && !vertical && !at_end {
         footer = footer.child(action("next-page", "← Next", p, |s, tx| s.turn(1, tx)))
     }
@@ -884,11 +888,6 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             |s, tx| s.turn(-1, tx),
         ));
     }
-    let fraction = if l.fixed {
-        (l.last_displayed() + 1) as f32 / l.sections.len() as f32
-    } else {
-        (l.section() as f32 + l.page as f32 / l.count as f32) / l.sections.len() as f32
-    };
     let caption = if !l.lettering.message.is_empty() {
         l.lettering.message.clone()
     } else if let Some(volume) = &l.lettering.volume {
@@ -906,7 +905,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             l.sections[l.section()].2,
             l.page,
             l.count,
-            fraction * 100.
+            l.progress() * 100.
         )
     } else {
         format!("{} / {}", l.page, l.count)
@@ -969,12 +968,6 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
         .w_full()
         .min_h(0.)
         .child(surface)
-        .child(
-            row()
-                .w_full()
-                .h(3.)
-                .fill(p.line)
-                .child(el().w(width * fraction).h(3.).fill(p.accent)),
-        )
+        .child(super::reader_bar::progress(l, p, width, writing))
         .child(footer)
 }
