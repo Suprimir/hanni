@@ -309,7 +309,13 @@ struct View {
         break;
     }
     painter.end();
+    Array placed;
+    for (const auto &layer : layers) {
+      const auto &b = layer.bounds;
+      placed.append(Array{layer.page, b.x(), b.y(), b.width(), b.height()});
+    }
     report = {
+        {"words", placed},
         {"section", index},
         {"pan", pan},
         {"widthPercent",

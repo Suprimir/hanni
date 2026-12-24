@@ -138,7 +138,7 @@ impl Session {
                 .env_remove("QTWEBENGINE_DISABLE_SANDBOX")
                 .env(
                     "QTWEBENGINE_CHROMIUM_FLAGS",
-                    "--disable-gpu --disable-background-networking --disable-component-update --disable-breakpad",
+                    "--disable-gpu --disable-checker-imaging --disable-background-networking --disable-component-update --disable-breakpad",
                 );
         }
         let mut child = cmd.spawn().ok()?;

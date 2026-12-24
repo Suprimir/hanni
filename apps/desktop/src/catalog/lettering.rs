@@ -730,6 +730,12 @@ impl Lettering {
         let placed: Vec<(usize, Area)> =
             serde_json::from_value(info["placed"].take()).map_err(|_| Error::Comic)?;
         self.placed.lock().unwrap().clone_from(&placed);
+        info["words"] = json!(
+            placed
+                .iter()
+                .map(|(i, [x, y, w, h])| json!([i, x, y, w, h]))
+                .collect::<Vec<_>>()
+        );
         let width = msg["w"].as_u64().unwrap_or(1).max(1) as usize;
         let mut visible = Vec::new();
         for mark in msg["marks"].as_array().into_iter().flatten() {

@@ -779,24 +779,32 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             }
         });
     if let Some(frame) = &l.pixels {
-        // Until the page is drawn again for a new width, keep the old one at its size
+        // Until the page is drawn again for a new width, keep the old one where it was
         // instead of scaling the text.
         let [w, h] = l.frame.map(|v| v as f32);
         let leaf = if l.frame == l.size || w == 0. {
             el().w_full().h_full()
-        } else if l.fixed {
-            surface = surface.fill(Color::srgb(l.backdrop));
-            el().absolute((l.size[0] as f32 - w) / 2., 0.).size(w, h)
         } else {
-            surface = surface.fill(Color::srgb(l.backdrop));
             el().absolute(0., 0.).size(w, h)
         };
-        surface = surface.child(
-            leaf.frame_motion(rune::Anim::INSTANT)
-                .key(format!("leaf-{}-{}", l.section(), l.page))
-                .pixels_fit(frame, SurfaceFit::Fit)
-                .transition(rune::Transition::opacity()),
-        );
+        if l.frame != l.size || l.motion.is_some() {
+            surface = surface.fill(Color::srgb(l.backdrop));
+        }
+        if l.motion.as_ref().is_none_or(|m| m.settling()) {
+            surface = surface.child(
+                leaf.frame_motion(rune::Anim::INSTANT)
+                    .key(format!("leaf-{}-{}", l.section(), l.page))
+                    .pixels_fit(frame, SurfaceFit::Fit)
+                    .transition(rune::Transition::opacity()),
+            );
+        }
+        if let Some(motion) = &l.motion {
+            surface = surface.child(motion.view().on_layout_tx(|s: &mut State, _, tx| {
+                if let Some(m) = s.layout_mut().and_then(|l| l.motion.as_mut()) {
+                    m.start(tx)
+                }
+            }));
+        }
     }
     for (i, &[x, y, w, h]) in l.lettering.outlines.iter().enumerate() {
         surface = surface.child(

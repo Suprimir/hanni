@@ -674,6 +674,9 @@ impl State {
             }
         }
         let slides = r.side.get() && (r.panel == Panel::Text) != (panel == Panel::Text);
+        if slides && let Some(l) = &mut r.layout {
+            l.glide = true
+        }
         r.panel = panel;
         match panel {
             Panel::Notebook => tx.focus(

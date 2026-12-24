@@ -4,6 +4,7 @@ mod appearance;
 mod dictionary;
 #[cfg(any(target_os = "linux", windows))]
 mod kindle;
+mod motion;
 mod organize;
 mod publisher;
 mod reader;
@@ -482,7 +483,8 @@ impl State {
     }
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let outlines = self.poll_outlines(now, tx);
-        self.poll_details(now, tx) || outlines
+        let motion = self.poll_motion(now, tx);
+        self.poll_details(now, tx) || outlines || motion
     }
     fn poll_details(&mut self, now: f64, tx: &mut Tx) -> bool {
         let Some((id, due)) = &self.pending_details else {

@@ -88,6 +88,9 @@ def check_layout(binary):
             assert page["text"] == first["text"]
         assert first["links"][0][-1] == "s40"
         assert first["page"] == 1 and first["count"] > 2
+        offsets = [word[0] for word in first["words"]]
+        assert len(offsets) > 20 and offsets == sorted(set(offsets))
+        assert all(w > 0 and h > 0 for _, _, _, w, h in first["words"])
         x, y, right, bottom = first["links"][0][:4]
         points = [x+1, y+4, right-1, bottom-4]
         short, _ = viewport(proc, "preview", pick=[x+1, y+4, x+12, y+4])
@@ -145,6 +148,11 @@ def check_layout(binary):
         for width in [1100, 540, 900]:
             resized = viewport(proc, width=width)
             assert resized == viewport(proc, width=width), f"Stale layout at {width}"
+        # Every answer shows its own request at once, without the mark that proves it.
+        for theme, rgb in [(1, "f6ead1"), (2, "202522"), (0, "fffefa")] * 5:
+            _, image = viewport(proc, width=900 + 60 * theme, theme=theme)
+            row = 4 * (900 + 60 * theme)
+            assert image[:16] == image[row:row + 16] == bytes.fromhex(rgb + "ff") * 4
         print("Resize: the first frame already uses the new size")
         jumped, _ = viewport(proc, "link", quote="s40")
         assert "Line040" in jumped["text"]
