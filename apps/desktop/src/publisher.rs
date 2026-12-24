@@ -89,6 +89,9 @@ pub struct Layout {
     pub frame: [u32; 2],
     /// Color at the edge of that page, to fill the space around it meanwhile.
     pub backdrop: u32,
+    /// Set by a change that should carry the page to its new layout, not by a window resize.
+    pub glide: bool,
+    pub motion: Option<crate::motion::Motion>,
     pub text: String,
     pub page: usize,
     pub count: usize,
@@ -126,6 +129,8 @@ impl Layout {
             pixels: None,
             frame: [0; 2],
             backdrop: 0,
+            glide: false,
+            motion: None,
             text: String::new(),
             page: 1,
             count: 1,
@@ -313,6 +318,7 @@ impl Layout {
             style[7] = page_theme(style[7] as u8, self.app_dark).into();
         }
         let msg = json!({"marks":marks,"pick":pick,"area":self.tools.area,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],
+            "glide":std::mem::take(&mut self.glide) && op == "layout",
             "legacy":self.legacy,"quote":self.quote,"op":op,"delta":delta,"section":self.section()});
         self.legacy = 0;
         self.quote.clear();
@@ -385,6 +391,7 @@ impl Layout {
         self.set(3, 1);
     }
     pub fn set(&mut self, index: usize, value: i32) {
+        self.glide = true;
         if self.fixed {
             match index {
                 6 if self.comic => self.pos[index] = value.clamp(0, 1),
@@ -459,12 +466,14 @@ fn render(
         let Images::Fixed(doc) = &book.book else {
             return Err("Missing layout engine".into());
         };
-        return render_frames(receive, id, ui, true, |msg| Ok(doc.comic_frame(msg)?));
+        return render_frames(receive, id, ui, [true, true], |msg| {
+            Ok(doc.comic_frame(msg)?)
+        });
     };
     let mut child=hanni_desktop::helper_command(path).env("QT_QPA_PLATFORM","offscreen")
         .env("QT_SCALE_FACTOR","1").env_remove("QT_SCREEN_SCALE_FACTORS")
         .env_remove("QTWEBENGINE_REMOTE_DEBUGGING").env_remove("QTWEBENGINE_DISABLE_SANDBOX")
-        .env("QTWEBENGINE_CHROMIUM_FLAGS","--disable-gpu --disable-background-networking --disable-component-update --disable-breakpad")
+        .env("QTWEBENGINE_CHROMIUM_FLAGS","--disable-gpu --disable-checker-imaging --disable-background-networking --disable-component-update --disable-breakpad")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut input = child.stdin.take().unwrap();
@@ -477,7 +486,7 @@ fn render(
             input.write_all(&(js.len() as u32).to_be_bytes())?;
             input.write_all(js)?;
         }
-        render_frames(receive, id, ui, false, |msg| {
+        render_frames(receive, id, ui, [fixed, false], |msg| {
             writeln!(input, "{msg}")?;
             Ok(hanni_desktop::catalog::publisher::read_frame(
                 &mut output,
@@ -496,10 +505,11 @@ fn render_frames(
     receive: mpsc::Receiver<Value>,
     id: Uuid,
     ui: &AppHandle<State>,
-    comic: bool,
+    [fixed, comic]: [bool; 2],
     mut frame: impl FnMut(&Value) -> RenderResult<(Value, Vec<u8>)>,
 ) -> RenderResult<()> {
     let mut has_frame = false;
+    let mut last: Option<crate::motion::Drawn> = None;
     for msg in receive {
         let (info, rgba) = match frame(&msg) {
             Ok(frame) => frame,
@@ -543,6 +553,12 @@ fn render_frames(
         let backdrop = rgba[corner..corner + 3]
             .iter()
             .fold(0, |color, v| color << 8 | u32::from(*v));
+        let drawn = crate::motion::Drawn::new([w, h], &rgba, &info);
+        let motion = last
+            .as_ref()
+            .filter(|_| msg["glide"] == true)
+            .and_then(|old| crate::motion::Motion::new(old, &drawn, fixed, backdrop));
+        last = Some(drawn);
         let pixels = Pixels::from_rgba(w, h, rgba);
         ui.update(move |s, tx| {
             let page_active = s.reader.as_ref().is_some_and(|r| r.page_active());
@@ -573,6 +589,7 @@ fn render_frames(
                     l.pixels = Some(pixels);
                     l.frame = [w, h];
                     l.backdrop = backdrop;
+                    l.motion = motion.filter(|_| !s.reduce_motion);
                     l.displayed = l.pos;
                     if r.error == Some(PAGE_ERROR) && msg["op"] != "layout" {
                         r.error = None;
@@ -726,6 +743,19 @@ impl State {
             tx.animated();
         }
         true
+    }
+    pub(crate) fn poll_motion(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(l) = self.layout_mut() else {
+            return false;
+        };
+        let Some(motion) = &mut l.motion else {
+            return false;
+        };
+        let (changed, over) = motion.poll(now, tx);
+        if over {
+            l.motion = None
+        }
+        changed
     }
     pub fn full_reading(&mut self, tx: &mut Tx) {
         if self.reader.as_ref().is_some_and(|r| r.panel != Panel::Text) {
@@ -956,6 +986,74 @@ mod tests {
         ui.frame(0.);
         assert!(ui.find("reader-search").is_none());
         assert!(ui.find("save-mark").is_some());
+    }
+
+    #[test]
+    fn a_panel_carries_the_page_to_its_new_layout_and_then_shows_it() {
+        use crate::motion::{Drawn, Motion};
+        let (reader, frames) = reader_with_layout();
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1200., 760.),
+            Env::new(false, 1.),
+        );
+        ui.poll = Some(State::poll);
+        ui.frame(0.);
+        ui.frame(0.);
+        assert_eq!(frames.try_iter().last().unwrap()["glide"], false);
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            l.busy = false;
+            l.pending = None;
+            l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        });
+        ui.frame(0.);
+        ui.click("reader-toc");
+        ui.frame(0.);
+        ui.frame(0.02);
+        ui.frame(0.02);
+        assert_eq!(frames.try_iter().last().unwrap()["glide"], true);
+        let page = |width: u32, x: f32| {
+            Drawn::new(
+                [width, 300],
+                &vec![255; (width * 300 * 4) as usize],
+                &json!({"words":[[0,x,20,60,20]]}),
+            )
+        };
+        let go = |s: &mut State, tx: &mut Tx| {
+            let l = s.layout_mut().unwrap();
+            l.motion = Motion::new(&page(1200, 300.), &page(800, 100.), false, 0xffffff);
+            tx.instant();
+        };
+        let x = |ui: &Runtime<State>| {
+            let l = ui.state.reader.as_ref().unwrap().layout.as_ref().unwrap();
+            let piece = l.motion.as_ref().unwrap().piece(0);
+            ui.presented(&piece).unwrap().0[0]
+        };
+        // The second one arrives halfway through the first and must still play.
+        ui.update(go);
+        ui.frame(0.);
+        ui.frame(0.05);
+        ui.update(go);
+        ui.frame(0.);
+        let start = x(&ui);
+        ui.frame(0.05);
+        ui.frame(0.05);
+        let middle = x(&ui);
+        assert!(middle < start && middle > start - 200., "{start} {middle}");
+        for _ in 0..15 {
+            ui.frame(0.02);
+        }
+        assert!((x(&ui) - (start - 200.)).abs() < 1.);
+        for _ in 0..20 {
+            ui.frame(0.02);
+        }
+        assert!(ui.state.layout_mut().unwrap().motion.is_none());
     }
 
     #[test]

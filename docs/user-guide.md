@@ -307,7 +307,8 @@ file keeps its own reading position and notes.
   **Full screen**. Rest the pointer on a button to see what it does and its
   shortcut. An open panel stays marked; press its button again, the ×
   or Escape to close it. Narrow windows show only the icons.
-- In windows at least 900 pixels wide, panels slide in beside the book. Style
+- In windows at least 900 pixels wide, panels slide in beside the book and
+  the page moves over to make room. Set `HANNI_REDUCE_MOTION=1` to change it at once. Style
   changes show at once, and you can keep turning pages, selecting and copying.
   While you write a note, the page does not respond to clicks. Narrower windows
   show the panel in place of the book.

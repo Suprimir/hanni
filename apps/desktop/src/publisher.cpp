@@ -186,12 +186,18 @@ class Renderer : public QObject {
     QByteArray pending;
     QString script;
     bool loading = false;
-    bool fresh = true;
+    bool loaded = true;
+    // The style of this document hides or tints the mark: wait a fixed time instead.
+    bool unmarked = false;
+    quint32 stamp = 0;
     QTimer watchdog;
 
     void fail() { QCoreApplication::exit(4); }
-    void paint(int retries = 60) {
+    void paint(int retries = 240) {
         command["settled"] = !retries;
+        // Neighboring requests get clearly different colors.
+        stamp = (stamp + 0x35a7c3) & 0xffffff;
+        command["stamp"] = unmarked ? QString() : QColor::fromRgb(stamp).name();
         auto json = QJsonDocument(command).toJson(QJsonDocument::Compact);
         view.page()->runJavaScript(
             script + "(" + QString::fromUtf8(json) + ")", QWebEngineScript::ApplicationWorld,
@@ -202,7 +208,7 @@ class Renderer : public QObject {
                     return;
                 }
                 if (report.object().contains("resizing")) {
-                    QTimer::singleShot(16, this, [this, retries] { paint(retries - 1); });
+                    QTimer::singleShot(4, this, [this, retries] { paint(retries - 1); });
                     return;
                 }
                 auto bytes = report.toJson(QJsonDocument::Compact);
@@ -223,8 +229,9 @@ class Renderer : public QObject {
                 }
                 // Let the compositor present the updated layout before capture.
                 const auto expected = report.object().value("proofX");
-                QTimer::singleShot(fresh ? 125 : 35, this, [this, expected] {
-                    capture(expected, 30);
+                // A document just opened may still be bringing its fonts and pictures.
+                QTimer::singleShot(loaded || unmarked ? 125 : 4, this, [this, expected] {
+                    capture(expected, 125);
                 });
             });
     }
@@ -237,14 +244,26 @@ class Renderer : public QObject {
                 fail();
                 return;
             }
-            QTimer::singleShot(16, this, [this, expected, retries] {
+            QTimer::singleShot(4, this, [this, expected, retries] {
                 capture(expected, retries - 1);
             });
             return;
         }
-        fresh = false;
-        const auto image =
-            view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+        auto image = view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
+        // Wait for the picture itself instead of guessing how long it takes.
+        const bool shown = !image.isNull() && (image.pixel(0, 0) & 0xffffff) == stamp;
+        if (!shown && retries && !unmarked) {
+            QTimer::singleShot(4, this, [this, expected, retries] {
+                capture(expected, retries - 1);
+            });
+            return;
+        }
+        if (loaded)
+            unmarked = !shown;
+        loaded = false;
+        for (int y = 0; y < 2; y++)
+            for (int x = 0; x < 2; x++)
+                image.setPixel(x, y, image.pixel(2, y));
         if (image.isNull() || image.size() != view.size()) {
             fail();
             return;
@@ -291,11 +310,11 @@ class Renderer : public QObject {
             fail();
             return;
         }
-        fresh = view.size() != QSize(width, height);
         view.resize(width, height);
         const auto url = resource(command["path"].toString());
         if (!view.url().matches(url, QUrl::RemoveFragment)) {
-            fresh = true;
+            loaded = true;
+            unmarked = false;
             loading = true;
             view.setUrl(url);
         } else

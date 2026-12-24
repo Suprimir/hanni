@@ -137,6 +137,17 @@
   if(q.op==='scroll') pos+=pages?step*Math.sign(q.delta):q.delta;
   pos=pos>=end?end:clamp(snap(pos));
   scrollTo(pages?pos:0,pages?0:pos);
+  // A corner in a color of this request. Once it is in a capture, so is this layout.
+  if(q.stamp){
+    if(!globalThis.stamp){
+      globalThis.stamp=document.createElementNS('http://www.w3.org/1999/xhtml','div');
+      stamp.setAttribute('aria-hidden','true');
+    }
+    if(!stamp.isConnected)root.appendChild(stamp);
+    const look={all:'initial',position:'fixed',left:'0',top:'0',width:'2px',height:'2px',
+      'z-index':'2147483647','pointer-events':'none',background:q.stamp};
+    for(const [name,value] of Object.entries(look))stamp.style.setProperty(name,value,'important');
+  } else globalThis.stamp?.remove();
   const visible=r=>r.bottom>0 && r.top<h && r.right>0 && r.left<w;
   let anchor=-1, text='';
   for (const {node,start} of nodes) {
@@ -164,6 +175,32 @@
     if(text.length>12000)break;
   }
   if(!text.trim())text=Array.from(document.images).filter(i=>visible(i.getBoundingClientRect())).map(i=>i.alt||'Illustration').join(' ');
+  // Where each word and picture is, so the reader can carry them to the next layout.
+  // Scripts without spaces go letter by letter.
+  const words=[];
+  const cjk='\\u3000-\\u30ff\\u3400-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef';
+  const word=new RegExp(`[^\\s${cjk}]+|[${cjk}]`,'gu');
+  if(q.op!=='proof')for(const {node,start} of nodes){
+    if(words.length>4000)break;
+    if(!node.data.trim())continue;
+    range.selectNodeContents(node);
+    const all=Array.from(range.getClientRects());
+    if(!all.some(visible))continue;
+    for(const m of node.data.matchAll(word)){
+      range.setStart(node,m.index);range.setEnd(node,m.index+m[0].length);
+      Array.from(range.getClientRects()).forEach((r,i)=>{
+        if(i<8 && visible(r))words.push([(start+m.index)*8+i,r.left,r.top,r.width,r.height]);
+      });
+    }
+  }
+  Array.from(document.images).forEach((image,i)=>{
+    const r=image.getBoundingClientRect();
+    if(!visible(r) || !image.naturalWidth)return;
+    // The picture may be smaller than its box.
+    const k=Math.min(r.width/image.naturalWidth,r.height/image.naturalHeight);
+    const iw=image.naturalWidth*k, ih=image.naturalHeight*k;
+    words.push([-1-i,r.left+(r.width-iw)/2,r.top+(r.height-ih)/2,iw,ih]);
+  });
   const page=pos>=end?count:Math.floor(pos/step)+1;
   if(q.op==='proof') return {page,count,proofX:scrollX};
   const links=[];
@@ -199,6 +236,6 @@
     CSS.highlights.set('hanni'+i,new Highlight(...marked[i]));
   if(selection)copies.push([selection[0],selection[1],plain(span(selection[0],selection[1]))]);
   const remaining=body.textContent.slice(Math.max(0,anchor)).trim().split(/\s+/u).filter(Boolean).length;
-  return {visible:ranges,copies,boxes,selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
+  return {words,visible:ranges,copies,boxes,selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
           page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
 })

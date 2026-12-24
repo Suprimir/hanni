@@ -17,6 +17,10 @@ Notable changes to Hanni are recorded here. This file follows
   **Find** button. The toolbar stays in place while a panel is open and marks it.
 - Slide Find, Contents, Tools, notes and Style in beside the book instead of over it,
   with the page still usable. Narrow windows keep using the whole space.
+- Carry the page to its new place when a panel opens or closes or a reading setting
+  changes: text travels line by line, and comic and PDF pages scale smoothly.
+- Show book pages sooner after a resize, a page turn or a style change, by checking
+  that the page is drawn instead of waiting a fixed time.
 - See both page modes of a PDF or comic, with the current one marked, instead of
   a button that only named the other one.
 - Choose **Personal** or **Publisher** under **Aa Style** or with **Ctrl+D**; the
