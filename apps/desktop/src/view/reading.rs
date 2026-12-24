@@ -787,16 +787,23 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             }
         });
     if let Some(frame) = &l.pixels {
-        // Until the page is drawn again for a new width, keep the old one where it was
-        // instead of scaling the text.
+        // Always at the size it was drawn for. The page has a new width one frame before
+        // `size` knows, and filling it would shrink the picture for that frame.
         let [w, h] = l.frame.map(|v| v as f32);
-        let leaf = if l.frame == l.size || w == 0. {
+        let leaf = if w == 0. {
             el().w_full().h_full()
         } else {
             el().absolute(0., 0.).size(w, h)
         };
         if l.frame != l.size || l.motion.is_some() {
             surface = surface.fill(Color::srgb(l.backdrop));
+        }
+        if let Some(motion) = &l.motion {
+            surface = surface.child(motion.view().on_layout_tx(|s: &mut State, _, tx| {
+                if let Some(m) = s.layout_mut().and_then(|l| l.motion.as_mut()) {
+                    m.start(tx)
+                }
+            }));
         }
         if l.motion.as_ref().is_none_or(|m| m.settling()) {
             surface = surface.child(
@@ -805,13 +812,6 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                     .pixels_fit(frame, SurfaceFit::Fit)
                     .transition(rune::Transition::opacity()),
             );
-        }
-        if let Some(motion) = &l.motion {
-            surface = surface.child(motion.view().on_layout_tx(|s: &mut State, _, tx| {
-                if let Some(m) = s.layout_mut().and_then(|l| l.motion.as_mut()) {
-                    m.start(tx)
-                }
-            }));
         }
     }
     for (i, &[x, y, w, h]) in l.lettering.outlines.iter().enumerate() {
