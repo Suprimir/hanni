@@ -5,6 +5,7 @@ mod device;
 mod fixed;
 mod options;
 mod organize;
+mod reader_bar;
 mod reading;
 mod studio;
 mod tools;

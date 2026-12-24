@@ -434,7 +434,7 @@ pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
         Panel::Correct => correct(l, p, w),
         _ => unreachable!(),
     };
-    col()
+    let page = col()
         .key(format!("reading-tools-{}", panel as u8))
         .grow(1.)
         .min_h(0.)
@@ -442,7 +442,13 @@ pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .child(row().w_full().justify_center().child(body))
+        .child(row().w_full().justify_center().child(body));
+    if matches!(panel, Panel::Find | Panel::Dictionary) {
+        // Otherwise the first Escape only leaves the text field.
+        page.on_escape(State::reading_back)
+    } else {
+        page
+    }
 }
 
 pub(super) fn popup(l: &Layout, p: Theme) -> El {

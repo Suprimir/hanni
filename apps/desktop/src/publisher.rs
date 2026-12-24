@@ -888,6 +888,61 @@ mod tests {
     }
 
     #[test]
+    fn toolbar_opens_and_closes_panels_and_settings_name_the_design_in_use() {
+        let (reader, _frames) = reader_with_layout();
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1200., 760.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            l.busy = false;
+            l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        });
+        ui.frame(0.);
+        for (id, panel) in [
+            ("reader-search", Panel::Find),
+            ("reader-toc", Panel::Contents),
+            ("reader-tools", Panel::Notebook),
+            ("reader-style", Panel::Appearance),
+        ] {
+            ui.click(id);
+            ui.frame(0.);
+            assert!(ui.state.reader.as_ref().unwrap().panel == panel, "{id}");
+        }
+        assert_eq!(ui.state.layout_mut().unwrap().pos[2], 0);
+        ui.click("original");
+        assert_eq!(ui.state.layout_mut().unwrap().pos[2], 1);
+        ui.frame(0.);
+        ui.click("custom");
+        assert_eq!(ui.state.layout_mut().unwrap().pos[2], 0);
+        ui.frame(0.);
+        ui.click("reader-style");
+        ui.frame(0.);
+        assert!(ui.state.reader.as_ref().unwrap().panel == Panel::Text);
+        // One Escape leaves the search, even from its text field.
+        ui.click("reader-search");
+        ui.frame(0.);
+        ui.frame(0.);
+        ui.key(rune::KeyEvent::from(rune::Key::Escape));
+        ui.frame(0.);
+        assert!(ui.state.reader.as_ref().unwrap().panel == Panel::Text);
+        // Nothing in the bar can discard a note being written.
+        ui.update(|s, tx| s.edit_mark(None, tx));
+        ui.frame(0.);
+        assert!(ui.find("reader-search").is_none());
+        assert!(ui.find("save-mark").is_some());
+    }
+
+    #[test]
     fn opening_stays_until_the_first_frame_and_uses_the_final_viewport() {
         let (reader, frames) = reader_with_layout();
         let state = State {
