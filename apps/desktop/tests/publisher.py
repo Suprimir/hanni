@@ -47,8 +47,8 @@ with TemporaryDirectory() as tmp:
 
 # Exercise the real framed transport, including a chapter with two TOC targets.
 def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
-             width=540, height=370, fragment="", quote="", theme=0, marks=None, pick=None):
-    request = dict(op=op, anchor=anchor, w=width, h=height, path="book.xhtml",
+             shift=0, width=540, height=370, fragment="", quote="", theme=0, marks=None, pick=None):
+    request = dict(op=op, anchor=anchor, shift=shift, w=width, h=height, path="book.xhtml",
                    fragment=fragment, quote=quote, delta=delta, marks=marks, pick=pick,
                    style=[original, pages, 20, 0, 1, theme, 1, 0])
     process.stdin.write(json.dumps(request).encode() + b"\n")
@@ -172,9 +172,63 @@ def check_layout(binary):
     signal.alarm(0)
 
 
+def check_place(binary):
+    """Closing and opening a book shows the same screen, also on a picture without text."""
+    import signal
+    signal.alarm(60)
+    art = (b'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900">'
+           b'<rect width="600" height="900" fill="teal"/>'
+           b'<circle cx="300" cy="450" r="250" fill="#a0b0c0"/></svg>')
+    text = "".join(f"<p>Line{i:03} {'some words to wrap ' * 9}</p>" for i in range(12))
+    doc = ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Test</title></head><body>'
+           f'{text}<div><img src="art.svg"/></div>{text}</body></html>')
+    header = dict(count=2, sections=[["book.xhtml", "", "First"]])
+    script = (Path(__file__).parents[1] / "src/layout.js").read_bytes()
+
+    def opened():
+        proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
+                                         QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu"))
+        proc.stdin.write(frame(json.dumps(header).encode()) + frame(b"book.xhtml") +
+                         frame(doc.encode()) + frame(b"art.svg") + frame(art) + frame(script))
+        return proc
+
+    def picture(report):
+        return next((word[1:] for word in report["words"] if word[0] == -1), None)
+
+    held = set()
+    with opened() as reading, opened() as again:
+        for pages in (0, 1):
+            here, image = viewport(reading, pages=pages)
+            while not here["bottom"]:
+                here, image = viewport(reading, "turn" if pages else "scroll", pages=pages,
+                                       delta=1 if pages else 137)
+                place = dict(anchor=here["anchor"], shift=here["shift"], pages=pages)
+                viewport(again, "start", pages=pages)
+                back, same = viewport(again, **place)
+                assert back["page"] == here["page"], (place, here["page"], back["page"])
+                assert (back["anchor"], back["shift"]) == (here["anchor"], here["shift"])
+                moved = [abs(a[2] - b[2]) for a, b in zip(here["words"], back["words"])]
+                assert moved and max(moved) <= 1, (place, max(moved, default=None))
+                if pages:
+                    assert same == image, place
+                if here["anchor"] >= 1_500_000_000:
+                    held.add(pages)
+                    # Another way to read, another text size or width: still the picture.
+                    for change in (dict(pages=1 - pages), dict(width=700), dict(original=1)):
+                        other, _ = viewport(again, **{**place, **change})
+                        assert picture(other), (place, change)
+        assert held == {0, 1}, held
+        for proc in (reading, again):
+            proc.stdin.close()
+    print("Place: every screen of both ways to read comes back, with and without text")
+    signal.alarm(0)
+
+
 with TemporaryDirectory() as tmp:
     renderer = str(Path(tmp) / "hanni-layout")
     subprocess.run(["c++", "-std=c++20", "-fPIC", "-Wall", "-Wextra", "-Werror",
                     str(Path(__file__).parents[1] / "src/publisher.cpp"), "-o", renderer,
                     *shlex.split(flags)], check=True)
     check_layout(renderer)
+    check_place(renderer)

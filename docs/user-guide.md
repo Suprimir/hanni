@@ -186,7 +186,8 @@ scan of the archive.
   reverses the page order within spreads, clicks and left/right page turns.
   Page Down always goes forward.
 - **Ctrl+D** switches between single and double pages. The cover stands
-  alone. **Ctrl+P** switches to a continuous strip with no page gaps.
+  alone. **Continuous** under the page, or **Ctrl+P**, joins the pages in a strip
+  with no gaps.
 - **Ctrl++ / Ctrl+−** zoom relative to width. Pan with the arrow keys when
   zoomed in. **Ctrl+0** returns to fitted pages.
 - **Pages** (Ctrl+T) offers thumbnails and page numbers. **Ctrl+B** saves
@@ -315,7 +316,9 @@ file keeps its own reading position and notes.
 - **Aa Style** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
   margins, size, typeface, page theme, line height and letter spacing.
   Text adjustments switch to Personal. Ctrl++ and Ctrl+- change text size.
-- **Ctrl+P** switches between pages and scrolling. Use Left/Right or Page
+- **Pages** and **Continuous** under the page, or **Ctrl+P**, switch between pages and
+  scrolling. New books open the way you last chose; books already opened keep
+  their own. Narrow windows leave the buttons out. Use Left/Right or Page
   Up/Down to turn pages, or scroll with the wheel or Up/Down. In a paged
   view click the left or right side to turn. At a document boundary Hanni
   moves to the adjacent spine document. Chapter page counts depend on

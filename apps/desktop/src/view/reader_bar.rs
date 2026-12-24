@@ -224,21 +224,29 @@ pub(super) fn tools(bar: El, r: &Reader, p: Theme, available: f32) -> El {
     }
     bar
 }
-/// Both ways to move through fixed pages, with the current one marked.
+/// Both ways to move through a publication, with the current one marked.
 pub(super) fn modes(l: &Layout, p: Theme) -> El {
     let mut group = row().gap(2.).padding(2.).radius(7.).fill(p.pane);
     for (id, icon, name, help, value) in [
         (
             "mode-pages",
             &PAGE,
-            if l.comic { "Pages" } else { "Fit page" },
+            if l.fixed && !l.comic {
+                "Fit page"
+            } else {
+                "Pages"
+            },
             "One page at a time · Ctrl P",
             1,
         ),
         (
             "mode-scroll",
             &SCROLL,
-            if l.comic { "Vertical" } else { "Fit width" },
+            if l.fixed && !l.comic {
+                "Fit width"
+            } else {
+                "Continuous"
+            },
             "Continuous scroll · Ctrl P",
             0,
         ),

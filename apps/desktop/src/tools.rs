@@ -432,7 +432,8 @@ impl State {
         if mark.section >= l.sections.len() {
             return;
         }
-        l.history.push((l.pos[0], l.pos[1]));
+        l.history.push([l.pos[0], l.pos[1], l.shift]);
+        l.shift = 0;
         l.pos[0] = l.spread_start(mark.section) as i32;
         l.pos[1] = if mark.area.is_empty() {
             mark.start
