@@ -195,7 +195,7 @@ scan of the archive.
 - **Recognize text** (Ctrl+R while reading) reads the pages in view with the
   [optional OCR add-on](#optional-ocr-add-on) and briefly outlines what it
   found. Click a bubble to take all its text, or drag over some of the words, to
-  highlight, annotate or look them up. Clicks elsewhere still turn the page.
+  highlight, annotate, copy (Ctrl+C) or look them up. Clicks elsewhere still turn the page.
   Choose the language of the comic in **Tools → OCR languages**; the default is
   used for every comic.
 - Select misread words or a whole bubble and choose **Fix text** to correct them.
@@ -272,7 +272,7 @@ to use the same window, notebook and reading tools as EPUB.
   100% means page width. Use the wheel or Up / Down to scroll and Left /
   Right to pan when zoomed past the viewport width.
 - Ctrl+F searches extracted words. Drag to select words within one page.
-  Pick a color, attach a note or open the dictionary. Ctrl+B bookmarks
+  Pick a color, attach a note, copy it with Ctrl+C or open the dictionary. Ctrl+B bookmarks
   a page. Search, selection and spoken text depend on a usable text layer.
   Image-only scans can be viewed and bookmarked; use the conversion center for offline OCR.
 - Positions and annotations live in the local database. Folder export
@@ -349,6 +349,8 @@ estimates. All are local to this edition and available offline.
   follows the selected words. Release or right-click a word to open the
   floating toolbar. Choose a color to save immediately, Note to review
   the excerpt and annotate it, or Look up for a short selection.
+- **Ctrl+C** or **Copy** in that toolbar copies the selected text, or the
+  highlight you clicked, to paste it in any other application.
 - Hover over a highlight to see its underline. Click it to change color,
   edit its note or delete it. Shift+F10 cycles through visible highlights.
   Delete removes the active highlight, Ctrl+Z restores the last removal,

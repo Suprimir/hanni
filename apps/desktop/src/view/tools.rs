@@ -455,16 +455,26 @@ pub(super) fn popup(l: &Layout, p: Theme) -> El {
         .copied()
         .unwrap_or([vw / 2., vh / 2., 0., 0.]);
     let bottom = t.preview.last().map_or(y, |r| r[1] + r[3]);
-    let lookup = (!saved || vw >= 340.)
-        && t.draft
+    let copy = t.draft.as_ref().is_some_and(|m| !m.quote.trim().is_empty());
+    let mut width = 205. + if saved { 58. } else { 0. } + if copy { 62. } else { 0. };
+    // A narrow page keeps the essentials; looking up is also in the note panel.
+    let mut fits = |wanted: bool, w: f32| {
+        let shown = wanted && width + w <= vw - 8.;
+        if shown {
+            width += w;
+        }
+        shown
+    };
+    let fix = fits(
+        l.comic && t.draft.as_ref().is_some_and(|m| !m.area.is_empty()),
+        70.,
+    );
+    let lookup = fits(
+        t.draft
             .as_ref()
-            .is_some_and(|m| (1..=128).contains(&m.quote.len()));
-    let fix =
-        l.comic && t.draft.as_ref().is_some_and(|m| !m.area.is_empty()) && (!saved || vw >= 420.);
-    let width = 205.
-        + if saved { 58. } else { 0. }
-        + if lookup { 66. } else { 0. }
-        + if fix { 70. } else { 0. };
+            .is_some_and(|m| (1..=128).contains(&m.quote.len())),
+        66.,
+    );
     let left = (x + w / 2. - width / 2.).clamp(4., (vw - width - 4.).max(4.));
     let top = if y >= 60. {
         y - 58.
@@ -517,6 +527,18 @@ pub(super) fn popup(l: &Layout, p: Theme) -> El {
         })
         .px(6.),
     );
+    if copy {
+        bar = bar.child(
+            action(
+                "quick-copy",
+                if t.copied { "Copied" } else { "Copy" },
+                p,
+                State::copy_text,
+            )
+            .w(60.)
+            .px(0.),
+        );
+    }
     if lookup {
         bar = bar.child(
             action("quick-define", "Look up", p, |s, tx| {

@@ -581,6 +581,8 @@ fn render_frames(
                             ))
                         })
                         .collect();
+                    l.tools.copies =
+                        serde_json::from_value(info["copies"].clone()).unwrap_or_default();
                     l.tools.hover = None;
                     if l.comic {
                         l.lettering.recognized = info["recognized"] == true;
@@ -826,6 +828,63 @@ mod tests {
         let turn = drag([700., 400.], [700., 400.]);
         assert_eq!(turn[0]["op"], "start");
         assert_eq!(turn[0]["section"], 3);
+    }
+
+    #[test]
+    fn ctrl_c_copies_the_selection_as_shown_on_the_page() {
+        let (reader, _frames) = reader_with_layout();
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (900., 700.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        let copy = rune::Key::Command('c');
+        ui.update(|s, tx| {
+            s.layout_mut().unwrap().pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+            assert!(s.reading_key(&copy, tx));
+        });
+        assert!(ui.take_copy_request().is_none());
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            let mut mark = l.here();
+            (mark.start, mark.end) = (3, 12);
+            mark.quote = "One.Two\n  three".into();
+            l.tools.edit(mark, None);
+            l.tools.popup = true;
+            l.tools.copies = vec![(3, 12, "One.\n\nTwo three".into())];
+        });
+        ui.frame(0.);
+        ui.update(|s, tx| assert!(s.reading_key(&copy, tx)));
+        assert_eq!(ui.take_copy_request().as_deref(), Some("One.\n\nTwo three"));
+        // The selection stays, so it can still be highlighted.
+        assert!(ui.state.layout_mut().unwrap().tools.popup);
+        assert!(ui.find("quick-copy").is_some());
+        ui.update(|s, tx| {
+            s.layout_mut().unwrap().tools.copies.clear();
+            s.copy_text(tx);
+        });
+        assert_eq!(ui.take_copy_request().as_deref(), Some("One.Two three"));
+        // An area without text has nothing to copy.
+        ui.update(|s, tx| {
+            let l = s.layout_mut().unwrap();
+            l.tools.draft.as_mut().unwrap().quote.clear();
+            s.copy_text(tx);
+        });
+        assert!(ui.take_copy_request().is_none());
+        ui.frame(0.);
+        assert!(ui.find("quick-copy").is_none());
+        // Text fields keep their own copy.
+        ui.update(|s, tx| {
+            s.reading_panel(Panel::Find, tx);
+            assert!(!s.reading_key(&copy, tx));
+        });
     }
 
     #[test]

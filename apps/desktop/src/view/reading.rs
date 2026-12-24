@@ -248,6 +248,7 @@ fn passage(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
                         .w_full()
                         .color(colors.ink)
                         .wrap_anywhere()
+                        .selectable(true)
                         .font(typeface(r, matches!(block, Block::Heading(_)))),
                 );
             }

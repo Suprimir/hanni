@@ -100,6 +100,16 @@ def check_layout(binary):
         selected, _ = viewport(proc, "select", pick=points)
         assert preview["selection"] == selected["selection"]
         assert preview["boxes"] == selected["boxes"]
+        def shown(report, picked):
+            return next(c[2] for c in report["copies"] if c[:2] == picked[:2])
+        assert shown(selected, selected["selection"]) == "Go to second half"
+        across, _ = viewport(proc, "select", pick=[x+1, y+4, right, bottom+60])
+        raw = across["selection"]
+        assert "halfLine000" in raw[2]  # Stored quotes keep the original offsets.
+        copied = shown(across, raw)
+        assert "Go to second half\n" in copied and "reflow.\n" in copied, copied
+        saved, _ = viewport(proc, marks=[[raw[0], raw[1], 1]])
+        assert shown(saved, raw) == copied
         print("Drag preview: expanding, reverse, multiline and release ranges passed")
         a, b, quote = selected["selection"]
         assert quote == "Go to second half", selected
