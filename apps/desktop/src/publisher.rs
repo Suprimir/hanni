@@ -85,6 +85,10 @@ pub struct Layout {
     pub pos: Location,
     displayed: Location,
     pub pixels: Option<Pixels>,
+    /// Size of the viewport `pixels` was drawn for.
+    pub frame: [u32; 2],
+    /// Color at the edge of that page, to fill the space around it meanwhile.
+    pub backdrop: u32,
     pub text: String,
     pub page: usize,
     pub count: usize,
@@ -120,6 +124,8 @@ impl Layout {
             pos: book.location,
             displayed: book.location,
             pixels: None,
+            frame: [0; 2],
+            backdrop: 0,
             text: String::new(),
             page: 1,
             count: 1,
@@ -533,8 +539,13 @@ fn render_frames(
         }
         let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap() as u32);
         has_frame = true;
+        let corner = (w as usize - 1) * 4;
+        let backdrop = rgba[corner..corner + 3]
+            .iter()
+            .fold(0, |color, v| color << 8 | u32::from(*v));
         let pixels = Pixels::from_rgba(w, h, rgba);
         ui.update(move |s, tx| {
+            let page_active = s.reader.as_ref().is_some_and(|r| r.page_active());
             if let Some(r) = &mut s.reader
                 && let Some(l) = &mut r.layout
                 && l.id == id
@@ -560,6 +571,8 @@ fn render_frames(
                     l.count = info["count"].as_u64().unwrap_or(1) as usize;
                     l.links = info["links"].as_array().cloned().unwrap_or_default();
                     l.pixels = Some(pixels);
+                    l.frame = [w, h];
+                    l.backdrop = backdrop;
                     l.displayed = l.pos;
                     if r.error == Some(PAGE_ERROR) && msg["op"] != "layout" {
                         r.error = None;
@@ -594,7 +607,7 @@ fn render_frames(
                     }
                     l.tools.minutes =
                         (info["remaining"].as_u64().unwrap_or(0) as usize).div_ceil(220);
-                    if msg["op"] == "select" && l.pending.is_none() && r.panel == Panel::Text {
+                    if msg["op"] == "select" && l.pending.is_none() && page_active {
                         if let Some(sel) = info["selection"].as_array() {
                             let mark = hanni_desktop::catalog::notebook::Mark {
                                 section: info["pickPage"]
@@ -645,7 +658,7 @@ fn render_frames(
                     if matches!(
                         msg["op"].as_str(),
                         Some("turn" | "start" | "last" | "scroll")
-                    ) && r.panel == Panel::Text
+                    ) && page_active
                     {
                         if msg["op"] != "scroll" {
                             l.tools.book.turns = l.tools.book.turns.saturating_add(1);
@@ -715,6 +728,9 @@ impl State {
         true
     }
     pub fn full_reading(&mut self, tx: &mut Tx) {
+        if self.reader.as_ref().is_some_and(|r| r.panel != Panel::Text) {
+            self.reading_panel(Panel::Text, tx)
+        }
         if let Some(l) = self.layout_mut() {
             l.full = !l.full;
             tx.set_full_screen(l.full);
@@ -940,6 +956,113 @@ mod tests {
         ui.frame(0.);
         assert!(ui.find("reader-search").is_none());
         assert!(ui.find("save-mark").is_some());
+    }
+
+    #[test]
+    fn wide_windows_keep_the_page_usable_beside_a_panel() {
+        let (reader, frames) = reader_with_layout();
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1200., 760.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        let ready = |ui: &mut Runtime<State>| {
+            ui.update(|s, _| {
+                let l = s.layout_mut().unwrap();
+                l.busy = false;
+                l.pending = None;
+                l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+            });
+            ui.frame(0.);
+            ui.frame(0.);
+        };
+        let panel = |ui: &Runtime<State>| ui.state.reader.as_ref().unwrap().panel;
+        ready(&mut ui);
+        let full = ui.presented("book-page").unwrap().0[2];
+        ui.click("reader-toc");
+        ui.frame(0.);
+        ui.frame(0.02);
+        // The panel slides in from the edge. The page takes its final width at once.
+        let start = ui.presented("reader-side").unwrap().0[0];
+        assert_eq!(
+            ui.presented("book-page").unwrap().0[2],
+            1200. - ui.presented("reader-side").unwrap().0[2]
+        );
+        for _ in 0..60 {
+            ui.frame(0.02);
+        }
+        let page = ui.presented("book-page").unwrap().0;
+        let side = ui.presented("reader-side").unwrap().0;
+        assert!(start > side[0] + 100.);
+        assert!(page[2] < full && page[2] > 500.);
+        assert!(side[0] >= page[0] + page[2]);
+        assert_eq!(
+            frames.try_iter().last().unwrap()["w"],
+            page[2].round() as u32
+        );
+        ready(&mut ui);
+        // Going to a section keeps the contents open.
+        ui.click("toc-0");
+        ui.frame(0.);
+        assert!(panel(&ui) == Panel::Contents);
+        ready(&mut ui);
+        frames.try_iter().count();
+        // Keys act on the page once it has the focus.
+        ui.update(|s, tx| {
+            tx.focus("book-page", true);
+            s.layout_mut().unwrap().bottom = false;
+        });
+        ui.frame(0.);
+        ui.update(|s, tx| assert!(s.reading_key(&rune::Key::PageDown, tx)));
+        assert_eq!(frames.try_iter().last().unwrap()["op"], "turn");
+        ready(&mut ui);
+        // Highlighting from the page does not close the panel.
+        ui.update(|s, tx| {
+            let l = s.layout_mut().unwrap();
+            let mut mark = l.here();
+            mark.color = 1;
+            l.tools.edit(mark, None);
+            l.tools.popup = true;
+            s.save_mark(tx);
+        });
+        ui.frame(0.);
+        assert!(panel(&ui) == Panel::Contents);
+        assert_eq!(ui.state.layout_mut().unwrap().tools.book.marks.len(), 1);
+        ready(&mut ui);
+        // Nothing on the page can replace a note being typed.
+        ui.update(|s, tx| s.edit_mark(None, tx));
+        ui.frame(0.);
+        ui.frame(0.);
+        ready(&mut ui);
+        frames.try_iter().count();
+        let [x, y, w, h] = ui.presented("book-page").unwrap().0;
+        ui.pointer_move(x + w * 0.8, y + h / 2.);
+        ui.pointer_down(x + w * 0.8, y + h / 2.);
+        ui.pointer_up(x + w * 0.8, y + h / 2.);
+        ui.frame(0.);
+        assert!(frames.try_recv().is_err());
+        assert!(ui.state.layout_mut().unwrap().tools.draft.is_some());
+        ui.click("close-panel");
+        ui.frame(0.);
+        assert!(panel(&ui) == Panel::Text);
+        // A narrow window gives the panel the whole space.
+        ui.set_viewport((700., 760.), 1.);
+        ui.frame(0.);
+        ready(&mut ui);
+        ui.click("reader-toc");
+        ui.frame(0.);
+        ui.frame(0.);
+        assert!(ui.find("book-page").is_none() && ui.find("reader-side").is_none());
+        ui.click("toc-0");
+        ui.frame(0.);
+        assert!(panel(&ui) == Panel::Text);
     }
 
     #[test]

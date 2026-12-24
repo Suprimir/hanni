@@ -142,6 +142,10 @@ def check_layout(binary):
                                  original=original, width=width)
             assert target in result["text"], (target, result)
         assert result["page"] == 2
+        for width in [1100, 540, 900]:
+            resized = viewport(proc, width=width)
+            assert resized == viewport(proc, width=width), f"Stale layout at {width}"
+        print("Resize: the first frame already uses the new size")
         jumped, _ = viewport(proc, "link", quote="s40")
         assert "Line040" in jumped["text"]
         last, _ = viewport(proc, "last")

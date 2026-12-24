@@ -384,8 +384,18 @@ pub struct Reader {
     pub image: Option<Option<Pixels>>,
     pub offset: Arc<AtomicU32>,
     pub error: Option<&'static str>,
+    /// The window has room for a panel beside the page. The view keeps it current.
+    pub side: std::cell::Cell<bool>,
 }
 impl Reader {
+    /// A note or correction is being typed. Nothing on the page may replace it.
+    pub fn writing(&self) -> bool {
+        matches!(self.panel, Panel::Note | Panel::Correct)
+    }
+    /// The page is visible and can be read, selected and turned.
+    pub fn page_active(&self) -> bool {
+        self.panel == Panel::Text || self.side.get() && !self.writing()
+    }
     pub(crate) fn open(
         db: &Catalog,
         edition: String,
@@ -411,6 +421,7 @@ impl Reader {
             panel: Panel::Text,
             image: None,
             error: None,
+            side: false.into(),
         })
     }
     pub fn awaiting_first_page(&self) -> bool {
@@ -591,7 +602,9 @@ impl State {
         let Some(r) = &mut self.reader else { return };
         if let Some(l) = &mut r.layout {
             l.visit(index, false);
-            r.panel = Panel::Text;
+            if !r.side.get() {
+                r.panel = Panel::Text;
+            }
             tx.instant();
             return;
         }
@@ -653,13 +666,14 @@ impl State {
         if let Some(l) = &mut r.layout {
             l.dismiss();
             l.clear_selection();
-            if r.panel == Panel::Text {
+            if r.panel == Panel::Text || r.side.get() {
                 l.tools.record()
             }
             if panel == Panel::Text {
                 l.tools.last = std::time::Instant::now()
             }
         }
+        let slides = r.side.get() && (r.panel == Panel::Text) != (panel == Panel::Text);
         r.panel = panel;
         match panel {
             Panel::Notebook => tx.focus(
@@ -677,7 +691,11 @@ impl State {
             Panel::Text => {
                 if r.layout.is_some() {
                     tx.focus("book-page", true);
-                    tx.instant();
+                    if slides {
+                        tx.animated();
+                    } else {
+                        tx.instant();
+                    }
                     return;
                 }
                 tx.focus(r.viewport(), true);
@@ -689,6 +707,9 @@ impl State {
                 {
                     let first = l.section() / 6 * 6;
                     self.fixed_pages(first, tx);
+                    if slides {
+                        tx.animated();
+                    }
                     return;
                 }
                 let target = format!(
@@ -711,11 +732,20 @@ impl State {
                 true,
             ),
         }
-        tx.instant();
+        if slides {
+            tx.animated();
+        } else {
+            tx.instant();
+        }
     }
     pub fn reading_back(&mut self, tx: &mut Tx) {
         if self.reader.as_ref().is_some_and(|r| r.panel != Panel::Text) {
             let panel = self.reader.as_ref().unwrap().panel;
+            if let Some(l) = self.layout_mut()
+                && l.tools.popup
+            {
+                l.dismiss();
+            }
             let target = if panel == Panel::Dictionary
                 && self.layout_mut().is_some_and(|l| l.tools.draft.is_some())
             {
@@ -757,6 +787,10 @@ impl State {
             tx.instant();
         }
     }
+    /// Escape from a panel, wherever the focus is.
+    pub fn panel_escape(&mut self, tx: &mut Tx) {
+        self.reading_key(&Key::Escape, tx);
+    }
     pub fn reading_key(&mut self, key: &Key, tx: &mut Tx) -> bool {
         let Some(r) = &self.reader else { return false };
         if r.awaiting_first_page() {
@@ -771,6 +805,10 @@ impl State {
             return false;
         }
         let panel = r.panel;
+        let on_page = panel == Panel::Text
+            || r.page_active()
+                && (tx.focused() == Some("book-page")
+                    || r.layout.as_ref().is_some_and(|l| l.tools.popup));
         if let Some(l) = self.layout_mut() {
             match key {
                 Key::Escape if l.tools.popup => {
@@ -778,12 +816,12 @@ impl State {
                     tx.focus("book-page", true);
                     tx.instant();
                 }
-                Key::Command('c') if panel == Panel::Text => self.copy_text(tx),
+                Key::Command('c') if on_page => self.copy_text(tx),
                 Key::Delete if l.tools.popup => self.delete_active(tx),
-                Key::Function(10) if panel == Panel::Text && tx.mods().shift => l.cycle_visible(tx),
-                Key::ContextMenu if panel == Panel::Text => l.cycle_visible(tx),
+                Key::Function(10) if on_page && tx.mods().shift => l.cycle_visible(tx),
+                Key::ContextMenu if on_page => l.cycle_visible(tx),
                 Key::Command('z')
-                    if matches!(panel, Panel::Text | Panel::Notebook) && l.tools.undo.is_some() =>
+                    if (on_page || panel == Panel::Notebook) && l.tools.undo.is_some() =>
                 {
                     self.remove_mark(None, tx)
                 }
@@ -792,10 +830,11 @@ impl State {
                     tx.cancel_pointer();
                 }
                 Key::Escape => self.reading_back(tx),
-                _ if matches!(
-                    panel,
-                    Panel::Note | Panel::Correct | Panel::Dictionary | Panel::Find
-                ) =>
+                _ if !on_page
+                    && matches!(
+                        panel,
+                        Panel::Note | Panel::Correct | Panel::Dictionary | Panel::Find
+                    ) =>
                 {
                     return false;
                 }
@@ -817,8 +856,8 @@ impl State {
                 }
                 Key::Command('d') => l.set(2, 1 - l.pos[2]),
                 Key::Command('p') => l.set(3, 1 - l.pos[3]),
-                _ if panel != Panel::Text => return false,
                 Key::Function(11) => self.full_reading(tx),
+                _ if !on_page => return false,
                 Key::Left if l.fixed && l.pos[4] > 100 => l.request("pan", -140),
                 Key::Right if l.fixed && l.pos[4] > 100 => l.request("pan", 140),
                 Key::Left if l.rtl() => l.advance(1, false),
@@ -834,7 +873,10 @@ impl State {
                 Key::End => l.visit(l.sections.len() - 1, true),
                 _ => return false,
             }
-            tx.instant();
+            // A panel that opened or closed chose its own motion.
+            if self.reader.as_ref().is_none_or(|r| r.panel == panel) {
+                tx.instant();
+            }
             return true;
         }
         let r = self.reader.as_ref().unwrap();

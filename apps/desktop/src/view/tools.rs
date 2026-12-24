@@ -372,8 +372,8 @@ fn note(l: &Layout, p: Theme, w: f32) -> El {
             |s, tx| {
                 let Some(l) = s.layout_mut() else { return };
                 l.tools.term = TextEdit::new(l.tools.draft.as_ref().unwrap().quote.clone());
-                s.reading_panel(Panel::Dictionary, tx);
                 s.define(tx);
+                s.reading_panel(Panel::Dictionary, tx);
             },
         ));
     }
@@ -445,7 +445,7 @@ pub(super) fn view(l: &Layout, p: Theme, width: f32, panel: Panel) -> El {
         .child(row().w_full().justify_center().child(body));
     if matches!(panel, Panel::Find | Panel::Dictionary) {
         // Otherwise the first Escape only leaves the text field.
-        page.on_escape(State::reading_back)
+        page.on_escape(State::panel_escape)
     } else {
         page
     }
@@ -551,8 +551,8 @@ pub(super) fn popup(l: &Layout, p: Theme) -> El {
                 let Some(l) = s.layout_mut() else { return };
                 let Some(mark) = &l.tools.draft else { return };
                 l.tools.term = TextEdit::new(mark.quote.clone());
-                s.reading_panel(Panel::Dictionary, tx);
                 s.define(tx);
+                s.reading_panel(Panel::Dictionary, tx);
             })
             .px(6.),
         );

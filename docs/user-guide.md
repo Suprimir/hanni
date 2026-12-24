@@ -305,8 +305,12 @@ file keeps its own reading position and notes.
 
 - The toolbar has **Find**, **Contents**, **Bookmark**, **Tools**, **Aa Style** and
   **Full screen**. Rest the pointer on a button to see what it does and its
-  shortcut. An open panel stays marked; press its button again to return to
-  the book. Narrow windows show only the icons.
+  shortcut. An open panel stays marked; press its button again, the ×
+  or Escape to close it. Narrow windows show only the icons.
+- In windows at least 900 pixels wide, panels slide in beside the book. Style
+  changes show at once, and you can keep turning pages, selecting and copying.
+  While you write a note, the page does not respond to clicks. Narrower windows
+  show the panel in place of the book.
 - **Aa Style** (Ctrl+J) opens reading settings. Pick pages or continuous scrolling,
   margins, size, typeface, page theme, line height and letter spacing.
   Text adjustments switch to Personal. Ctrl++ and Ctrl+- change text size.
