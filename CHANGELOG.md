@@ -6,6 +6,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Changed
+
+- Scroll a whole book in **Continuous** without a jump between chapters: the end of one
+  and the start of the next share the screen.
+
 ## [0.13.0-alpha.3] - 2026-12-24
 
 ### Added

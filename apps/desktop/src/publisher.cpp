@@ -2,6 +2,7 @@
 // desktop feeds verified EPUB entries over stdin, never a filesystem URL.
 #include <QApplication>
 #include <QBuffer>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -172,7 +173,22 @@ static bool readBook(Archive &archive, QJsonObject &header) {
 // The only visible window belongs to Rune. Render one bounded viewport per
 // request; never allocate a bitmap as tall as the entire chapter.
 class Renderer : public QObject {
-    QWebEngineView view;
+    // One open document. Continuous reading keeps the neighbors of the one on screen, because
+    // both show at once where they meet.
+    struct Sheet {
+        QString path;
+        QWebEngineView *view;
+        bool ready = false, broken = false;
+        bool loaded = true;
+        // The style of this document hides or tints the mark: wait a fixed time instead.
+        bool unmarked = false;
+        QElapsedTimer age = {};
+    };
+    QWebEngineProfile *profile;
+    const Archive &archive;
+    QList<Sheet *> sheets; // The last one is the most recently used.
+    Sheet *sheet = nullptr;
+    bool waiting = false;
 #ifdef _WIN32
     // Win32 anonymous pipes aren't sockets. Check readiness on the Qt
     // event loop so a pending reader command cannot block painting.
@@ -185,30 +201,86 @@ class Renderer : public QObject {
     QJsonObject command;
     QByteArray pending;
     QString script;
-    bool loading = false;
-    bool loaded = true;
-    // The style of this document hides or tints the mark: wait a fixed time instead.
-    bool unmarked = false;
     quint32 stamp = 0;
     QTimer watchdog;
 
     void fail() { QCoreApplication::exit(4); }
+    Sheet *open(const QString &path, QSize size) {
+        for (auto *s : sheets)
+            if (s->path == path) {
+                sheets.removeOne(s);
+                sheets.append(s);
+                return s;
+            }
+        auto *s = new Sheet{path, new QWebEngineView};
+        s->view->setPage(new Page(profile, archive, s->view));
+        s->view->resize(size);
+        s->view->show();
+        connect(s->view, &QWebEngineView::loadFinished, this, [this, s](bool ok) {
+            if (s->ready || s->broken)
+                return;
+            if (!ok) {
+                s->broken = true;
+                if (waiting && sheet == s)
+                    answer();
+                return;
+            }
+            QTimer::singleShot(50, s->view, [this, s] {
+                s->ready = true;
+                s->age.start();
+                if (waiting && sheet == s)
+                    answer();
+            });
+        });
+        sheets.append(s);
+        s->view->setUrl(resource(path));
+        return s;
+    }
+    void answer() {
+        waiting = false;
+        if (!sheet->broken)
+            paint();
+        else if (!command.value("measure").toString().isEmpty())
+            reply(QJsonObject{{"broken", true}});
+        else
+            fail();
+    }
+    // A reply without a picture.
+    void reply(const QJsonObject &report) {
+        const auto bytes = QJsonDocument(report).toJson(QJsonDocument::Compact);
+        const auto size = qToBigEndian(quint32(bytes.size()));
+        if (fwrite(&size, 4, 1, stdout) != 1 ||
+            fwrite(bytes.constData(), bytes.size(), 1, stdout) != 1 || fflush(stdout)) {
+            fail();
+            return;
+        }
+        watchdog.stop();
+        listen(true);
+    }
     void paint(int retries = 240) {
+        auto &view = *sheet->view;
         command["settled"] = !retries;
         // Neighboring requests get clearly different colors.
         stamp = (stamp + 0x35a7c3) & 0xffffff;
-        command["stamp"] = unmarked ? QString() : QColor::fromRgb(stamp).name();
+        command["stamp"] = sheet->unmarked ? QString() : QColor::fromRgb(stamp).name();
         auto json = QJsonDocument(command).toJson(QJsonDocument::Compact);
         view.page()->runJavaScript(
             script + "(" + QString::fromUtf8(json) + ")", QWebEngineScript::ApplicationWorld,
             [this, retries](const QVariant &answer) {
                 const auto report = QJsonDocument::fromVariant(answer);
                 if (!report.isObject()) {
-                    fail();
+                    if (!command.value("measure").toString().isEmpty())
+                        reply(QJsonObject{{"broken", true}});
+                    else
+                        fail();
                     return;
                 }
                 if (report.object().contains("resizing")) {
                     QTimer::singleShot(4, this, [this, retries] { paint(retries - 1); });
+                    return;
+                }
+                if (command["op"] == "preview") {
+                    reply(report.object());
                     return;
                 }
                 auto bytes = report.toJson(QJsonDocument::Compact);
@@ -218,24 +290,19 @@ class Renderer : public QObject {
                     fail();
                     return;
                 }
-                if (command["op"] == "preview") {
-                    if (fflush(stdout)) {
-                        fail();
-                        return;
-                    }
-                    watchdog.stop();
-                    listen(true);
-                    return;
-                }
                 // Let the compositor present the updated layout before capture.
                 const auto expected = report.object().value("proofX");
                 // A document just opened may still be bringing its fonts and pictures.
-                QTimer::singleShot(loaded || unmarked ? 125 : 4, this, [this, expected] {
+                const int wait = sheet->unmarked ? 125
+                                 : sheet->loaded ? int(std::max<qint64>(4, 125 - sheet->age.elapsed()))
+                                                 : 4;
+                QTimer::singleShot(wait, this, [this, expected] {
                     capture(expected, 125);
                 });
             });
     }
     void capture(QJsonValue expected, int retries) {
+        auto &view = *sheet->view;
         // A JS scroll can finish before Chromium has committed that viewport.
         // Never return pixels from the preceding page under the new page number.
         if (expected.isDouble() &&
@@ -252,15 +319,15 @@ class Renderer : public QObject {
         auto image = view.grab().toImage().convertToFormat(QImage::Format_RGBA8888);
         // Wait for the picture itself instead of guessing how long it takes.
         const bool shown = !image.isNull() && (image.pixel(0, 0) & 0xffffff) == stamp;
-        if (!shown && retries && !unmarked) {
+        if (!shown && retries && !sheet->unmarked) {
             QTimer::singleShot(4, this, [this, expected, retries] {
                 capture(expected, retries - 1);
             });
             return;
         }
-        if (loaded)
-            unmarked = !shown;
-        loaded = false;
+        if (sheet->loaded)
+            sheet->unmarked = !shown;
+        sheet->loaded = false;
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 2; x++)
                 image.setPixel(x, y, image.pixel(2, y));
@@ -275,6 +342,10 @@ class Renderer : public QObject {
         }
         watchdog.stop();
         listen(true);
+        // The documents that come next, so reaching them does not have to wait.
+        for (const auto &path : command["near"].toArray())
+            if (archive.files.contains(path.toString()))
+                open(path.toString(), view.size());
     }
     void receive() {
         char buf[8192];
@@ -310,39 +381,36 @@ class Renderer : public QObject {
             fail();
             return;
         }
-        view.resize(width, height);
-        const auto url = resource(command["path"].toString());
-        if (!view.url().matches(url, QUrl::RemoveFragment)) {
-            loaded = true;
-            unmarked = false;
-            loading = true;
-            view.setUrl(url);
-        } else
-            paint();
+        sheet = open(command["path"].toString(), QSize(width, height));
+        sheet->view->resize(width, height);
+        // Those on screen and one at each side.
+        const auto limit = command["flow"].toBool() ? command["shown"].toInt(1) + 2 : 1;
+        while (sheets.size() > limit) {
+            auto *old = sheets.takeFirst();
+            delete old->view;
+            delete old;
+        }
+        waiting = true;
+        if (sheet->ready || sheet->broken)
+            answer();
     }
 
   public:
     Renderer(QWebEngineProfile *profile, const Archive &archive, QString source)
-        : script(std::move(source)) {
+        : profile(profile), archive(archive), script(std::move(source)) {
         connect(&watchdog, &QTimer::timeout, this, [this] { fail(); });
-        view.setPage(new Page(profile, archive, &view));
-        view.show();
 #ifdef _WIN32
         connect(&input, &QTimer::timeout, this, [this] { receive(); });
         listen(true);
 #else
         connect(&input, &QSocketNotifier::activated, this, [this] { receive(); });
 #endif
-        connect(&view, &QWebEngineView::loadFinished, this, [this](bool ok) {
-            if (!loading)
-                return;
-            loading = false;
-            if (!ok) {
-                fail();
-                return;
-            }
-            QTimer::singleShot(50, this, [this] { paint(); });
-        });
+    }
+    ~Renderer() override {
+        for (auto *s : sheets) {
+            delete s->view;
+            delete s;
+        }
     }
 };
 static void registerOrigin() {
