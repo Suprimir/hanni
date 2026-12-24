@@ -39,7 +39,12 @@ pub enum Request {
         String,
     ),
     Define(uuid::Uuid, String),
-    SaveLayout(String, hanni_desktop::catalog::publisher::Location),
+    /// The last value is the place inside the anchor, for books only.
+    SaveLayout(
+        String,
+        hanni_desktop::catalog::publisher::Location,
+        Option<i32>,
+    ),
     Open(String, Option<String>, String),
     Save(String, Position),
     Image(Images, String, String, usize),
@@ -197,8 +202,12 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
             });
         }
 
-        Request::SaveLayout(key, pos) => {
-            if db.save_layout(&key, pos).is_err() {
+        Request::SaveLayout(key, pos, shift) => {
+            let saved = match shift {
+                Some(shift) => db.save_place(&key, pos, shift),
+                None => db.save_layout(&key, pos),
+            };
+            if saved.is_err() {
                 ui.update(|s, tx| {
                     s.status = "Unable to save reading position.".into();
                     tx.announce(s.status.clone(), LiveRegion::Assertive);

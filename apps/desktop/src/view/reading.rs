@@ -870,7 +870,8 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
         return surface;
     }
     let mut footer = row().w_full().h(50.).px(12.).center_y().gap(6.);
-    let vertical = l.comic && l.pos[3] == 0;
+    // Next still goes page by page in a PDF that fits the width.
+    let vertical = (l.comic || !l.fixed) && l.pos[3] == 0;
     let (has_previous, more) = l.around();
     let at_end = !more;
     if l.rtl() && !vertical && !at_end {
@@ -910,9 +911,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
     } else {
         format!("{} / {}", l.page, l.count)
     };
-    if l.fixed && width > 670. {
+    if width > 670. {
         footer = footer.child(super::reader_bar::modes(l, p));
-        if l.pos[4] > 100 {
+        if l.fixed && l.pos[4] > 100 {
             for (id, name, dx) in [
                 ("pan-left", "Pan left", -160),
                 ("pan-right", "Pan right", 160),

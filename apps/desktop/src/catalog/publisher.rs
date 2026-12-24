@@ -32,7 +32,7 @@ pub fn read_frame(out: &mut dyn Read, msg: &Value) -> Result<(Value, Vec<u8>)> {
     Ok((info, pixels))
 }
 
-pub type Location = [i32; 10]; // section, text offset, then eight style options
+pub type Location = [i32; 10]; // section, text offset or picture, then eight style options
 pub type Destination = (String, String, String); // path, fragment, title
 pub struct Publisher {
     pub notebook: super::notebook::Notebook,
@@ -40,6 +40,8 @@ pub struct Publisher {
     pub book: Images,
     pub sections: Vec<Destination>,
     pub location: Location,
+    /// How far past the anchor the screen starts, in thousandths of its height. 0 if unknown.
+    pub shift: i32,
     pub legacy: i32,
     pub quote: String,
 }
@@ -80,6 +82,7 @@ impl Catalog {
                 book,
                 sections,
                 location,
+                shift: 0,
                 legacy: 0,
                 quote: String::new(),
             });
@@ -114,7 +117,7 @@ impl Catalog {
                 section as i32,
                 -1,
                 0, // New reflowable books use Personal; saved designs take precedence.
-                1,
+                i32::from(read(NAVIGATION)?.as_deref() != Some("0")),
                 p.size.into(),
                 p.sans.into(),
                 p.margin.into(),
@@ -137,12 +140,18 @@ impl Catalog {
         ]) {
             *value = (*value).clamp(min, max);
         }
+        // Another version may have moved the anchor since: then the detail is not about it.
+        let shift = read(&place(&key))?
+            .and_then(|v| serde_json::from_str::<[i32; 2]>(&v).ok())
+            .filter(|v| v[0] == location[1])
+            .map_or(0, |v| v[1]);
         Ok(Publisher {
             notebook: self.notebook(&key)?,
             key,
             book,
             sections,
             location,
+            shift,
             legacy,
             quote,
         })
@@ -154,6 +163,37 @@ impl Catalog {
         self.db.execute("INSERT INTO catalog_meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",rusqlite::params![key,serde_json::json!(location).to_string()])?;
         Ok(())
     }
+    /// Save the place in a reflowable book. A change between pages and scrolling is also the
+    /// choice for books that are still to be opened.
+    pub fn save_place(&self, key: &str, location: Location, shift: i32) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        let before: Option<String> = tx
+            .query_row("SELECT value FROM catalog_meta WHERE key=?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        self.save_layout(key, location)?;
+        let mut rows = vec![(
+            place(key),
+            serde_json::json!([location[1], shift]).to_string(),
+        )];
+        if before
+            .and_then(|v| serde_json::from_str::<Location>(&v).ok())
+            .is_some_and(|old| old[3] != location[3])
+        {
+            rows.push((NAVIGATION.into(), location[3].to_string()));
+        }
+        for (key, value) in rows {
+            tx.execute("INSERT INTO catalog_meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[key,value])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+/// 1 for pages and 0 for scrolling, as last chosen in a reflowable book.
+const NAVIGATION: &str = "reader:navigation";
+fn place(key: &str) -> String {
+    format!("place:v1:{key}")
 }
 fn frame(out: &mut impl Write, bytes: &[u8], limit: usize) -> Result<()> {
     if bytes.len() > limit {

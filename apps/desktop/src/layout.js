@@ -1,5 +1,7 @@
 // Runs only in Qt's isolated application world. Book scripts stay disabled.
-// Anchors are offsets in the original body text, independent of wrapping.
+// Anchors are offsets in the original body text, independent of wrapping. From PICTURE on they
+// number the pictures instead, for screens without text. `shift` is how far the top of the
+// screen is past the top of the anchor, in thousandths of its height; 0 means unknown.
 (q => {
   const root = document.documentElement, body = document.body;
   const w = innerWidth, h = innerHeight;
@@ -109,19 +111,26 @@
   if(q.countOnly) return {count};
   const clamp = n => Math.min(end,Math.max(0,n));
   const axis = rect => pages ? rect.left + scrollX : rect.top + scrollY;
-  const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : n;
+  // Whole pixels: a fraction less than before would already count as the previous page.
+  const snap = n => pages ? Math.floor(Math.max(0,n)/w)*w : Math.round(n);
   const range = document.createRange();
-  function locate(offset) {
+  const PICTURE = 1500000000, pictures = Array.from(document.querySelectorAll('img,svg'));
+  function box(offset) {
+    if (offset>=PICTURE) return pictures[offset-PICTURE]?.getBoundingClientRect();
     const part=nodes.find(t=>t.start+t.node.length>offset);
-    if (!part) return 0;
+    if (!part) return;
     range.setStart(part.node,offset-part.start);
     range.setEnd(part.node,offset-part.start+1);
-    const rect=range.getBoundingClientRect();
-    return snap(axis(rect)-(pages?0:8));
+    return range.getBoundingClientRect();
+  }
+  function locate(offset,shift) {
+    const rect=box(offset);
+    if (!rect) return 0;
+    return snap(axis(rect)+(pages?0:shift?shift/1000*rect.height:-8));
   }
   let pos=pages?scrollX:scrollY;
   if(q.op==='layout') {
-    if(q.anchor>=0) pos=q.anchor===0?0:locate(q.anchor);
+    if(q.anchor>=0) pos=q.anchor===0?0:locate(q.anchor,q.shift);
     else if(q.legacy) pos=q.legacy;
     else if(q.quote){
       const offset=body.textContent.indexOf(q.quote);
@@ -154,14 +163,14 @@
     for(const [name,value] of Object.entries(look))stamp.style.setProperty(name,value,'important');
   } else globalThis.stamp?.remove();
   const visible=r=>r.bottom>0 && r.top<h && r.right>0 && r.left<w;
-  let anchor=-1, text='';
+  let anchor=-1, first=null, text='';
   for (const {node,start} of nodes) {
     if (!node.data.trim()) continue;
     range.selectNodeContents(node);
     if (!visible(range.getBoundingClientRect())) continue;
     const rects=Array.from(range.getClientRects());
-    const first=rects.findIndex(visible);
-    if (first<0) continue;
+    const line=rects.findIndex(visible);
+    if (line<0) continue;
     // Find the first visible character even in paragraphs spanning many pages.
     function boundary(after) {
       let a=0,b=node.length;
@@ -174,12 +183,32 @@
       }
       return a;
     }
-    const lo=first===0?0:boundary(false);
-    if(anchor<0) anchor=start+lo;
+    const lo=line===0?0:boundary(false);
+    if(anchor<0){anchor=start+lo;first=node;}
     text+=node.data.slice(lo,visible(rects.at(-1))?node.length:boundary(true))+' ';
     if(text.length>12000)break;
   }
   if(!text.trim())text=Array.from(document.images).filter(i=>visible(i.getBoundingClientRect())).map(i=>i.alt||'Illustration').join(' ');
+  // A picture above the text, or alone, is the place to come back to while most of it shows.
+  const picture=pictures.findIndex(p=>{
+    const r=p.getBoundingClientRect();
+    if(!visible(r) || first && !(p.compareDocumentPosition(first)&Node.DOCUMENT_POSITION_FOLLOWING))return false;
+    const shown=(Math.min(r.right,w)-Math.max(r.left,0))*(Math.min(r.bottom,h)-Math.max(r.top,0));
+    return shown*2>=Math.min(r.width,w)*Math.min(r.height,h);
+  });
+  // The text after it, to count the words that remain.
+  let after=Math.max(0,anchor);
+  if(picture>=0){
+    anchor=PICTURE+picture;
+    if(!first)after=nodes.find(t=>pictures[picture].compareDocumentPosition(t.node)&Node.DOCUMENT_POSITION_FOLLOWING)?.start??length;
+  }
+  const kept=['layout','refresh','select'].includes(q.op) && q.anchor>=0;
+  anchor=kept?q.anchor:pos===0||anchor<0?0:anchor;
+  let shift=kept?q.shift??0:0;
+  if(!kept && !pages && anchor>0){
+    const r=box(anchor);
+    if(r?.height>0)shift=Math.round(-r.top/r.height*1000)||1;
+  }
   // Where each word and picture is, so the reader can carry them to the next layout.
   // Scripts without spaces go letter by letter.
   const words=[];
@@ -240,7 +269,7 @@
   for(let i=1;i<marked.length;i++)if(marked[i].length)
     CSS.highlights.set('hanni'+i,new Highlight(...marked[i]));
   if(selection)copies.push([selection[0],selection[1],plain(span(selection[0],selection[1]))]);
-  const remaining=body.textContent.slice(Math.max(0,anchor)).trim().split(/\s+/u).filter(Boolean).length;
-  return {words,visible:ranges,copies,boxes,selection,remaining,links,section:section??0,anchor:['layout','refresh','select'].includes(q.op)&&q.anchor>=0?q.anchor:pos===0||anchor<0?0:anchor,
+  const remaining=body.textContent.slice(after).trim().split(/\s+/u).filter(Boolean).length;
+  return {words,visible:ranges,copies,boxes,selection,remaining,links,section:section??0,anchor,shift,
           page,count,text:text.slice(0,12000),top:pos<=0,bottom:pos>=end-1};
 })

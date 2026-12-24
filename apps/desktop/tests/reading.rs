@@ -26,6 +26,24 @@ fn generated_epub_restores_passage_and_preferences_without_changing_files() {
     assert_eq!(initial.location[7], 3, "Auto follows the app");
     db.save_layout(&initial.key, initial.location).unwrap();
     assert_eq!(db.layout(&book).unwrap().location, initial.location);
+    // Reading does not choose how new books open; switching to scrolling does.
+    assert_eq!(initial.location[3], 1);
+    let fresh = |db: &Catalog| {
+        let mut other = db.open_reader(&id, Some(&asset)).unwrap();
+        other.key.push('x');
+        db.layout(&other).unwrap().location[3]
+    };
+    let mut place = initial.location;
+    place[1] = 40;
+    db.save_place(&initial.key, place, 310).unwrap();
+    assert_eq!((db.layout(&book).unwrap().shift, fresh(&db)), (310, 1));
+    place[3] = 0;
+    db.save_place(&initial.key, place, 310).unwrap();
+    assert_eq!(fresh(&db), 0);
+    // An older Hanni only knows the anchor.
+    place[1] = 90;
+    db.save_layout(&initial.key, place).unwrap();
+    assert_eq!(db.layout(&book).unwrap().shift, 0);
     let target = book
         .sections
         .iter()

@@ -84,6 +84,8 @@ pub struct Layout {
     pub sections: Vec<Destination>,
     pub pos: Location,
     displayed: Location,
+    /// See `Publisher::shift`.
+    pub shift: i32,
     pub pixels: Option<Pixels>,
     /// Size of the viewport `pixels` was drawn for.
     pub frame: [u32; 2],
@@ -102,7 +104,8 @@ pub struct Layout {
     pub full: bool,
     pub top: bool,
     pub bottom: bool,
-    pub history: Vec<(i32, i32)>,
+    /// Section, anchor and shift.
+    pub history: Vec<[i32; 3]>,
     pub size: [u32; 2],
     app_dark: bool,
     busy: bool,
@@ -130,6 +133,7 @@ impl Layout {
             sections: book.sections.clone(),
             pos: book.location,
             displayed: book.location,
+            shift: book.shift,
             pixels: None,
             frame: [0; 2],
             backdrop: 0,
@@ -294,7 +298,7 @@ impl Layout {
     /// Go to a point of the progress bar. Back returns from it.
     pub fn seek_to(&mut self, share: f32) {
         let index = self.page_at(share);
-        self.history.push((self.pos[0], self.pos[1]));
+        self.history.push([self.pos[0], self.pos[1], self.shift]);
         if self.fixed {
             self.visit(index, false);
             return;
@@ -397,7 +401,7 @@ impl Layout {
         if !self.fixed {
             style[7] = page_theme(style[7] as u8, self.app_dark).into();
         }
-        let msg = json!({"marks":marks,"pick":pick,"area":self.tools.area,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],
+        let msg = json!({"marks":marks,"pick":pick,"area":self.tools.area,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],"shift":self.shift,
             "glide":std::mem::take(&mut self.glide) && op == "layout",
             "legacy":self.legacy,"quote":self.quote,"op":op,"delta":delta,"section":self.section()});
         self.legacy = 0;
@@ -497,10 +501,11 @@ impl Layout {
         self.request("layout", 0);
     }
     pub fn back(&mut self) {
-        if let Some((section, anchor)) = self.history.pop() {
+        if let Some([section, anchor, shift]) = self.history.pop() {
             self.tools.flash = None;
             self.pos[0] = self.spread_start(section as usize) as i32;
             self.pos[1] = anchor;
+            self.shift = shift;
             self.request("layout", 0);
         }
     }
@@ -514,7 +519,7 @@ impl Layout {
                     .iter()
                     .position(|s| Some(s.0.as_str()) == link[4].as_str())
                 {
-                    self.history.push((self.pos[0], self.pos[1]));
+                    self.history.push([self.pos[0], self.pos[1], self.shift]);
                     self.pos[0] = index as i32;
                     self.pos[1] = -1;
                     self.quote = link[5].as_str().unwrap_or_default().into();
@@ -664,6 +669,7 @@ fn render_frames(
                         l.pos[0] = section as i32;
                     }
                     l.pos[1] = info["anchor"].as_i64().unwrap_or(0) as i32;
+                    l.shift = info["shift"].as_i64().unwrap_or(0) as i32;
                     if l.fixed {
                         l.width_percent = info["widthPercent"].as_i64().unwrap_or(100) as i32;
                         l.pos[5] = info["pan"].as_i64().unwrap_or(0) as i32;
@@ -786,7 +792,11 @@ fn render_frames(
                     l.text = info["text"].as_str().unwrap_or_default().into();
                     if l.pending.is_none() {
                         if let Some(jobs) = &s.jobs {
-                            let _ = jobs.send(Job::Read(Request::SaveLayout(l.key.clone(), l.pos)));
+                            let _ = jobs.send(Job::Read(Request::SaveLayout(
+                                l.key.clone(),
+                                l.pos,
+                                (!l.fixed).then_some(l.shift),
+                            )));
                         }
                         if r.panel == Panel::Text
                             && !l.tools.popup
@@ -1107,7 +1117,7 @@ mod tests {
             l.seek_to(at);
             assert_eq!(frames.try_iter().last().unwrap()["path"], path);
         }
-        assert_eq!(l.history[0].0, 2);
+        assert_eq!(l.history[0][0], 2);
         l.busy = false;
         l.fixed = true;
         l.seek_to(0.75);

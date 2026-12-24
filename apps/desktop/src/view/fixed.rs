@@ -80,7 +80,7 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32, side: bool) -> El {
         (
             "fit-width",
             if l.comic {
-                "Vertical scroll · Webtoon"
+                "Continuous · Webtoon"
             } else {
                 "Fit width · Continuous scroll"
             },
@@ -119,7 +119,7 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32, side: bool) -> El {
         );
     }
     let help = if l.comic {
-        "Ctrl+D switches single and double pages. Ctrl+P toggles vertical scrolling. Use Ctrl + / − to zoom and arrow keys to pan. Page Down always moves forward."
+        "Ctrl+D switches single and double pages. Ctrl+P toggles continuous scrolling. Use Ctrl + / − to zoom and arrow keys to pan. Page Down always moves forward."
     } else {
         "Ctrl + / − adjusts zoom relative to page width. Use the arrow keys to pan and Page Up / Down to change pages. Ctrl+0 fits the whole page."
     };

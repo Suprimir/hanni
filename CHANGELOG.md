@@ -15,6 +15,8 @@ Notable changes to Hanni are recorded here. This file follows
 - Click or drag the progress bar to go to another part of the book. A label shows
   where it leads and **Back** returns.
 - Show how to select text over the comic page right after recognizing it.
+- Switch a book between **Pages** and **Continuous** with two buttons under the page. New
+  books open the way you last chose.
 
 ### Changed
 
@@ -28,12 +30,17 @@ Notable changes to Hanni are recorded here. This file follows
   that the page is drawn instead of waiting a fixed time.
 - See both page modes of a PDF or comic, with the current one marked, instead of
   a button that only named the other one.
+- Call scrolling **Continuous** in comics too, as in books, instead of **Vertical**.
+  **Next** and **Previous** point down and up in both.
 - Remove **Find** and **Bookmark** from **Tools**; both are always in the toolbar.
 - Choose **Personal** or **Publisher** under **Aa Style** or with **Ctrl+D**; the
   separate toolbar button is gone.
 
 ### Fixed
 
+- Return to the exact place in a book. Closing it on an illustration opened it at the
+  start of the chapter, or past the picture when scrolling. Bookmarks on illustrations
+  also return to them.
 - Name the book design correctly in reading settings. **Personal** and
   **Publisher** were swapped.
 - Lay out the page for its new size right after the window is resized. The text
