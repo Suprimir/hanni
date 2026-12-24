@@ -1095,11 +1095,11 @@ dependencies = [
 
 [[package]]
 name = "hanni-core"
-version = "0.13.0-alpha.2"
+version = "0.13.0-alpha.3"
 
 [[package]]
 name = "hanni-desktop"
-version = "0.13.0-alpha.2"
+version = "0.13.0-alpha.3"
 dependencies = [
  "base64",
  "boko",

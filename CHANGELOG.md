@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.3] - 2026-12-24
+
 ### Added
 
 - Copy selected text or an open highlight with **Ctrl+C** or **Copy**, in books,
