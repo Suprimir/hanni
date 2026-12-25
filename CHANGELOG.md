@@ -14,16 +14,25 @@ Notable changes to Hanni are recorded here. This file follows
   open them again.
 - Sort from a button beside **List** and **Covers**, also by when you last read each book.
 - Browse series and tags from the sidebar, and fold the sections you do not use.
+- Rename, combine or remove a series, tag or collection by right-clicking it in the sidebar,
+  and save the current search as a smart shelf with **Save search…**.
 
 ### Changed
 
+- Replace **Organize library** with **Library tools**, a page that says what each tool is for.
+- Turn **Library check** at the bottom right into **Review issues** when a file needs attention.
+- Show covers in every library tool: compare possible duplicates side by side, select books by
+  their cover, see what each change does before saving it, and build a smart shelf by choosing
+  tags, status or rating instead of writing a search. In a wide window, the shelf appears
+  beside your choices as you make them.
+- Undo an edit from the message that confirms it, instead of from a separate page.
 - Start the library in **Covers**, and remember the view, the order, the details pane and
   the folded sections.
 - Line up covers of any shape with their titles in **Covers**, fit more of them in a row and
   mark favorites with a heart.
 - Show the series and reading status under each title in **List**, sort by **Year** from its
   column name and place the column names over their columns.
-- Outline the focused book or button in green instead of orange.
+- Outline the focused book, button or text field in green instead of orange or blue.
 - Scroll a whole book in **Continuous** without a jump between chapters: the end of one
   and the start of the next share the screen.
 

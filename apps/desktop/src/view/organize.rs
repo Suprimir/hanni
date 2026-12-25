@@ -1,8 +1,9 @@
 //! Native library organization and review views.
+mod pages;
 use super::*;
 use crate::organize::{Page, Work};
 use hanni_desktop::catalog::organizer::{FIELDS, Patch, Query, fold};
-use std::collections::HashSet;
+pub(super) use pages::{all_clear, books_count};
 
 fn line(value: impl Into<String>, p: Theme) -> El {
     text(value.into())
@@ -19,9 +20,6 @@ fn rule(p: Theme) -> El {
 }
 fn title(value: &str, p: Theme) -> El {
     heading(value, 25., p).w_full().wrap_anywhere()
-}
-fn link(id: &'static str, name: &str, page: Page, p: Theme) -> El {
-    action(id, name, p, move |s, tx| s.go(page, tx)).border(1., p.line)
 }
 pub(super) fn tag_term(field: &str, name: &str) -> String {
     format!(
@@ -124,169 +122,77 @@ pub(super) fn summary(mut body: El, b: &LibraryBook, p: Theme) -> El {
     }
     body
 }
-fn home(s: &State, p: Theme, w: f32) -> El {
-    let mut body = col().w(w).gap(11.).child(title("Organize library", p));
-    if let Some(b) = s.current() {
-        body = body.child(
-            col()
-                .w_full()
-                .padding(16.)
-                .gap(9.)
-                .fill(p.pane)
-                .radius(6.)
-                .child(label("Selected edition", 13., p.soft))
-                .child(heading(&b.title, 21., p).wrap_anywhere().w_full())
-                .child(hint(format!("{}  ·  {}", author(b), b.formats()), p))
-                .child(primary("edit-edition", "Edit metadata", p, |s, tx| {
-                    s.open_edits(s.selected.clone(), tx)
-                })),
-        );
-    }
-    body = body
-        .child(link("pick", "Edit multiple books", Page::Pick, p))
-        .child(link(
-            "browse",
-            "Collections, tags & series",
-            Page::Browse,
-            p,
-        ))
-        .child(link(
-            "find",
-            "Search, sort & smart shelves",
-            Page::Search,
-            p,
-        ))
+/// A tool with what it is for.
+fn tool(
+    id: &'static str,
+    name: &str,
+    about: &str,
+    p: Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
+    button(id, name, p, f)
+        .description(about.to_owned())
+        .w_full()
+        .h(66.)
+        .px(16.)
+        .gap(12.)
+        .radius(8.)
+        .fill(p.pane)
+        .border(1., p.line)
         .child(
-            action("duplicates", "Review duplicates", p, |s, tx| {
+            col()
+                .grow(1.)
+                .shrink()
+                .min_w(0.)
+                .gap(4.)
+                .child(label(name, 15., p.ink).font(TextStyle::new(15., 620.)))
+                .child(label(about, 13., p.soft)),
+        )
+        .child(rune::icon(&rune_kit::glyphs::CHEVRON_RIGHT, 16.).color(p.soft))
+}
+fn home(s: &State, p: Theme, w: f32) -> El {
+    let blank = s
+        .books
+        .iter()
+        .filter(|b| !b.details.missing(&b.author).is_empty())
+        .count();
+    let blank = match blank {
+        0 => "Every book has all its details.".into(),
+        1 => "1 book lacks details such as author or year.".into(),
+        n => format!("{n} books lack details such as author or year."),
+    };
+    let (cw, wide) = pages::half(w);
+    let section = |name: &str| col().w(cw).gap(10.).child(label(name, 14., p.soft).pt(8.));
+    let tidy = section("Keep the library tidy")
+        .child(tool(
+            "duplicates",
+            "Find duplicates",
+            "Compare books that may be the same.",
+            p,
+            |s, tx| {
                 s.go(Page::Duplicates, tx);
                 s.organize_work(Work::Groups, tx)
-            })
-            .border(1., p.line),
-        )
-        .child(link("quality", "Missing metadata", Page::Quality, p))
-        .child(action("undo", "Review last edit for undo", p, |s, tx| {
-            s.organize_work(Work::Last, tx)
-        }));
-    if !s.shelves.is_empty() {
-        body = body
-            .child(rule(p))
-            .child(heading("Smart shelves", 20., p))
-            .child(shelves(s, p, false))
-    }
-    body
-}
-fn shelves(s: &State, p: Theme, manage: bool) -> El {
-    let mut list = col().w_full().gap(6.);
-    for (i, (name, q)) in s.shelves.iter().enumerate() {
-        let q = q.clone();
-        let n = name.clone();
-        let mut bar = row().gap(6.).child(
-            action("shelf", name, p, move |s, tx| {
-                s.use_query(q.clone(), Sort::Title, tx)
-            })
-            .key(format!("shelf-{i}"))
-            .grow(1.)
-            .shrink()
-            .min_w(0.)
-            .fill(p.pane),
-        );
-        if manage {
-            bar = bar.child(
-                action("forget", "Remove", p, move |s, tx| {
-                    s.organize_work(Work::Save(n.clone(), None), tx)
-                })
-                .key(format!("forget-{i}"))
-                .description(format!("Remove smart shelf {name}")),
-            )
-        }
-        list = list.child(bar);
-        if manage {
-            list = list.child(hint(&s.shelves[i].1, p))
-        }
-    }
-    list
-}
-fn pick(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    let q = Query::new(&d.pick_search.text);
-    let list: Vec<_> = s
-        .visible
-        .iter()
-        .map(|&i| &s.books[i])
-        .filter(|b| q.matches(b))
-        .collect();
-
-    let mut body = col()
-        .w(w)
-        .gap(10.)
-        .child(title(&format!("{} selected", d.selected.len()), p))
-        .child(hint(
-            "Choose books from the current library view. Filtering keeps your selection.",
-            p,
+            },
         ))
-        .child(
-            TextInput::new(&d.pick_search)
-                .label("Filter shown books")
-                .placeholder("Filter shown books")
-                .width(Some(w))
-                .on_edit(|s: &mut State| &mut s.desk.pick_search)
-                .on_change(|s: &mut State, _| s.desk.offset = 0)
-                .build(&Kit::neutral(p.dark))
-                .key("pick-search"),
-        )
-        .child(
-            row()
-                .gap(8.)
-                .child(action("all", "Select shown", p, move |s, _| {
-                    let q = Query::new(&s.desk.pick_search.text);
-                    s.desk.selected.extend(
-                        s.visible
-                            .iter()
-                            .map(|&i| &s.books[i])
-                            .filter(|b| q.matches(b))
-                            .map(|b| b.id.clone()),
-                    )
-                }))
-                .child(action("none", "Clear", p, |s, _| s.desk.selected.clear())),
-        );
-    if !d.selected.is_empty() {
-        body = body
-            .child(primary("batch-edit", "Edit selection", p, |s, tx| {
-                s.open_edits(None, tx)
-            }))
-            .child(action(
-                "batch-fill",
-                "Look for missing fields in files",
-                p,
-                |s, tx| s.enrich(s.desk.selected.iter().cloned().collect(), tx),
-            ));
-    }
-    body = body.child(page_controls(s, list.len(), p));
-    for b in list.into_iter().skip(d.offset).take(25) {
-        let id = b.id.clone();
-        let selected = d.selected.contains(&id);
-        body = body.child(
-            choice(
-                &format!(
-                    "{}  {}  ·  {}  ·  {}",
-                    if selected { "✓" } else { "○" },
-                    b.title,
-                    author(b),
-                    b.formats()
-                ),
-                format!("pick-{id}"),
-                selected,
-                p,
-                move |s, _| {
-                    if !s.desk.selected.remove(&id) {
-                        s.desk.selected.insert(id.clone());
-                    }
-                },
-            )
-            .w_full(),
-        );
-    }
-    body
+        .child(tool("quality", "Missing details", &blank, p, |s, tx| {
+            s.go(Page::Quality, tx)
+        }));
+    let organize = section("Organize your books")
+        .child(tool(
+            "pick",
+            "Edit several books",
+            "Set the same tags, collection, series or status.",
+            p,
+            |s, tx| s.go(Page::Pick, tx),
+        ))
+        .child(tool(
+            "find",
+            "Smart shelves",
+            "Save a search that updates as your library changes.",
+            p,
+            |s, tx| s.go(Page::Search, tx),
+        ));
+    pages::beside(wide, tidy, organize).w(w)
 }
 fn pick_cover(s: &mut State, tx: &mut Tx) {
     let Some(id) = s.desk.selected.iter().next().cloned() else {
@@ -531,64 +437,6 @@ fn metadata(s: &State, p: Theme, w: f32) -> El {
         .child(aside)
         .child(fields.child(edit_field(s, p, fw, "description")))
 }
-fn edit(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    if !d.bulk {
-        return metadata(s, p, w);
-    }
-    let mut body = col()
-        .w(w)
-        .gap(10.)
-        .child(title("Edit selection", p))
-        .child(hint(
-            format!(
-                "{} editions. Blank fields stay unchanged. Choose Clear to remove a value.",
-                d.selected.len()
-            ),
-            p,
-        ));
-    body = body.child(label("Tags and collections", 15., p.ink));
-    let mut bar = row().gap(5.);
-    for (mode, name) in [("add", "Add"), ("remove", "Remove"), ("set", "Replace")] {
-        bar = bar.child(choice(
-            name,
-            format!("mode-{mode}"),
-            d.mode == mode,
-            p,
-            move |s, _| s.desk.mode = mode.into(),
-        ));
-    }
-    body = body.child(bar);
-
-    body = body.child(primary(
-        "review-top",
-        "Review changes",
-        p,
-        State::submit_edits,
-    ));
-    for k in [
-        "tags",
-        "collections",
-        "status",
-        "rating",
-        "favorite",
-        "author",
-        "series",
-        "volume",
-        "publisher",
-        "year",
-        "language",
-        "description",
-    ] {
-        body = body.child(edit_field(s, p, w, k));
-    }
-    body.child(primary(
-        "review-bottom",
-        "Review changes",
-        p,
-        State::submit_edits,
-    ))
-}
 
 fn edit_field(s: &State, p: Theme, w: f32, k: &'static str) -> El {
     let d = &s.desk;
@@ -688,7 +536,7 @@ fn edit_field(s: &State, p: Theme, w: f32, k: &'static str) -> El {
                 .return_inserts_newline(true)
                 .wrap_anywhere()
                 .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("edit-description"),
         );
     } else {
@@ -706,165 +554,15 @@ fn edit_field(s: &State, p: Theme, w: f32, k: &'static str) -> El {
                 .placeholder(placeholder)
                 .width(Some(w))
                 .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key(format!("edit-{k}")),
         );
     }
     body
 }
 
-fn review(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    let mut body = col().w(w).gap(12.);
-    let Some(plan) = &d.plan else { return body };
-    let changes = plan.changes();
-    let verb = if d.undo { "Undo" } else { "Save" };
-    body = body
-        .child(title(
-            &format!(
-                "{verb} changes to {} {}?",
-                changes.len(),
-                if changes.len() == 1 {
-                    "edition"
-                } else {
-                    "editions"
-                }
-            ),
-            p,
-        ))
-        .child(hint(
-            "Only library metadata changes. Files and reading positions stay in place.",
-            p,
-        ))
-        .child(primary(
-            "apply-edits",
-            &format!("{verb} changes"),
-            p,
-            |s, tx| {
-                if let Some(plan) = s.desk.plan.take() {
-                    s.organize_work(
-                        if s.desk.undo {
-                            Work::Undo(plan)
-                        } else {
-                            Work::Apply(plan)
-                        },
-                        tx,
-                    )
-                }
-            },
-        ))
-        .child(page_controls(s, changes.len(), p));
-    for c in changes.iter().skip(d.offset).take(25) {
-        let mut section = col()
-            .w_full()
-            .padding(14.)
-            .radius(6.)
-            .fill(p.pane)
-            .gap(7.)
-            .child(
-                heading(
-                    if d.undo {
-                        &c.after().title
-                    } else {
-                        &c.before().title
-                    },
-                    19.,
-                    p,
-                )
-                .w_full()
-                .wrap_anywhere(),
-            );
-        if let Some(b) = s.books.iter().find(|b| b.id == c.before().id) {
-            section = section.child(hint(
-                format!("{}  ·  {}  ·  {}", author(b), b.formats(), &b.id[..8]),
-                p,
-            ));
-        }
-        for (field, a, b) in c.differences() {
-            let (old, new) = if d.undo { (b, a) } else { (a, b) };
-            section = section.child(line(
-                format!("{field}: {}  →  {}", empty(&old), empty(&new)),
-                p,
-            ));
-        }
-        body = body.child(section)
-    }
-    body
-}
 fn empty(v: &str) -> &str {
     if v.is_empty() { "—" } else { v }
-}
-fn search(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    let q = Query::new(&d.term.text);
-    let n = s.books.iter().filter(|b| q.matches(b)).count();
-    let mut body=col().w(w).gap(10.).child(title("Search & smart shelves",p))
-        .child(TextInput::new(&d.term).label("Search the whole library").placeholder("tag:history rating:>=4").width(Some(w))
-            .on_edit(|s:&mut State|&mut s.desk.term).on_submit(|s:&mut State,tx|s.use_query(s.desk.term.text.clone(),s.order,tx))
-            .build(&Kit::neutral(p.dark)).key("query"))
-        .child(hint("Combine fields with spaces, quote phrases, exclude with a leading hyphen or separate alternatives with |.",p))
-        .child(hint("title, author, format, tag, collection, status, favorite, series, volume, language, publisher, year, rating, isbn, description, missing",p))
-        .child(hint("Example: format:epub series:\"The coast\" -status:finished year:>=2000",p))
-        .child(label("Sort results by",15.,p.ink));
-    for chunk in [
-        ("Title", Sort::Title),
-        ("Author", Sort::Author),
-        ("Added", Sort::Added),
-        ("Last read", Sort::Opened),
-        ("Series", Sort::Series),
-        ("Year", Sort::Year),
-        ("Rating", Sort::Rating),
-        ("Size", Sort::Size),
-    ]
-    .chunks(if w < 520. { 3 } else { 7 })
-    {
-        let mut bar = row().gap(4.);
-        for &(name, sort) in chunk {
-            bar = bar.child(choice(
-                name,
-                format!("sort-{name}"),
-                s.order == sort,
-                p,
-                move |s, _| {
-                    s.order = sort;
-                    s.reverse = false;
-                    s.refresh()
-                },
-            ))
-        }
-        body = body.child(bar);
-    }
-    body.child(primary(
-        "run-query",
-        &format!("Show {n} results"),
-        p,
-        |s, tx| s.use_query(s.desk.term.text.clone(), s.order, tx),
-    ))
-    .child(rule(p))
-    .child(heading("Save this search", 20., p))
-    .child(hint(
-        "Smart shelves update as your library changes. Reusing a name replaces that search.",
-        p,
-    ))
-    .child(
-        TextInput::new(&d.name)
-            .label("Smart shelf name")
-            .placeholder("Shelf name")
-            .width(Some(w))
-            .on_edit(|s: &mut State| &mut s.desk.name)
-            .build(&Kit::neutral(p.dark))
-            .key("shelf-name"),
-    )
-    .child(
-        action("save-query", "Save smart shelf", p, |s, tx| {
-            s.organize_work(
-                Work::Save(s.desk.name.text.clone(), Some(s.desk.term.text.clone())),
-                tx,
-            )
-        })
-        .border(1., p.line),
-    )
-    .child(shelves(s, p, true))
 }
 fn labels<'a>(b: &'a LibraryBook, category: &str) -> Vec<&'a str> {
     let d = &b.details;
@@ -872,310 +570,19 @@ fn labels<'a>(b: &'a LibraryBook, category: &str) -> Vec<&'a str> {
         "tag" => d.tags.iter().map(String::as_str).collect(),
         "collection" => d.collections.iter().map(String::as_str).collect(),
         "series" => vec![&d.series],
-        "publisher" => vec![&d.publisher],
-        "language" => vec![&d.language],
-        "status" => vec![&d.status],
         "format" => b.stored.iter().map(String::as_str).collect(),
         _ => vec![],
     }
 }
-fn browse(s: &State, p: Theme, w: f32) -> El {
-    let field = s.desk.category;
-    let mut body = col()
-        .w(w)
-        .gap(9.)
-        .child(title("Browse library", p))
-        .child(hint(
-            "Right-click a book to add it to a collection. Edit tags in Edit metadata.",
-            p,
-        ));
-    for chunk in [
-        ("collection", "Collections"),
-        ("tag", "Tags"),
-        ("series", "Series"),
-        ("publisher", "Publishers"),
-        ("language", "Languages"),
-        ("format", "Formats"),
-        ("status", "Reading status"),
-    ]
-    .chunks(if w < 510. { 2 } else { 4 })
-    {
-        let mut bar = row().gap(4.);
-        for &(key, name) in chunk {
-            bar = bar.child(choice(
-                name,
-                format!("browse-{key}"),
-                field == key,
-                p,
-                move |s, _| {
-                    s.desk.category = key;
-                    s.desk.offset = 0
-                },
-            ))
-        }
-        body = body.child(bar)
-    }
-    let mut counts = BTreeMap::new();
-    for b in &s.books {
-        let mut seen = HashSet::new();
-        for name in labels(b, field).into_iter().filter(|v| !v.is_empty()) {
-            let k = fold(name);
-            if seen.insert(k.clone()) {
-                counts.entry(k).or_insert((name, 0)).1 += 1
-            }
-        }
-    }
-    if counts.is_empty() {
-        return body.child(hint("No values assigned yet.", p));
-    }
-    body = body.child(page_controls(s, counts.len(), p));
-    for (i, (name, n)) in counts
-        .into_values()
-        .enumerate()
-        .skip(s.desk.offset)
-        .take(25)
-    {
-        let target = name.to_owned();
-        let mut bar = row().w_full().gap(6.).child(
-            action(
-                "open-label",
-                &format!("{name}  ·  {n}"),
-                p,
-                move |s, tx| {
-                    if field == "collection" {
-                        s.open_library_view(
-                            Filter::Collection(target.clone()),
-                            String::new(),
-                            Sort::Title,
-                            tx,
-                        );
-                        return;
-                    }
-                    s.use_query(
-                        tag_term(field, &target),
-                        if field == "series" {
-                            Sort::Series
-                        } else {
-                            Sort::Title
-                        },
-                        tx,
-                    )
-                },
-            )
-            .key(format!("label-{i}"))
-            .fill(p.pane)
-            .grow(1.)
-            .shrink()
-            .min_w(0.),
-        );
-        if matches!(field, "tag" | "collection" | "series") {
-            let name = name.to_owned();
-            bar = bar.child(
-                action("manage", "Manage", p, move |s, tx| {
-                    s.desk.label = name.clone();
-                    s.desk.replacement = TextEdit::new(name.clone());
-                    s.go(Page::Rename, tx)
-                })
-                .key(format!("manage-{i}")),
-            )
-        }
-        body = body.child(bar)
-    }
-    body
-}
-fn rename(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    col().w(w).gap(12.).child(title(&format!("Manage {} · {}",d.category,d.label),p))
-        .child(hint("Choose a new name, an existing name to combine groups, or leave it blank to remove this label everywhere. Removing a series also clears volume numbers.",p))
-        .child(TextInput::new(&d.replacement).label("New name").width(Some(w)).on_edit(|s:&mut State|&mut s.desk.replacement).build(&Kit::neutral(p.dark)).key("new-name"))
-        .child(primary("rename-label","Review changes",p,|s,tx|{
-            let field=s.desk.category;
-            let old=fold(&s.desk.label);
-            let new=s.desk.replacement.text.trim();
-            if new.contains(',')&&field!="series"{s.desk.notice="Enter one name.".into();return}
-            let mut items=Vec::new();
-            for b in &s.books{
-                let names=labels(b,field);
-                if !names.iter().any(|n|fold(n)==old){continue}
-                let mut patch=Patch::new();
-                if field=="series"{
-                    patch.insert("series".into(),new.into());
-                    if new.is_empty(){patch.insert("volume".into(),String::new());}
-                }else{
-                    let updated=names.into_iter().map(|n|if fold(n)==old{new}else{n}).collect::<Vec<_>>().join(",");
-                    patch.insert(format!("{field}s"),updated);
-                }
-                items.push((b.id.clone(),patch));
-            }
-            let work=if field=="collection"{Work::RenameCollection(items,old,new.to_owned())}else{Work::Plan(items)};
-            s.organize_work(work,tx)
-        }))
-}
-fn quality(s: &State, p: Theme, w: f32) -> El {
-    let mut body = col()
-        .w(w)
-        .gap(10.)
-        .child(title("Missing metadata", p))
-        .child(hint(
-            "Select a field to see matching editions. Some books have no ISBN or publication date.",
-            p,
-        ));
-    let mut ids = vec![];
-    let mut count = BTreeMap::new();
-    for b in &s.books {
-        let missing = b.details.missing(&b.author);
-        if !missing.is_empty() {
-            ids.push(b.id.clone())
-        }
-        for field in missing {
-            *count.entry(field).or_insert(0) += 1;
-        }
-    }
-    if ids.is_empty() {
-        return body.child(line("All checked fields are filled.", p));
-    }
-    for (k, n) in count {
-        let q = format!("missing:{k}");
-        body = body.child(
-            action(
-                "missing",
-                &format!("Missing {k}  ·  {n}"),
-                p,
-                move |s, tx| s.use_query(q.clone(), Sort::Title, tx),
-            )
-            .key(format!("missing-{k}"))
-            .fill(p.pane),
-        )
-    }
-    body.child(rule(p)).child(hint("Check local EPUB, KEPUB, FB2, DOCX and CBZ originals. Only blank fields are proposed. Review before saving.",p))
-        .child(primary("fill-all","Check local files",p,move|s,tx|s.enrich(ids.clone(),tx)))
-}
-fn duplicates(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    let pending = d.groups.iter().filter(|g| g.decision.is_empty()).count();
-    let list: Vec<_> = d
-        .groups
-        .iter()
-        .enumerate()
-        .filter(|(_, g)| g.decision.is_empty() != d.reviewed)
-        .collect();
-    let mut body=col().w(w).gap(10.).child(title("Review duplicates",p))
-        .child(hint("Shared file hashes, ISBNs, or similar titles with the same primary author are clues. Review each group before deciding.",p))
-        .child(action("toggle-reviewed",&format!("{} pending  ·  {}",pending,if d.reviewed{"Show pending"}else{"Show reviewed groups"}),p,|s,_|{s.desk.reviewed = !s.desk.reviewed;s.desk.offset=0}).border(1.,p.line));
-    if list.is_empty() {
-        return body.child(line("No groups in this view.", p));
-    }
-    body = body.child(page_controls(s, list.len(), p));
-    for (i, g) in list.into_iter().skip(d.offset).take(25) {
-        let name = s
-            .books
-            .iter()
-            .find(|b| b.id == g.ids[0])
-            .map_or("Edition", |b| b.title.as_str());
-        body = body
-            .child(rule(p))
-            .child(line(
-                format!("{name}  ·  {} editions  {}", g.ids.len(), g.decision),
-                p,
-            ))
-            .child(hint(g.reasons.join("  ·  "), p))
-            .child(
-                action("compare", "Compare editions", p, move |s, tx| {
-                    s.desk.group = i;
-                    s.go(Page::Compare, tx)
-                })
-                .key(format!("compare-{i}"))
-                .fill(p.selected),
-            )
-    }
-    body
-}
-fn compare(s: &State, p: Theme, w: f32) -> El {
-    let g = &s.desk.groups[s.desk.group];
-    let mut body=col().w(w).gap(10.).child(title("Compare editions",p)).child(line(g.reasons.join("  ·  "),p))
-        .child(hint("These decisions only mark this group. All original files, copies and notes stay separate.",p));
-    if g.ids.len() > 25 {
-        body = body.child(page_controls(s, g.ids.len(), p))
-    }
-    for id in g.ids.iter().skip(s.desk.offset).take(25) {
-        if let Some(b) = s.books.iter().find(|b| &b.id == id) {
-            let id = id.clone();
-            let mut card = col()
-                .w_full()
-                .gap(6.)
-                .padding(14.)
-                .fill(p.pane)
-                .radius(6.)
-                .child(heading(&b.title, 20., p).wrap_anywhere().w_full())
-                .child(line(
-                    format!(
-                        "{}  ·  {}  ·  {} bytes  ·  {}",
-                        author(b),
-                        b.formats(),
-                        b.source_size,
-                        &id[..8]
-                    ),
-                    p,
-                ));
-            card = summary(card, b, p);
-            body = body.child(
-                card.child(hint(
-                    format!(
-                        "ISBN {}  {}",
-                        empty(&b.details.isbn),
-                        b.details.description.chars().take(240).collect::<String>()
-                    ),
-                    p,
-                ))
-                .child(
-                    action("inspect-book", "Edit this edition", p, move |s, tx| {
-                        s.open_edits(Some(id.clone()), tx)
-                    })
-                    .key(format!("inspect-{}", b.id))
-                    .description(format!(
-                        "Edit {} · {}",
-                        b.title,
-                        b.formats()
-                    )),
-                ),
-            )
-        }
-    }
-    body = body.child(
-        action(
-            "edit-group",
-            "Organize these editions together",
-            p,
-            |s, tx| {
-                s.desk.selected = s.desk.groups[s.desk.group].ids.iter().cloned().collect();
-                s.open_edits(None, tx)
-            },
-        )
-        .border(1., p.line),
-    );
-    for (decision, name) in [
-        ("related", "Mark as related editions"),
-        ("distinct", "Keep as distinct books"),
-        ("", "Reopen review"),
-    ] {
-        if decision == g.decision {
-            continue;
-        }
-        let fingerprint = g.fingerprint.clone();
-        body = body.child(
-            action("decision", name, p, move |s, tx| {
-                s.organize_work(Work::Decide(fingerprint.clone(), decision.into()), tx)
-            })
-            .key(format!("decision-{decision}"))
-            .border(1., p.line),
-        )
-    }
-    body
-}
 pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
     let d = &s.desk;
     let single = d.page == Page::Edit && !d.bulk;
-    let w = (width - 36.).clamp(276., if single { 1120. } else { 690. });
+    let most = match d.page {
+        Page::Edit if single => 1120.,
+        Page::Home => 1000.,
+        _ => 1240.,
+    };
+    let w = (width - 36.).clamp(276., most);
     let mut header = row()
         .w_full()
         .h(56.)
@@ -1211,28 +618,49 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
             ));
         }
     } else {
+        if d.page != Page::Edit || width >= 490. {
+            header = header.child(heading("Library tools", 21., p));
+        }
         header = header
-            .child(heading("Organizer", 21., p))
             .child(el().grow(1.))
-            .child(label(s.count_label(), 14., p.soft));
+            .child(if d.page == Page::Edit && !d.busy {
+                primary("review-edits", "Review changes", p, State::submit_edits)
+            } else {
+                label(s.count_label(), 14., p.soft)
+            });
     }
     let mut body = col().w(w).gap(14.).py(18.);
     if !d.notice.is_empty() {
-        body = body.child(line(&d.notice, p).key("desk-notice"))
+        body = body.child(
+            row()
+                .w(w)
+                .gap(12.)
+                .center_y()
+                .child(
+                    text(d.notice.clone())
+                        .font(TextStyle::new(15., 430.).lh(21.))
+                        .color(p.ink)
+                        .wrap_anywhere()
+                        .key("desk-notice")
+                        .shrink()
+                        .min_w(0.),
+                )
+                .children(undo_button(s, &d.notice, p)),
+        )
     }
     if !d.busy {
         body = body.child(
             match d.page {
                 Page::Home => home(s, p, w),
-                Page::Edit => edit(s, p, w),
-                Page::Pick => pick(s, p, w),
-                Page::Review => review(s, p, w),
-                Page::Browse => browse(s, p, w),
-                Page::Rename => rename(s, p, w),
-                Page::Search => search(s, p, w),
-                Page::Quality => quality(s, p, w),
-                Page::Duplicates => duplicates(s, p, w),
-                Page::Compare => compare(s, p, w),
+                Page::Edit if single => metadata(s, p, w),
+                Page::Edit => pages::several(s, p, w),
+                Page::Pick => pages::pick(s, p, w),
+                Page::Review => pages::review(s, p, w),
+                Page::Rename => pages::rename(s, p, w),
+                Page::Search => pages::search(s, p, w),
+                Page::Quality => pages::quality(s, p, w),
+                Page::Duplicates => pages::duplicates(s, p, w),
+                Page::Compare => pages::compare(s, p, w),
             }
             .key(format!("desk-{:?}", d.page)),
         )

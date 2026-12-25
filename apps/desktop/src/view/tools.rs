@@ -211,7 +211,7 @@ fn find(l: &Layout, p: Theme, w: f32) -> El {
                     }
                 })
                 .on_submit(State::find_text)
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("reader-find"),
         )
         .child(primary("search-book", "Find", p, State::find_text))
@@ -258,7 +258,7 @@ fn dictionary(l: &Layout, p: Theme, w: f32) -> El {
                     }
                 })
                 .on_submit(State::define)
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("dictionary-word"),
         )
         .child(primary("lookup", "Look up", p, State::define))
@@ -330,7 +330,7 @@ fn note(l: &Layout, p: Theme, w: f32) -> El {
                 .width(Some(w))
                 .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.note)
                 .on_submit(State::save_mark)
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("mark-note"),
         )
         .child(
@@ -385,7 +385,7 @@ fn correct(l: &Layout, p: Theme, w: f32) -> El {
                 .wrap_anywhere()
                 .on_submit(State::save_text)
                 .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.note)
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("correct-text"),
         )
         .child(

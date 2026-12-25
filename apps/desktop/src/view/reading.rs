@@ -431,7 +431,7 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
             .menu_width(248.)
             .open_state(&s.format_picker, |s: &mut State| &mut s.format_picker)
             .on_choose(|s: &mut State, id, tx| s.switch_format(id, tx))
-            .build(&Kit::neutral(p.dark), &mut layer);
+            .build(&kit(p), &mut layer);
         bar = bar.child(picker);
         if width < 600. && r.layout.is_some() {
             header = header.child(bar);

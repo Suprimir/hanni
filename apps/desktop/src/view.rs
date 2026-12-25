@@ -51,6 +51,17 @@ fn palette(dark: bool) -> Theme {
         rust: c(0xa24728, 0xffaf80),
     }
 }
+/// The look of text fields and menus.
+fn kit(p: Theme) -> Kit {
+    let mut kit = Kit::neutral(p.dark);
+    kit.c.border_focus = p.focus;
+    kit
+}
+/// Take back the change that `message` tells about. It goes away with the message.
+fn undo_button(s: &State, message: &str, p: Theme) -> Option<El> {
+    s.can_undo(message)
+        .then(|| action("undo", "Undo", p, State::undo_edit).border(1., p.line))
+}
 fn label(v: impl Into<String>, size: f32, color: Color) -> El {
     text(v.into())
         .font(TextStyle::new(size, 450.))
@@ -242,7 +253,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         )
         .surface_fill(p.paper)
         .border_color(p.line)
-        .build(&Kit::neutral(p.dark), layer);
+        .build(&kit(p), layer);
     let mut bar = row()
         .w_full()
         .h(67.)
@@ -303,7 +314,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             s.reset(tx)
         })
         .on_submit(|s: &mut State, tx| s.navigate(0, tx))
-        .build(&Kit::neutral(p.dark))
+        .build(&kit(p))
         .key("search");
     bar.child(search)
         .child(el().grow(1.))
@@ -382,8 +393,8 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         body = body.child(entry(filter, n));
     }
     body = body.child(
-        action("organize", "Organize library…", p, State::organize)
-            .description("Organize library · Ctrl O")
+        action("organize", "Library tools…", p, State::organize)
+            .description("Library tools · Ctrl O")
             .border(1., p.line),
     );
     if !s.shelves.is_empty() {
@@ -398,7 +409,12 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
                 })
                 .child(label(name, 14., p.ink).min_w(0.).shrink().grow(1.))
                 .key(format!("Smart shelves-{i}"))
-                .fill(if on { p.selected } else { p.rail }),
+                .fill(if on { p.selected } else { p.rail })
+                .on_secondary_press(home::label_menu(
+                    format!("Smart shelves-{i}"),
+                    "shelf",
+                    name.clone(),
+                )),
             );
         }
     }
@@ -410,12 +426,11 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             body = body.child(
                 entry(Filter::Collection(name.clone()), *n)
                     .key(format!("Collections-{i}"))
-                    .on_secondary_press(move |s: &mut State, point, _| {
-                        s.pending_details = None;
-                        s.collection_target = (format!("Collections-{i}"), old.clone());
-                        s.context_point = (point.x, point.y);
-                        s.collection_context.open();
-                    }),
+                    .on_secondary_press(home::label_menu(
+                        format!("Collections-{i}"),
+                        "collection",
+                        old,
+                    )),
             );
         }
     }
@@ -460,10 +475,20 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
     let details = || s.books.iter().map(|b| &b.details);
     let series = home::count(details().map(|d| d.series.as_str()));
     let tags = home::count(details().flat_map(|d| &d.tags).map(String::as_str));
-    for (name, values, filter) in [
-        ("Series", series, Filter::Series as fn(String) -> Filter),
-        ("Authors", authors.into_iter().collect(), Filter::Author),
-        ("Tags", tags, Filter::Tag),
+    for (name, kind, values, filter) in [
+        (
+            "Series",
+            Some("series"),
+            series,
+            Filter::Series as fn(String) -> Filter,
+        ),
+        (
+            "Authors",
+            None,
+            authors.into_iter().collect(),
+            Filter::Author,
+        ),
+        ("Tags", Some("tag"), tags, Filter::Tag),
     ] {
         if values.is_empty() {
             continue;
@@ -471,7 +496,12 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         body = body.child(home::section(s, name, values.len(), p));
         if !s.home.folded(name) {
             for (i, (value, n)) in values.into_iter().enumerate() {
-                body = body.child(entry(filter(value), n).key(format!("{name}-{i}")));
+                let key = format!("{name}-{i}");
+                let mut item = entry(filter(value.clone()), n).key(key.clone());
+                if let Some(kind) = kind {
+                    item = item.on_secondary_press(home::label_menu(key, kind, value));
+                }
+                body = body.child(item);
             }
         }
     }
@@ -559,7 +589,7 @@ fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
         .trigger(trigger)
         .open_state(&s.book_menu, |s: &mut State| &mut s.book_menu)
         .placement(Placement::BottomEnd);
-    book_actions(menu, p).build(&Kit::neutral(p.dark), layer)
+    book_actions(menu, p).build(&kit(p), layer)
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -626,7 +656,7 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
                 }),
         );
     }
-    book_actions(menu.separator(), p).build_overlay(&Kit::neutral(p.dark), layer);
+    book_actions(menu.separator(), p).build_overlay(&kit(p), layer);
 }
 
 static EDIT: rune::Icon = rune::Icon {
@@ -641,11 +671,6 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
         name: "hanni-convert",
         view: 24.,
         body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
-    };
-    static LIBRARY: rune::Icon = rune::Icon {
-        name: "hanni-library",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 4v16M9 4v16M14 5l6 15"/>"#,
     };
     static EXPORT: rune::Icon = rune::Icon {
         name: "hanni-export",
@@ -668,13 +693,6 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
                 .key("edit")
                 .icon(&EDIT)
                 .on_select_tx(State::edit_metadata),
-        )
-        .item(
-            MenuItem::new("Organize library…")
-                .key("organize-details")
-                .icon(&LIBRARY)
-                .help("Metadata and collections · Ctrl O")
-                .on_select_tx(State::organize),
         )
         .separator()
         .item(
@@ -959,6 +977,20 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
     if w >= 550. {
         head = head.child(label(format!("  {}", s.count_label()), 14., p.soft))
     }
+    let query = &s.search.text;
+    if s.filter == Filter::All
+        && w >= 700.
+        && !query.trim().is_empty()
+        && !s.shelves.iter().any(|(_, q)| q == query)
+    {
+        head = head.child(
+            action("save-search", "Save search…", p, |s, tx| {
+                s.edit_shelf(String::new(), s.search.text.clone(), tx)
+            })
+            .description("Save this search as a smart shelf")
+            .border(1., p.line),
+        );
+    }
     head = head
         .child(el().grow(1.))
         .child(home::sort_menu(s, p, w, layer));
@@ -1133,7 +1165,7 @@ fn kindle(k: &crate::kindle::Transfer, p: Theme, width: f32) -> El {
                     .child(label("Filename without extension",14.,p.soft))
                     .child(TextInput::new(&k.name).label("Kindle filename without extension").width(Some(w))
                         .on_edit(|s:&mut State|&mut s.kindle.as_mut().unwrap().name)
-                        .build(&Kit::neutral(p.dark)).key("kindle-name").description(format!("{info}. {reason}")))
+                        .build(&kit(p)).key("kindle-name").description(format!("{info}. {reason}")))
                     .child(line(format!("{dest}  ·  {} bytes",k.book.kindle_size())))
                     .child(line(if cfg!(windows) {
                         "Keep USB connected until verification finishes. Retrying preserves incomplete copies."
@@ -1487,7 +1519,7 @@ fn export(e: &crate::Export, p: Theme, width: f32) -> El {
                             e.error.clear()
                         }
                     })
-                    .build(&Kit::neutral(p.dark))
+                    .build(&kit(p))
                     .key("export-name"),
             );
         if let Some(folder) = &e.folder {
@@ -1825,80 +1857,141 @@ fn review(s: &State, stage: &crate::Review, p: Theme, width: f32) -> El {
         .child(row().w_full().justify_center().child(body))
 }
 fn recovery(s: &State, p: Theme, width: f32) -> El {
-    let w = (width - 32.).clamp(190., 660.);
+    let w = (width - 32.).clamp(190., 690.);
     let info = |msg: String| {
         text(msg)
-            .color(p.ink)
-            .font(TextStyle::new(15., 450.))
+            .color(p.soft)
+            .font(TextStyle::new(14., 450.).lh(20.))
             .wrap_anywhere()
             .w_full()
     };
-    let mut body = col()
-        .w(w)
+    let card = || {
+        col()
+            .w(w)
+            .padding(16.)
+            .gap(10.)
+            .radius(8.)
+            .fill(p.pane)
+            .border(1., p.line)
+    };
+    let header = row()
+        .w_full()
+        .h(56.)
+        .px(12.)
         .gap(14.)
-        .py(22.)
-        .child(action("back", "Back to library", p, State::close_check))
-        .child(heading("Library check", 26., p))
-        .child(info(s.root.display().to_string()))
-        .child(info(s.status.clone()).live_region(rune::LiveRegion::Polite));
+        .center_y()
+        .fill(p.pane)
+        .child(action("back", "‹ Library", p, State::close_check))
+        .child(heading("Library check", 21., p));
+    let mut body = col().w(w).gap(14.).py(22.);
+    let fine = s.issues.is_empty() && s.damaged.is_empty();
+    body = body.child(if s.checking || s.check_failed {
+        card().child(
+            text(s.status.clone())
+                .color(p.ink)
+                .font(TextStyle::new(17., 620.))
+                .wrap_anywhere()
+                .w_full()
+                .live_region(rune::LiveRegion::Polite),
+        )
+    } else if fine {
+        organize::all_clear(
+            &s.check_result(),
+            &format!(
+                "Hanni checked the files of {}.",
+                organize::books_count(s.books.len())
+            ),
+            p,
+        )
+    } else {
+        card().child(
+            row()
+                .gap(12.)
+                .center_y()
+                .child(rune::icon(&rune_kit::glyphs::WARNING, 26.).color(p.rust))
+                .child(heading(&s.check_result(), 20., p)),
+        )
+    });
     if !s.checking {
-        body = body.child(action("check-again", "Check again", p, State::check).border(1., p.line));
-        if !s.issues.is_empty() {
-            body = body.child(info(
-                concat!(
-                    "Keep a backup. Move conflicting files aside or restore ",
-                    "the expected files from backup, then check again."
-                )
-                .into(),
-            ));
-            for issue in &s.issues {
-                body = body.child(info(issue.clone()))
-            }
+        if !s.check_failed && !s.status.is_empty() {
+            body = body.child(info(s.status.clone()));
         }
         if !s.damaged.is_empty() {
-            body = body.child(info(concat!("Choose the original or a backup for each missing or changed book. ", "Only matching bytes will be restored. Changed files are kept as .bak copies beside the book.").into()));
+            body = body.child(info(
+                "Hanni cannot find these files, or something changed them. Choose the original or a backup and Hanni will put it back. A changed file is kept as a .bak copy beside the book.".into(),
+            ));
             for (id, asset, title) in &s.damaged {
                 let key = format!("repair-{}", asset.as_ref().unwrap_or(id));
                 let asset = asset.clone();
                 let id = id.clone();
-                body = body
-                    .child(el().h(1.).fill(p.line))
-                    .child(info(title.clone()))
-                    .child(
-                        primary("repair", "Restore from file…", p, move |_, tx| {
-                            let id = id.clone();
-                            let asset = asset.clone();
-                            tx.open_file(
-                                FileDialogOptions {
-                                    title: "Choose the unchanged book".into(),
-                                    add_to_recent: false,
-                                    ..Default::default()
-                                },
-                                move |s: &mut State, result, _| match result {
-                                    Ok(Some(path)) => {
-                                        s.checking = true;
-                                        s.send(Job::Repair(id, asset, path))
-                                    }
-                                    Ok(None) => {}
-                                    Err(_) => s.status = "Could not open the file chooser.".into(),
-                                },
-                            );
-                        })
-                        .key(key)
-                        .label(format!("Restore {title} from file")),
-                    );
+                let mut line = row().w(w - 32.).gap(14.).center_y();
+                if let Some(b) = s.books.iter().find(|b| b.id == id) {
+                    line = line.child(cover(s, b, 48., p));
+                }
+                body = body.child(
+                    card().child(
+                        line.child(
+                            text(title.clone())
+                                .color(p.ink)
+                                .font(TextStyle::new(15., 620.))
+                                .wrap_anywhere()
+                                .grow(1.)
+                                .shrink()
+                                .min_w(0.),
+                        )
+                        .child(
+                            primary("repair", "Find the file…", p, move |_, tx| {
+                                let id = id.clone();
+                                let asset = asset.clone();
+                                tx.open_file(
+                                    FileDialogOptions {
+                                        title: "Choose the unchanged book".into(),
+                                        add_to_recent: false,
+                                        ..Default::default()
+                                    },
+                                    move |s: &mut State, result, _| match result {
+                                        Ok(Some(path)) => {
+                                            s.checking = true;
+                                            s.send(Job::Repair(id, asset, path))
+                                        }
+                                        Ok(None) => {}
+                                        Err(_) => {
+                                            s.status = "Could not open the file chooser.".into()
+                                        }
+                                    },
+                                );
+                            })
+                            .key(key)
+                            .label(format!("Restore {title} from file")),
+                        ),
+                    ),
+                );
             }
         }
+        if !s.issues.is_empty() {
+            body = body.child(info(
+                "These files are in the way. Move them aside, or put back the expected ones from a backup, and check again.".into(),
+            ));
+            for issue in &s.issues {
+                body = body.child(card().child(info(issue.clone())))
+            }
+        }
+        body = body.child(
+            row().child(action("check-again", "Check again", p, State::check).border(1., p.line)),
+        );
     }
-    col()
-        .key("library-check")
-        .w_full()
-        .h_full()
-        .fill(p.paper)
-        .scroll(ScrollSpec {
-            stick_bottom: false,
-        })
-        .child(row().w_full().justify_center().child(body))
+    body = body.child(info(format!("Library folder: {}", s.root.display())));
+    col().w_full().h_full().fill(p.paper).child(header).child(
+        col()
+            .key("library-check")
+            .w_full()
+            .grow(1.)
+            .min_h(0.)
+            .scroll(ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(row().w_full().justify_center().child(body)),
+    )
 }
 pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     if s.reduce_motion {
@@ -1967,6 +2060,9 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(k) = &s.kindle {
         return kindle(k, p, width);
     }
+    if s.show_check {
+        return recovery(s, p, width);
+    }
     if s.desk.open {
         return organize::workspace(s, p, width);
     }
@@ -1978,9 +2074,6 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     }
     if let Some(e) = &s.export {
         return export(e, p, width);
-    }
-    if s.show_check {
-        return recovery(s, p, width);
     }
     if let Some(stage) = &s.batch.review {
         return review(s, stage, p, width);
@@ -2041,24 +2134,23 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                     label(status, 13., p.soft)
                         .shrink()
                         .min_w(0.)
-                        .grow(1.)
                         .live_region(rune::LiveRegion::Polite),
                 )
-                .child(if s.ready && !s.checking {
-                    action(
-                        "health",
-                        if s.issues.is_empty() && s.damaged.is_empty() {
-                            "Library check"
-                        } else {
-                            "Review issues"
-                        },
-                        p,
-                        State::check,
-                    )
-                    .h(30.)
-                } else {
-                    el()
-                }),
+                .children(undo_button(s, &s.status, p).map(|b| b.h(26.).ml(10.)))
+                .child(el().grow(1.))
+                .children((s.ready && !s.checking).then(|| {
+                    let fine = s.issues.is_empty() && s.damaged.is_empty();
+                    let name = if fine {
+                        "Library check"
+                    } else {
+                        "Review issues"
+                    };
+                    button("health", name, p, State::check)
+                        .h(28.)
+                        .px(8.)
+                        .help("Verify that every file is present and unchanged")
+                        .child(label(name, 13., if fine { p.soft } else { p.rust }))
+                })),
         )
         .children(layer)
 }

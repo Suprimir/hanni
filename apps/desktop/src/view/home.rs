@@ -61,7 +61,7 @@ pub(super) fn sort_menu(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El 
         )
         .surface_fill(p.paper)
         .border_color(p.line)
-        .build(&Kit::neutral(p.dark), layer)
+        .build(&kit(p), layer)
 }
 
 pub(super) fn status_menu(b: &LibraryBook) -> MenuItem {
@@ -186,6 +186,20 @@ pub(super) fn section(s: &State, name: &'static str, n: usize, p: Theme) -> El {
             )
             .color(p.soft),
         )
+}
+
+/// Opens the menu of a sidebar entry where it was right-clicked.
+pub(super) fn label_menu(
+    key: String,
+    kind: &'static str,
+    name: String,
+) -> impl Fn(&mut State, rune::PointerPress, &mut Tx) + 'static {
+    move |s, point, _| {
+        s.pending_details = None;
+        s.label_target = (key.clone(), kind, name.clone());
+        s.context_point = (point.x, point.y);
+        s.collection_context.open();
+    }
 }
 
 /// Each distinct value, by its folded name, with the number of books that have it.
@@ -365,5 +379,67 @@ mod tests {
         assert!(home.folded("Series") && home.folded("Authors") && !home.folded("Tags"));
         // Preferences from another version keep what they have in common.
         assert!(serde_json::from_str::<crate::home::Home>(r#"{"covers":false,"new":1}"#).is_ok());
+    }
+
+    #[test]
+    fn labels_and_searches_are_changed_from_the_library() {
+        let mut books = sample_books();
+        books[0].details.tags = vec!["Old".into(), "Kept".into()];
+        let id = books[0].id.clone();
+        let (mut rt, rx) = start(books, (1280., 900.));
+        let work = || {
+            rx.try_iter().find_map(|j| match j {
+                Job::Organize(work) => Some(work),
+                _ => None,
+            })
+        };
+        click(&mut rt, "section-Tags", false);
+        click(&mut rt, "Tags-1", true);
+        click(&mut rt, "label-manage", false);
+        assert_eq!(rt.state.desk.label, "Old");
+        rt.update(|s, _| s.desk.replacement = TextEdit::new("New"));
+        click(&mut rt, "rename-label", false);
+        let Some(crate::organize::Work::Plan(items)) = work() else {
+            panic!("expected a plan")
+        };
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            (&items[0].0, items[0].1["tags"].as_str()),
+            (&id, "New,Kept")
+        );
+        rt.update(|s, tx| {
+            s.desk.busy = false;
+            s.desk_back(tx);
+            assert!(!s.desk.open);
+            s.search = TextEdit::new("tag:kept");
+            s.reset(tx);
+        });
+        rt.frame(0.1);
+        click(&mut rt, "save-search", false);
+        assert_eq!(rt.state.desk.term.text, "tag:kept");
+        rt.update(|s, tx| {
+            s.desk_back(tx);
+            s.shelves = vec![("Mine".into(), "tag:kept".into())];
+        });
+        rt.frame(0.1);
+        assert!(rt.presented("save-search").is_none());
+        click(&mut rt, "Smart shelves-0", true);
+        click(&mut rt, "shelf-remove", false);
+        assert!(matches!(
+            work(),
+            Some(crate::organize::Work::Save(name, None)) if name == "Mine"
+        ));
+    }
+
+    #[test]
+    fn library_check_opens_from_the_footer() {
+        for width in [330., 1200.] {
+            let (mut rt, _rx) = start(sample_books(), (width, 900.));
+            click(&mut rt, "health", false);
+            assert!(rt.state.show_check);
+            rt.update(State::close_check);
+            rt.frame(0.1);
+            assert!(!rt.state.show_check);
+        }
     }
 }

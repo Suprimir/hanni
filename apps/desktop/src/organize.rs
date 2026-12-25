@@ -18,7 +18,6 @@ pub enum Page {
     Edit,
     Pick,
     Review,
-    Browse,
     Search,
     Duplicates,
     Compare,
@@ -33,7 +32,8 @@ pub struct CoverDraft {
 #[derive(Default)]
 pub struct Desk {
     pub open: bool,
-    direct_edit: bool,
+    /// Opened for one task from the library, and closed when it is done.
+    direct: bool,
     pub busy: bool,
     pub cancel: Option<Arc<AtomicBool>>,
     pub page: Page,
@@ -48,7 +48,6 @@ pub struct Desk {
     pub mode: String,
     pub notice: String,
     pub plan: Option<Plan>,
-    pub undo: bool,
     pub groups: Vec<Group>,
     pub group: usize,
     pub reviewed: bool,
@@ -68,7 +67,6 @@ pub enum Work {
     SaveEdition(String, Patch, Option<Option<LibraryCover>>),
     Enrich(Vec<String>, Arc<AtomicBool>),
     Apply(Plan),
-    Last,
     Undo(Plan),
     Save(String, Option<String>),
     Decide(String, String),
@@ -81,7 +79,7 @@ impl State {
         self.pending_details = None;
         self.desk = Desk {
             open: true,
-            direct_edit: true,
+            direct: true,
             ..Default::default()
         };
         self.open_edits(Some(id), tx);
@@ -90,10 +88,56 @@ impl State {
         self.desk = Desk {
             open: true,
             term: TextEdit::new(self.search.text.clone()),
-            category: "collection",
             ..Default::default()
         };
         self.desk_focus(tx);
+    }
+    /// Change the name of a series, a tag or a collection in every book, or remove it.
+    pub fn manage_label(&mut self, kind: &'static str, name: String, tx: &mut Tx) {
+        self.pending_details = None;
+        self.desk = Desk {
+            open: true,
+            direct: true,
+            page: Page::Rename,
+            category: kind,
+            replacement: TextEdit::new(name.clone()),
+            label: name,
+            ..Default::default()
+        };
+        self.desk_focus(tx);
+    }
+    /// Save a search as a smart shelf, or change the one with that name.
+    pub fn edit_shelf(&mut self, name: String, query: String, tx: &mut Tx) {
+        self.pending_details = None;
+        self.desk = Desk {
+            open: true,
+            direct: true,
+            page: Page::Search,
+            term: TextEdit::new(query),
+            name: TextEdit::new(name),
+            ..Default::default()
+        };
+        self.desk_focus(tx);
+        tx.focus("shelf-name", true);
+    }
+    pub fn remove_shelf(&mut self, name: String, tx: &mut Tx) {
+        self.desk = Desk {
+            direct: true,
+            ..Default::default()
+        };
+        self.organize_work(Work::Save(name, None), tx);
+    }
+    /// Whether `message` is about an edit that can still be taken back.
+    pub fn can_undo(&self, message: &str) -> bool {
+        !self.desk.busy && self.undo.as_ref().is_some_and(|(m, _)| m == message)
+    }
+    pub fn undo_edit(&mut self, tx: &mut Tx) {
+        if self.desk.busy {
+            return;
+        }
+        if let Some((_, plan)) = self.undo.take() {
+            self.organize_work(Work::Undo(plan), tx)
+        }
     }
     pub fn enrich(&mut self, ids: Vec<String>, tx: &mut Tx) {
         let cancel = Arc::new(AtomicBool::new(false));
@@ -131,9 +175,8 @@ impl State {
         tx.scroll_to("desk-scroll", 0., 0.);
         tx.focus(
             match self.desk.page {
-                Page::Home if self.current().is_some() => "edit-edition",
+                Page::Home => "duplicates",
                 Page::Review => "apply-edits",
-                Page::Search => "query",
                 Page::Rename => "new-name",
                 Page::Edit if !self.desk.bulk => "edit-title",
                 Page::Edit => "edit-tags",
@@ -203,7 +246,7 @@ impl State {
             .map(|(k, v)| (k.clone(), TextEdit::new(v.clone())))
             .collect();
         self.desk.initial = fields;
-        if self.desk.direct_edit {
+        if self.desk.direct {
             self.desk.page = Page::Edit;
             self.desk_focus(tx);
         } else {
@@ -252,7 +295,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let mut plan = None;
     let mut groups = None;
     let mut saved = None;
-    let undo = matches!(work, Work::Last);
+    let undoing = matches!(work, Work::Undo(_));
     let mut draft = None;
     let single = matches!(work, Work::SaveEdition(..));
     let writing = single || matches!(work, Work::Apply(_) | Work::Undo(_));
@@ -330,38 +373,39 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                     !cancel.load(Ordering::Relaxed)
                 })?);
             }
-            Work::Last => {
-                plan = Some(
-                    db.last_edit()?
-                        .ok_or_else(|| Error::Organization("No organizer edits to undo.".into()))?,
-                )
-            }
             Work::Apply(p) => {
                 let n = db.commit_edits(p)?;
                 return Ok(format!(
                     "Saved changes to {n} {}.",
-                    if n == 1 { "edition" } else { "editions" }
+                    if n == 1 { "book" } else { "books" }
                 ));
             }
             Work::Undo(reviewed) => {
                 let n = db.undo_edits(reviewed)?;
                 return Ok(format!(
                     "Restored {n} {}.",
-                    if n == 1 { "edition" } else { "editions" }
+                    if n == 1 { "book" } else { "books" }
                 ));
             }
         }
-        Ok("Review changes before saving.".into())
+        Ok(String::new())
     })();
     let profiles = writing.then(|| db.collection_profiles());
     let books = writing.then(|| db.library_books());
+    let last = (writing && !undoing && result.is_ok())
+        .then(|| db.last_edit().ok().flatten())
+        .flatten();
     ui.update(move |s, tx| {
         if let Some(Ok(profiles)) = profiles {
             s.profiles = profiles;
         }
         let reset_desk = writing && (!single || result.is_ok());
-        let saved_directly = single && result.is_ok() && s.desk.direct_edit;
+        // Work that started in the library ends there, also when it fails.
+        let done = !s.desk.open || (writing || saved.is_some()) && result.is_ok() && s.desk.direct;
         let mut msg = result.unwrap_or_else(|e| e.to_string());
+        if writing {
+            s.undo = last.map(|plan| (msg.clone(), plan));
+        }
         if let Some(draft) = draft {
             s.desk.cover = Some(draft);
         }
@@ -372,7 +416,18 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             match list {
                 Ok(books) => {
                     s.replace_books(books);
-                    s.refresh()
+                    s.refresh();
+                    // The label being shown may be the one that was taken back.
+                    if undoing
+                        && s.visible.is_empty()
+                        && matches!(
+                            s.filter,
+                            Filter::Collection(_) | Filter::Series(_) | Filter::Tag(_)
+                        )
+                    {
+                        s.filter = Filter::All;
+                        s.refresh()
+                    }
                 }
                 Err(e) => msg = e.to_string(),
             }
@@ -398,10 +453,9 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         }
         if let Some(p) = plan {
             s.desk.plan = Some(p);
-            s.desk.undo = undo;
             s.go(Page::Review, tx)
         }
-        if saved_directly {
+        if done {
             s.desk = Desk::default();
             s.status = msg;
             tx.announce(s.status.clone(), LiveRegion::Polite);
@@ -419,7 +473,6 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         if reset_desk {
             s.desk = Desk {
                 open: true,
-                category: "collection",
                 term: TextEdit::new(s.search.text.clone()),
                 ..Default::default()
             };
@@ -456,6 +509,7 @@ impl CollectionAction {
         name: String,
         result: Result<String, Error>,
         books: Result<Vec<crate::LibraryBook>, Error>,
+        last: Option<Plan>,
     ) {
         let dialog = matches!(self, Self::Create(..) | Self::Edit(..));
         match result {
@@ -466,6 +520,7 @@ impl CollectionAction {
                 if dialog {
                     s.collection_dialog = None;
                 }
+                s.undo = last.map(|plan| (msg.clone(), plan));
                 s.status = msg;
             }
             Err(e) => {

@@ -107,10 +107,9 @@ Right-click a collection in the sidebar and choose **Edit collection…**
 to change its name or appearance. When creating or editing a collection,
 select the icon beside its name to choose a symbol and color. Choose
 **Restore default** for the neutral folder. The icon appears in the sidebar,
-collection header and **Add to collection** menu. Use **Review last edit for undo** in
-**Organize library** to reverse a change.
+collection header and **Add to collection** menu.
 
-Select an edition, open **Organize library** and choose **Edit metadata**.
+Right-click a book and choose **Edit metadata**.
 Use comma-separated names for tags and collections. A book can belong to
 several collections. Reading status is your own label, independent of the
 position stored by the reader. Without one, a book you have opened shows as
@@ -118,26 +117,34 @@ position stored by the reader. Without one, a book you have opened shows as
 Use the heart next to the stars to add or remove a favorite before saving.
 ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
 
-- **Edit multiple books** starts with the current library view. Select shown
-  books, filter again, and keep selecting. Add, remove or replace tags and
-  collections. Blank batch fields are ignored; **Clear** removes a value.
-  Review the differences for each edition before saving.
-- **Review last edit for undo** can undo up to ten organizer saves across
-  restarts. A later conflicting change blocks undo. Quick edits outside the
-  organizer, smart shelves and duplicate decisions have separate controls.
-- **Collections, tags & series** opens a group. Use **Manage** to rename a
-  group, combine it with an existing name or remove the label everywhere.
-  Removing a series clears its volume numbers. Book files stay in place.
-- **Review duplicates** compares recorded file hashes and sizes, checked
+Right-click a series, a tag or a collection in the sidebar to rename it,
+combine it with an existing name or remove it from every book. Removing a
+series clears its volume numbers. Book files stay in place.
+
+To keep a search, type it in the search bar and choose **Save search…**. It
+becomes a smart shelf in the sidebar, which updates when books are added or
+edited. Right-click a smart shelf to change or remove it.
+
+After you save a change to your books or collections, the message that
+confirms it has an **Undo** button. It goes away with the message; later on,
+edit the book again.
+
+**Library tools** (**Ctrl+O**) has the rest:
+
+- **Edit several books** starts with the current library view. Select covers,
+  search again, and keep selecting. Add, take out or replace tags and
+  collections. Blank fields are ignored; **Clear** removes a value.
+  Review what changes in each book before saving.
+- **Find duplicates** compares recorded file hashes and sizes, checked
   ISBNs and normalized titles with the same primary author. Review a group,
   organize its members together, mark related editions or keep them
-  distinct. Reopen decisions under reviewed groups. A match never merges
+  distinct. Change an answer under **Reviewed**. A match never merges
   or deletes files. Use **Library check** to verify current file bytes.
-- **Missing metadata** finds incomplete fields. New imports read optional
+- **Missing details** finds incomplete fields. New imports read optional
   local metadata from EPUB, KEPUB, FB2, FB2.ZIP, DOCX and CBZ. Check older
   files up to 64 MiB to preview missing values. Nothing is fetched online.
-- **Search, sort & smart shelves** saves a query by name. Smart shelves
-  update when books are added or edited. Use **All books** to clear filters.
+- **Smart shelves** builds a search from your tags, reading status, rating and
+  more, and shows the books it finds before you save it.
 
 Use the same expressions in the library search bar (**Ctrl+F**):
 
@@ -660,7 +667,7 @@ transfer only.
    separately if you need their original paths or other unimported data.
 2. To restore, copy the backup into an **empty directory**. Open that
    directory, not its `books/` subfolder. Do not merge two catalogs.
-3. Run **Library check** in the footer. It retries pending imports and
+3. Choose **Library check** at the bottom right of the library. It retries pending imports and
    metadata writes and verifies each managed file against its stored size
    and SHA-256. Check a known title, edit and favorite before relying on
    the restored library. Keep the backup until verification succeeds.

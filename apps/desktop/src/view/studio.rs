@@ -129,7 +129,7 @@ fn output_picker(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El {
         .surface_fill(p.paper)
         .border_color(p.line);
     if !c.outputs.is_open() {
-        return menu.build_trigger(&Kit::neutral(p.dark));
+        return menu.build_trigger(&kit(p));
     }
     for ext in s.output_formats() {
         menu = menu.item(
@@ -146,7 +146,7 @@ fn output_picker(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El {
                 }),
         );
     }
-    menu.build(&Kit::neutral(p.dark), layer)
+    menu.build(&kit(p), layer)
 }
 
 fn start(s: &State, p: Theme, w: f32, layer: &mut Vec<El>, wide: bool) -> El {
@@ -683,7 +683,7 @@ fn profiles(s: &State, p: Theme, w: f32) -> El {
                         .placeholder("Name this preset")
                         .width(Some(if w >= 460. { w - 200. } else { w }))
                         .on_edit(|s: &mut State| &mut s.studio.name)
-                        .build(&Kit::neutral(p.dark))
+                        .build(&kit(p))
                         .key("preset-name"),
                 )
                 .child(primary(
@@ -1712,7 +1712,7 @@ pub(super) fn chapters(s: &State, p: Theme, w: f32, paragraph_edits: bool) -> El
                 .placeholder("Existing paragraph or title")
                 .width(Some(w))
                 .on_edit(|s: &mut State| &mut s.studio.chapter_input)
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("chapter-text"),
         )
         .child(
@@ -1721,7 +1721,7 @@ pub(super) fn chapters(s: &State, p: Theme, w: f32, paragraph_edits: bool) -> El
                 .placeholder("New label (for Rename only)")
                 .width(Some(w))
                 .on_edit(|s: &mut State| &mut s.studio.chapter_name)
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key("chapter-title"),
         );
     let mut ops = vec![
