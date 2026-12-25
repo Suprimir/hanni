@@ -156,9 +156,11 @@ edit the book again.
   organize its members together, mark related editions or keep them
   distinct. Change an answer under **Reviewed**. A match never merges
   or deletes files. Use **Library check** to verify current file bytes.
-- **Missing details** finds incomplete fields. New imports read optional
-  local metadata from EPUB, KEPUB, FB2, FB2.ZIP, DOCX and CBZ. Check older
-  files up to 64 MiB to preview missing values. Nothing is fetched online.
+- **Missing details** lists the books without an author, year, publisher,
+  language, ISBN or description. **Look in … books** reads the details that
+  EPUB, KEPUB, FB2, FB2.ZIP, DOCX and CBZ files up to 64 MiB carry inside, and
+  shows what it finds before saving. Nothing is fetched online. For the rest,
+  choose a detail to see which books lack it, and a book to fill it in.
 - **Smart shelves** builds a search from your tags, reading status, rating and
   more, and shows the books it finds before you save it.
 

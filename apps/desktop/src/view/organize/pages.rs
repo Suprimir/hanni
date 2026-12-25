@@ -331,21 +331,26 @@ pub(super) fn compare(s: &State, p: Theme, w: f32) -> El {
 
 // ---- Missing details ----
 
-pub(super) fn quality(s: &State, p: Theme, w: f32) -> El {
-    let mut lacking = vec![];
-    let mut fields: BTreeMap<&str, Vec<&LibraryBook>> = BTreeMap::new();
-    for b in &s.books {
-        let missing = b.details.missing(&b.author);
-        if !missing.is_empty() {
-            lacking.push(b.id.clone())
-        }
-        for field in missing {
-            fields.entry(field).or_default().push(b);
-        }
+fn detail(field: &str) -> &'static str {
+    match field {
+        "isbn" => "ISBN",
+        "author" => "Author",
+        "language" => "Language",
+        "year" => "Year",
+        "publisher" => "Publisher",
+        _ => "Description",
     }
+}
+pub(super) fn quality(s: &State, p: Theme, w: f32) -> El {
+    let lacking: Vec<_> = s
+        .books
+        .iter()
+        .map(|b| (b, b.details.missing(&b.author)))
+        .filter(|(_, missing)| !missing.is_empty())
+        .collect();
     let body = col().w(w).gap(GAP).child(intro(
         "Missing details",
-        "See what your books lack, and let Hanni look for it.",
+        "Books without an author, year, publisher, language, ISBN or description.",
         p,
     ));
     if lacking.is_empty() {
@@ -355,62 +360,120 @@ pub(super) fn quality(s: &State, p: Theme, w: f32) -> El {
             p,
         ));
     }
-    let total = s.books.len().max(1);
-    let body = body.child(
-        card(p)
-            .w(w)
-            .child(strong("Fill them in from the books", 16., p))
-            .child(hint(
-                "Many files carry these details inside. Hanni reads your own files, without going online, and shows you what it finds before saving.",
-                p,
-            ))
-            .child(row().child(primary(
-                "fill-all",
-                &format!("Look in {}", books_count(lacking.len())),
-                p,
-                move |s, tx| s.enrich(lacking.clone(), tx),
-            ))),
-    );
-    body.child(grid(w, 330., fields, |(field, books), cw| {
-        let name = match field {
-            "isbn" => "ISBN",
-            "author" => "Author",
-            "language" => "Language",
-            "year" => "Year",
-            "publisher" => "Publisher",
-            _ => "Description",
-        };
-        let inner = cw - 32.;
-        let have = (total - books.len()) as f32 / total as f32;
-        let q = format!("missing:{field}");
-        open_card(
-            format!("missing-{field}"),
-            &format!("{name}, missing in {}", books_count(books.len())),
+    let (read, closed): (Vec<_>, Vec<_>) = lacking.iter().partition(|(b, _)| b.carries_details());
+    let mut inside = card(p).w(w).child(strong("Look inside the files", 16., p));
+    if read.is_empty() {
+        inside = inside.child(hint(
+            "None of these books is in a format that carries its details in a way Hanni can read. Fill them in by hand below.",
             p,
-            move |s, tx| s.use_query(q.clone(), Sort::Title, tx),
-        )
-        .w(cw)
-        .child(
-            row()
-                .w(inner)
-                .center_y()
-                .child(strong(name, 15., p).grow(1.))
-                .child(label(
-                    format!("{} without it", books_count(books.len())),
-                    13.,
-                    p.soft,
-                )),
-        )
-        .child(
-            row()
-                .w(inner)
-                .h(6.)
-                .radius(3.)
-                .fill(p.line)
-                .child(el().w(inner * have).h(6.).radius(3.).fill(p.accent)),
-        )
-        .child(covers(s, &books, 5, 46., p))
-    }))
+        ));
+    } else {
+        inside = inside.child(hint(
+            "Many EPUB, KEPUB, FB2, DOCX and CBZ files carry their own details. Hanni reads your copies, never goes online, and shows what it finds before saving.",
+            p,
+        ));
+        if !closed.is_empty() {
+            let mut formats: Vec<_> = closed
+                .iter()
+                .map(|(b, _)| b.format.to_uppercase())
+                .collect();
+            formats.sort();
+            formats.dedup();
+            formats.retain(|f| !f.is_empty());
+            inside = inside.child(hint(
+                format!(
+                    "{} cannot be read this way ({}), or the file is too large.",
+                    books_count(closed.len()),
+                    formats.join(", ")
+                ),
+                p,
+            ));
+        }
+        let ids: Vec<_> = read.iter().map(|(b, _)| b.id.clone()).collect();
+        inside = inside.child(row().child(primary(
+            "fill-all",
+            &format!("Look in {}", books_count(ids.len())),
+            p,
+            move |s, tx| s.enrich(ids.clone(), tx),
+        )));
+    }
+    // One choice for each detail, with how many books lack it.
+    let mut counts: Vec<(&'static str, usize)> = Vec::new();
+    for field in lacking.iter().flat_map(|(_, missing)| missing) {
+        match counts.iter_mut().find(|(name, _)| name == field) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((field, 1)),
+        }
+    }
+    counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    // The last book without that detail may have just got it.
+    let now = counts
+        .iter()
+        .find(|(field, _)| *field == s.desk.lacking)
+        .map_or("", |(field, _)| field);
+    let choices = std::iter::once(("", lacking.len()))
+        .chain(counts)
+        .map(|(field, n)| {
+            let name = if field.is_empty() {
+                format!("Any  {n}")
+            } else {
+                format!("{}  {n}", detail(field))
+            };
+            let pill = choice(&name, format!("lacking-{field}"), field == now, p, {
+                move |s, _| {
+                    s.desk.lacking = field;
+                    s.desk.offset = 0;
+                }
+            });
+            (name.len(), pill)
+        });
+    let list: Vec<_> = lacking
+        .iter()
+        .filter(|(_, missing)| now.is_empty() || missing.contains(&now))
+        .collect();
+    let hand = col()
+        .w(w)
+        .gap(GAP)
+        .pt(10.)
+        .child(strong("Fill them in by hand", 16., p))
+        .child(flow(w, choices))
+        .children(paging(s, list.len(), p));
+    let shown = list.into_iter().skip(s.desk.offset).take(25);
+    body.child(inside)
+        .child(hand)
+        .child(grid(w, 330., shown, |(b, missing), cw| {
+            let id = b.id.clone();
+            let inner = cw - 32. - 58. - 14.;
+            let chips = missing.iter().map(|field| {
+                let name = detail(field);
+                let chip = row()
+                    .px(9.)
+                    .py(3.)
+                    .radius(5.)
+                    .border(1., p.line)
+                    .child(label(name, 13., p.soft));
+                (name.len(), chip)
+            });
+            let names: Vec<_> = missing.iter().map(|field| detail(field)).collect();
+            open_card(
+                format!("lacks-{id}"),
+                &format!("Edit {}, without {}", b.title, names.join(", ")),
+                p,
+                move |s, tx| s.open_edits(Some(id.clone()), tx),
+            )
+            .w(cw)
+            .child(
+                row().gap(14.).child(cover(s, b, 58., p)).child(
+                    col()
+                        .w(inner)
+                        .gap(5.)
+                        .child(strong(&b.title, 15., p).w(inner))
+                        .child(label(author(b), 13., p.soft).w(inner))
+                        .child(label("Missing", 12., p.soft).pt(4.))
+                        .child(flow(inner, chips)),
+                ),
+            )
+        }))
 }
 
 // ---- Changes to review ----
@@ -1150,4 +1213,52 @@ fn every_tool_fits_the_window() {
             }
         }
     }
+}
+
+#[test]
+fn missing_details_reads_what_it_can_and_leaves_the_rest_to_edit() {
+    use rune::{Env, Runtime};
+    let mut books = sample_books();
+    books[0].format = "epub".into();
+    books[1].details.year = "1999".into();
+    let id = books[1].id.clone();
+    let (jobs, rx) = std::sync::mpsc::channel();
+    let mut s = State {
+        jobs: Some(jobs),
+        ready: true,
+        ..Default::default()
+    };
+    s.replace_books(books);
+    s.refresh();
+    s.desk.open = true;
+    s.desk.back = vec![Page::Home];
+    s.desk.page = Page::Quality;
+    let mut rt = Runtime::new(s, library, (1200., 900.), Env::new(false, 1.));
+    let click = |rt: &mut Runtime<State>, key: &str| {
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+        let [x, y, w, h] = rt.presented(key).unwrap_or_else(|| panic!("{key}")).0;
+        let (x, y) = (x + w / 2., y + h / 2.);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        for _ in 0..4 {
+            rt.frame(0.1);
+        }
+    };
+    click(&mut rt, "lacking-year");
+    assert!(rt.presented(&format!("lacks-{id}")).is_none());
+    click(&mut rt, "lacking-");
+    click(&mut rt, &format!("lacks-{id}"));
+    assert!(rt.state.desk.page == Page::Edit && rt.state.desk.selected.contains(&id));
+    rt.update(State::desk_back);
+    assert!(rt.state.desk.page == Page::Quality);
+    // The text file has no details to read.
+    click(&mut rt, "fill-all");
+    let asked = rx.try_iter().find_map(|j| match j {
+        Job::Organize(Work::Enrich(ids, _)) => Some(ids),
+        _ => None,
+    });
+    assert_eq!(asked, Some(vec![rt.state.books[0].id.clone()]));
 }

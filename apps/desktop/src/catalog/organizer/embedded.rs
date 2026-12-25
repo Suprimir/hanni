@@ -134,6 +134,13 @@ fn extract(data: Vec<u8>, path: &Path) -> Option<Details> {
     }
     Some(details)
 }
+impl crate::catalog::LibraryBook {
+    /// Whether its original file may carry details that Hanni can read.
+    pub fn carries_details(&self) -> bool {
+        let path = format!("book.{}", self.format);
+        supported(Path::new(&path)) && self.source_size <= 64 << 20
+    }
+}
 fn supported(path: &Path) -> bool {
     path.extension()
         .and_then(|v| v.to_str())
@@ -200,7 +207,7 @@ impl Catalog {
         }
         if items.is_empty() {
             return Err(problem(
-                "No additional fields found in the selected local files.",
+                "Nothing new inside your files. You can fill in the rest by hand.",
             ));
         }
         self.plan_edits(&items)

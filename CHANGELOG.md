@@ -30,6 +30,8 @@ Notable changes to Hanni are recorded here. This file follows
 - Show covers in every library tool: compare possible duplicates side by side, see what each change does before saving it, and build a smart shelf by choosing
   tags, status or rating instead of writing a search. In a wide window, the shelf appears
   beside your choices as you make them.
+- Say in **Missing details** which files Hanni can read details from, and list the books that
+  lack each one to fill them in by hand.
 - Undo an edit from the message that confirms it, instead of from a separate page.
 - Start the library in **Covers**, and remember the view, the order, the details pane and
   the folded sections.

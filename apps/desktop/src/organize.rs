@@ -54,6 +54,8 @@ pub struct Desk {
     pub name: TextEdit,
     pub category: &'static str,
     pub label: String,
+    /// The detail whose books **Missing details** lists, or empty for any.
+    pub lacking: &'static str,
     pub replacement: TextEdit,
 }
 pub enum Work {
@@ -501,9 +503,14 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             return;
         }
         if reset_desk {
+            // Missing details stays open, to go on with the next book.
+            let quality = s.desk.back.contains(&Page::Quality);
             s.desk = Desk {
                 open: true,
                 term: TextEdit::new(s.search.text.clone()),
+                page: if quality { Page::Quality } else { Page::Home },
+                back: if quality { vec![Page::Home] } else { vec![] },
+                lacking: s.desk.lacking,
                 ..Default::default()
             };
         }
