@@ -70,7 +70,7 @@ fn search(d: &Panel, p: Theme, w: f32) -> El {
         .label(hint)
         .placeholder(hint)
         .on_edit(|s: &mut State| &mut s.device.filter)
-        .build(&Kit::neutral(p.dark))
+        .build(&kit(p))
         .key("device-search")
 }
 fn pick(mut body: El, s: &State, w: f32, p: Theme) -> El {
@@ -178,7 +178,7 @@ fn review_batch(mut body: El, s: &State, w: f32, p: Theme) -> El {
                 .width(Some(w))
                 .label(format!("Filename without extension for {}", b.title))
                 .on_edit(move |s: &mut State| s.device.stems.get_mut(&id).unwrap())
-                .build(&Kit::neutral(p.dark))
+                .build(&kit(p))
                 .key(format!("stem-{}", b.id)),
         );
         rows = rows.child(line(

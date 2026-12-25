@@ -171,11 +171,12 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                     let result = action.apply(&mut db, &name);
                     let books = db.library_books();
                     let profiles = db.collection_profiles();
+                    let last = db.last_edit().ok().flatten();
                     ui.update(move |s, tx| {
                         if let Ok(profiles) = profiles {
                             s.profiles = profiles;
                         }
-                        action.finish(s, tx, name, result, books);
+                        action.finish(s, tx, name, result, books, last);
                     });
                 }
                 Ok(Job::Addons(work)) => {
@@ -290,16 +291,19 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             Ok(books) => {
                                 s.replace_books(books);
                                 s.refresh();
-                                format!(
-                                    "{note}Checked {} books. {} missing or changed. {} conflicts.",
-                                    s.books.len(),
-                                    s.damaged.len(),
-                                    s.issues.len()
-                                )
+                                note.trim().to_owned()
                             }
-                            Err(e) => format!("{note}{e}"),
+                            Err(e) => {
+                                s.check_failed = true;
+                                format!("{note}{e}")
+                            }
                         };
-                        tx.announce(s.status.clone(), rune::LiveRegion::Polite);
+                        let result = if s.check_failed {
+                            s.status.clone()
+                        } else {
+                            format!("{} {}", s.status, s.check_result())
+                        };
+                        tx.announce(result, rune::LiveRegion::Polite);
                         tx.scroll_to("library-check", 0., 0.);
                         tx.instant();
                     });

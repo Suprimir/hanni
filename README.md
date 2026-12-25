@@ -92,7 +92,7 @@ Choose **Add books**, select a file and review where Hanni will store its copy. 
 | --- | --- |
 | `Ctrl+F` | Search the library or the open book |
 | `Ctrl+R` | Read the selected book |
-| `Ctrl+O` | Organize editions, tags and collections |
+| `Ctrl+O` | Open the library tools |
 | `Ctrl+G` | Compare, convert or manage formats |
 | `Esc` | Close a panel or return to the library |
 

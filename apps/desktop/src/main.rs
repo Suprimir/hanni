@@ -313,7 +313,8 @@ struct State {
     book_menu: rune_kit::MenuState,
     book_context: rune_kit::MenuState,
     collection_context: rune_kit::MenuState,
-    collection_target: (String, String),
+    /// What the sidebar's menu is about: its element, its kind and its name.
+    label_target: (String, &'static str, String),
     collection_dialog: Option<organize::CollectionDialog>,
     context_point: (f32, f32),
     conversion_menu: rune_kit::MenuState,
@@ -322,6 +323,8 @@ struct State {
     show_check: bool,
     issues: Vec<String>,
     damaged: Vec<(String, Option<String>, String)>,
+    /// The last check could not finish, and `status` says why.
+    check_failed: bool,
     batch: Batch,
     conversion: Option<Conversion>,
     export: Option<Export>,
@@ -330,6 +333,8 @@ struct State {
     #[cfg(any(target_os = "linux", windows))]
     device: kindle::device::Panel,
     status: String,
+    /// The last saved edit, with the message that offers to undo it.
+    undo: Option<(String, hanni_desktop::catalog::organizer::Plan)>,
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
     selected: Option<String>,
@@ -357,15 +362,29 @@ impl State {
     fn check(&mut self, tx: &mut Tx) {
         self.show_check = true;
         self.checking = true;
+        self.check_failed = false;
         self.send(Job::Check);
-        self.status = "Checking files and retrying pending imports…".into();
+        self.status = "Checking your books…".into();
         tx.instant();
         tx.focus("back", true);
+    }
+    /// The result of a check in one sentence.
+    fn check_result(&self) -> String {
+        let attention = self.damaged.len() + self.issues.len();
+        match attention {
+            0 => "Everything is in order".into(),
+            1 => "1 file needs your attention".into(),
+            n => format!("{n} files need your attention"),
+        }
     }
     fn close_check(&mut self, tx: &mut Tx) {
         self.show_check = false;
         tx.instant();
-        tx.focus("health", true);
+        if self.desk.open {
+            self.desk_focus(tx)
+        } else {
+            tx.focus("search", true)
+        }
     }
     fn count_label(&self) -> String {
         match self.visible.len() {
@@ -646,6 +665,13 @@ fn main() {
                 }
                 return false;
             }
+            if s.show_check {
+                if e.key == Key::Escape {
+                    s.close_check(tx);
+                    return true;
+                }
+                return false;
+            }
             if s.desk.open {
                 if e.key == Key::Escape {
                     s.desk_back(tx);
@@ -677,13 +703,6 @@ fn main() {
             if s.export.is_some() {
                 if e.key == Key::Escape {
                     s.close_export(tx);
-                    return true;
-                }
-                return false;
-            }
-            if s.show_check {
-                if e.key == Key::Escape {
-                    s.close_check(tx);
                     return true;
                 }
                 return false;

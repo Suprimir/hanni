@@ -529,7 +529,7 @@ impl Catalog {
         let changes = history(&tx)?.ok_or_else(|| problem("No edits to undo."))?;
         if reviewed.0 != changes {
             return Err(problem(
-                "Undo history changed. Review the latest edit again.",
+                "Something else was saved after this edit, so it can no longer be undone.",
             ));
         }
         for c in &changes {
@@ -538,7 +538,7 @@ impl Catalog {
             // only ProfileChange::write needs to check for conflicting edits.
             if !c.profile_only() && Snapshot::load(&tx, id)? != c.after {
                 return Err(problem(
-                    "The book changed after this edit. Undo would overwrite newer details.",
+                    "The book changed after this edit, so it can no longer be undone.",
                 ));
             }
             if let Some(cover) = &c.cover {

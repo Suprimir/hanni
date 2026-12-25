@@ -92,22 +92,24 @@ pub(super) fn submenu(s: &State, b: &LibraryBook, p: Theme) -> MenuItem {
 }
 
 pub(super) fn overlays(s: &State, p: Theme, layer: &mut Vec<El>) {
-    let kit = Kit::neutral(p.dark);
+    let kit = kit(p);
     if s.collection_context.is_open() {
         let (x, y) = s.context_point;
-        let (key, old) = s.collection_target.clone();
-        Menu::new("collection-context")
+        let (key, kind, name) = s.label_target.clone();
+        let mut menu = Menu::new("collection-context")
             .at(x, y)
             .focus_return(key)
-            .label(&old)
+            .label(&name)
             .open_state(&s.collection_context, |s: &mut State| {
                 &mut s.collection_context
             })
             .standard()
             .min_width(202.)
             .surface_fill(p.paper)
-            .border_color(p.line)
-            .item(
+            .border_color(p.line);
+        let old = name.clone();
+        if kind == "collection" {
+            menu = menu.item(
                 MenuItem::new("Edit collection…")
                     .key("collection-edit")
                     .icon(&EDIT)
@@ -118,8 +120,39 @@ pub(super) fn overlays(s: &State, p: Theme, layer: &mut Vec<El>) {
                             tx,
                         )
                     }),
+            );
+        } else if kind == "shelf" {
+            menu = menu.item(
+                MenuItem::new("Edit smart shelf…")
+                    .key("shelf-edit")
+                    .icon(&EDIT)
+                    .on_select_tx(move |s: &mut State, tx| {
+                        let query = s.shelves.iter().find(|(n, _)| *n == old);
+                        let query = query.map(|(_, q)| q.clone()).unwrap_or_default();
+                        s.edit_shelf(old.clone(), query, tx)
+                    }),
+            );
+        }
+        menu = if kind == "shelf" {
+            menu.item(
+                MenuItem::new("Remove smart shelf")
+                    .key("shelf-remove")
+                    .icon(&rune_kit::glyphs::MINUS)
+                    .on_select_tx(move |s: &mut State, tx| s.remove_shelf(name.clone(), tx)),
             )
-            .build_overlay(&kit, layer);
+        } else {
+            menu.item(
+                MenuItem::new(if kind == "collection" {
+                    "Combine or remove…"
+                } else {
+                    "Rename, combine or remove…"
+                })
+                .key("label-manage")
+                .icon(&rune_kit::glyphs::FOLDER)
+                .on_select_tx(move |s: &mut State, tx| s.manage_label(kind, name.clone(), tx)),
+            )
+        };
+        menu.build_overlay(&kit, layer);
     }
     let Some(d) = &s.collection_dialog else {
         return;
@@ -320,9 +353,10 @@ mod tests {
             assert!(result.is_ok(), "{result:?}");
             let books = db.library_books();
             let profiles = db.collection_profiles().unwrap();
+            let last = db.last_edit().unwrap();
             rt.update(move |s, tx| {
                 s.profiles = profiles;
-                action.finish(s, tx, name, result, books)
+                action.finish(s, tx, name, result, books, last)
             });
             for _ in 0..6 {
                 rt.frame(0.08);
@@ -408,7 +442,24 @@ mod tests {
         assert_eq!(rt.state.current().unwrap().id, a);
         assert_eq!(db.details(&b).unwrap().collections, ["Other"]);
         assert!(db.verified_path(&b).unwrap().is_file());
-        db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+        // The message about the change offers to take it back, and only that message.
+        rt.update(|s, _| s.status = "Something else.".into());
+        for _ in 0..3 {
+            rt.frame(0.1);
+        }
+        assert!(rt.presented("undo").is_none());
+        rt.update(|s, _| s.status = s.undo.as_ref().unwrap().0.clone());
+        rt.frame(0.1);
+        click(&mut rt, "undo", false);
+        assert!(rt.state.undo.is_none());
+        let plan = rx
+            .try_iter()
+            .find_map(|j| match j {
+                Job::Organize(crate::organize::Work::Undo(plan)) => Some(plan),
+                _ => None,
+            })
+            .expect("undo job");
+        db.undo_edits(plan).unwrap();
         assert_eq!(db.details(&b).unwrap().collections, ["My manga", "Other"]);
         db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
         db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();

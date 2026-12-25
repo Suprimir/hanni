@@ -718,7 +718,7 @@ fn render(s: &State, item: &Item, p: Theme, w: f32, scope: &Scope<'_>, section_c
             .placeholder(f.hint)
             .width(Some(input_width))
             .on_edit(move |s: &mut State| s.studio.fields.entry(key.to_owned()).or_default())
-            .build(&Kit::neutral(p.dark))
+            .build(&kit(p))
             .key(format!("field-{key}"));
         if compact {
             let mut control = col().w(input_width).gap(3.).child(input);
