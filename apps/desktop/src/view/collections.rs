@@ -47,15 +47,36 @@ fn submit(s: &mut State, tx: &mut Tx) {
     s.send(Job::Collection(action, name));
 }
 
-pub(super) fn submenu(s: &State, b: &LibraryBook, p: Theme) -> MenuItem {
-    let id = b.id.clone();
+/// Take books out of the collection being shown.
+pub(super) fn leave(s: &State, ids: Vec<String>) -> Option<MenuItem> {
+    let Filter::Collection(name) = &s.filter else {
+        return None;
+    };
+    let name = name.clone();
+    Some(
+        MenuItem::new("Remove from collection")
+            .key("remove-from-collection")
+            .icon(&rune_kit::glyphs::MINUS)
+            .help(format!("Remove from “{name}” and keep in All books"))
+            .on_select(move |s: &mut State| {
+                s.send(Job::Collection(
+                    CollectionAction::Remove(ids.clone()),
+                    name.clone(),
+                ))
+            }),
+    )
+}
+
+pub(super) fn submenu(s: &State, books: &[&LibraryBook], p: Theme) -> MenuItem {
+    let all: Vec<_> = books.iter().map(|b| b.id.clone()).collect();
+    let ids = all.clone();
     let mut entries = vec![MenuEntry::item(
         MenuItem::new("Create collection…")
             .key("collection-create")
             .on_select_tx(move |s, tx| {
                 begin(
                     s,
-                    CollectionAction::Create(id.clone(), Default::default()),
+                    CollectionAction::Create(ids.clone(), Default::default()),
                     tx,
                 )
             }),
@@ -63,12 +84,13 @@ pub(super) fn submenu(s: &State, b: &LibraryBook, p: Theme) -> MenuItem {
     if !s.collections.is_empty() {
         entries.push(MenuEntry::Separator);
     }
-    let assigned: std::collections::HashSet<_> =
-        b.details.collections.iter().map(|n| fold(n)).collect();
     for (i, (name, _)) in s.collections.iter().enumerate() {
-        let id = b.id.clone();
+        let ids = all.clone();
         let name = name.clone();
-        let member = assigned.contains(&fold(&name));
+        let key = fold(&name);
+        let member = books
+            .iter()
+            .all(|b| b.details.collections.iter().any(|n| fold(n) == key));
         entries.push(MenuEntry::item(
             MenuItem::new(&name)
                 .key(format!("collection-add-{i}"))
@@ -78,7 +100,7 @@ pub(super) fn submenu(s: &State, b: &LibraryBook, p: Theme) -> MenuItem {
                 .disabled(member)
                 .on_select(move |s: &mut State| {
                     s.send(Job::Collection(
-                        CollectionAction::Add(id.clone()),
+                        CollectionAction::Add(ids.clone()),
                         name.clone(),
                     ))
                 }),
@@ -158,15 +180,19 @@ pub(super) fn overlays(s: &State, p: Theme, layer: &mut Vec<El>) {
         return;
     };
     let (title, save, style, description) = match &d.action {
-        CollectionAction::Create(id, style) => (
+        CollectionAction::Create(ids, style) => (
             "Create collection",
             "Create and add",
             style,
-            s.books
-                .iter()
-                .find(|b| b.id == *id)
-                .map(|b| format!("Add “{}” to the new collection.", b.title))
-                .unwrap_or_default(),
+            match s.books.iter().find(|b| ids.contains(&b.id)) {
+                Some(b) if ids.len() == 1 => {
+                    format!("Add “{}” to the new collection.", b.title)
+                }
+                _ => format!(
+                    "Add {} to the new collection.",
+                    organize::books_count(ids.len())
+                ),
+            },
         ),
         CollectionAction::Edit(_, style) => (
             "Edit collection",
@@ -389,7 +415,7 @@ mod tests {
         assert_eq!(db.details(&b).unwrap().collections, ["Manga"]);
         assert!(db.details(&a).unwrap().collections.is_empty());
         assert!(
-            CollectionAction::Create(a.clone(), Default::default())
+            CollectionAction::Create(vec![a.clone()], Default::default())
                 .apply(&mut db, "manga")
                 .is_err()
         );
@@ -428,7 +454,7 @@ mod tests {
         assert_eq!(rt.state.visible.len(), 2);
         assert!(rt.state.filter == Filter::Collection("My manga".into()));
         assert!(rt.state.search.text.is_empty());
-        CollectionAction::Create(b.clone(), Default::default())
+        CollectionAction::Create(vec![b.clone()], Default::default())
             .apply(&mut db, "Other")
             .unwrap();
         click(&mut rt, &b, true);

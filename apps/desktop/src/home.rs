@@ -135,7 +135,12 @@ impl State {
             self.refresh();
         }
     }
-    pub fn set_status(&mut self, id: String, status: &'static str) {
-        self.send(Job::Status(id, status));
+    pub fn set_status(&mut self, ids: Vec<String>, status: &'static str) {
+        self.send(Job::Edit(
+            ids,
+            "status",
+            status.into(),
+            "Reading status updated",
+        ));
     }
 }

@@ -117,6 +117,20 @@ position stored by the reader. Without one, a book you have opened shows as
 Use the heart next to the stars to add or remove a favorite before saving.
 ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
 
+To change several books at once, select them first. Point at a book and click
+the circle on its cover, right-click it and choose **Select**, or hold
+**Ctrl** and click each book. **Shift** and a click selects every book up to
+that one, and **Ctrl+A** all the ones shown. From then on a click adds a book or
+takes it out. A bar above the books says how many are selected and has
+**Edit…**, **Convert…** and **Remove…**; its **⋯** button and the right-click menu
+also set the reading status, favorites and collections. Searching or choosing
+another view keeps the selection, and **Esc** clears it.
+
+When editing several books, add, take out or replace tags and collections.
+Blank fields are ignored; **Clear** removes a value. Review what changes in
+each book before saving. When removing several, Hanni names the books whose
+original file it cannot find and lets you keep those.
+
 Right-click a series, a tag or a collection in the sidebar to rename it,
 combine it with an existing name or remove it from every book. Removing a
 series clears its volume numbers. Book files stay in place.
@@ -138,10 +152,6 @@ edit the book again.
 
 **Library tools** (**Ctrl+O**) has the rest:
 
-- **Edit several books** starts with the current library view. Select covers,
-  search again, and keep selecting. Add, take out or replace tags and
-  collections. Blank fields are ignored; **Clear** removes a value.
-  Review what changes in each book before saving.
 - **Find duplicates** compares recorded file hashes and sizes, checked
   ISBNs and normalized titles with the same primary author. Review a group,
   organize its members together, mark related editions or keep them

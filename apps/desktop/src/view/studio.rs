@@ -15,13 +15,20 @@ impl State {
         }
         options::Scope::new(self).filter(settings)
     }
+    /// The books to choose from: the ones selected in the library, or all it shows.
+    fn batch_books(&self) -> Vec<&LibraryBook> {
+        if self.studio.chosen.is_empty() {
+            return self.visible.iter().map(|&i| &self.books[i]).collect();
+        }
+        let chosen = |b: &&LibraryBook| self.studio.chosen.contains(&b.id);
+        self.books.iter().filter(chosen).collect()
+    }
     pub(super) fn compatible_books<'a>(
         &'a self,
         target: &'a str,
     ) -> impl Iterator<Item = &'a LibraryBook> {
-        self.visible
-            .iter()
-            .map(|&i| &self.books[i])
+        self.batch_books()
+            .into_iter()
             .filter(move |b| targets(&b.format).contains(&target))
     }
     fn output_formats(&self) -> Vec<&'static str> {
@@ -31,8 +38,8 @@ impl State {
         // Batch jobs always read originals, including books of other formats.
         let mut seen = std::collections::HashSet::new();
         let mut formats = Vec::new();
-        for &i in &self.visible {
-            let from = self.books[i].format.as_str();
+        for b in self.batch_books() {
+            let from = b.format.as_str();
             if seen.insert(from) {
                 for ext in targets(from) {
                     if !formats.contains(&ext) {
@@ -47,7 +54,8 @@ impl State {
         if self.studio.target != target {
             self.studio.target = target.into();
             self.studio.offset = 0;
-            if !self.studio.batch.is_empty() {
+            // The selection of the library stays, for when the format changes again.
+            if !self.studio.batch.is_empty() && self.studio.chosen.is_empty() {
                 self.studio.batch = self
                     .compatible_books(target)
                     .filter(|b| self.studio.batch.contains(&b.id))
@@ -950,7 +958,18 @@ fn batch(s: &State, p: Theme, w: f32, issue: Option<El>) -> El {
     body = body.child(title);
     if list.is_empty() {
         return body.child(line(
-            "No compatible books in this library view. Choose another output format.",
+            "None of these books can become this format. Choose another output format.",
+            p,
+        ));
+    }
+    let left = s.batch_books().len() - list.len();
+    if left > 0 && !c.chosen.is_empty() {
+        body = body.child(line(
+            format!(
+                "{} cannot become {} and will be left out.",
+                organize::books_count(left),
+                c.target.to_uppercase()
+            ),
             p,
         ));
     }

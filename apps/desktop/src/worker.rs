@@ -23,7 +23,8 @@ pub enum Job {
     Preview(PathBuf),
     Commit(Box<ImportPlan>),
     Favorite(String, bool),
-    Status(String, &'static str),
+    /// Set one field of several books, with the message for when it is saved.
+    Edit(Vec<String>, &'static str, String, &'static str),
     Analyze(String),
     InspectDestination(PathBuf),
     #[cfg(target_os = "linux")]
@@ -43,8 +44,9 @@ pub enum Job {
         std::sync::Arc<std::sync::atomic::AtomicBool>,
     ),
     Reveal(String),
-    PreviewRemoval(String),
-    Remove(String),
+    /// The flag stops it, since looking for many originals takes time.
+    PreviewRemoval(Vec<String>, std::sync::Arc<std::sync::atomic::AtomicBool>),
+    Remove(Vec<String>),
     Cover(String),
 }
 
@@ -53,11 +55,6 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         Job::Favorite(id, value) => db
             .set_favorite(&id, value)
             .map(|_| "Favorite updated".into())
-            .map_err(|e| e.to_string()),
-        Job::Status(id, value) => db
-            .plan_edits(&[(id, [("status".into(), value.into())].into())])
-            .and_then(|plan| db.commit_edits(plan))
-            .map(|_| "Reading status updated".into())
             .map_err(|e| e.to_string()),
         Job::Reveal(id) => {
             let path = db.asset_path(&id).map_err(|e| e.to_string())?;
@@ -76,10 +73,11 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         Job::Addons(_)
         | Job::Organize(_)
         | Job::Collection(..)
+        | Job::Edit(..)
         | Job::Studio(_)
         | Job::Images(..)
         | Job::Formats(_)
-        | Job::PreviewRemoval(_)
+        | Job::PreviewRemoval(..)
         | Job::Remove(_)
         | Job::Read(_)
         | Job::InspectDestination(_)
@@ -183,19 +181,38 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         action.finish(s, tx, name, result, books, last);
                     });
                 }
-                Ok(Job::PreviewRemoval(id)) => {
-                    let preview = db.preview_removal(&id);
-                    ui.update(move |s, _| s.removal_preview(&id, preview));
+                Ok(Job::Edit(ids, field, value, message)) => {
+                    let result = crate::organize::set_field(&mut db, ids, field, &value);
+                    let books = db.library_books();
+                    let last = db.last_edit().ok().flatten();
+                    ui.update(move |s, tx| {
+                        let result = result.map(|_| message.to_owned());
+                        s.edited(result, books, last, tx)
+                    });
                 }
-                Ok(Job::Remove(id)) => {
-                    let result = db.remove_book(&id);
+                Ok(Job::PreviewRemoval(ids, stop)) => {
+                    let previews = ids
+                        .iter()
+                        .take_while(|_| !stop.load(std::sync::atomic::Ordering::Relaxed))
+                        .map(|id| Ok((id.clone(), db.preview_removal(id)?)))
+                        .collect();
+                    ui.update(move |s, _| s.removal_preview(&ids, previews));
+                }
+                Ok(Job::Remove(ids)) => {
+                    let results = ids
+                        .into_iter()
+                        .map(|id| {
+                            let result = db.remove_book(&id);
+                            (id, result)
+                        })
+                        .collect();
                     let books = db.library_books();
                     let profiles = db.collection_profiles();
                     ui.update(move |s, tx| {
                         if let Ok(profiles) = profiles {
                             s.profiles = profiles;
                         }
-                        s.removal_done(&id, result, books, tx)
+                        s.removal_done(results, books, tx)
                     });
                 }
                 Ok(Job::Addons(work)) => {

@@ -63,6 +63,8 @@ pub struct Studio {
     remaining: usize,
     pub paused: bool,
     pub batch: HashSet<String>,
+    /// Books selected in the library, or none to choose among all the ones it shows.
+    pub chosen: std::collections::HashSet<String>,
     pub note: String,
     pub busy: Option<Flag>,
     pub active: Option<(String, Flag)>,
@@ -236,6 +238,10 @@ impl State {
             .copied()
             .unwrap_or("epub")
             .to_owned();
+        self.open_studio(target, tx)
+    }
+    pub fn open_studio(&mut self, target: String, tx: &mut Tx) {
+        self.pending_details = None;
         self.studio = Studio {
             open: true,
             target,
