@@ -18,7 +18,6 @@ pub enum Page {
     Edit,
     Pick,
     Review,
-    Browse,
     Search,
     Duplicates,
     Compare,
@@ -89,7 +88,6 @@ impl State {
         self.desk = Desk {
             open: true,
             term: TextEdit::new(self.search.text.clone()),
-            category: "collection",
             ..Default::default()
         };
         self.desk_focus(tx);
@@ -212,13 +210,6 @@ impl State {
     }
     pub fn use_query(&mut self, query: String, order: Sort, tx: &mut Tx) {
         self.open_library_view(Filter::All, query, order, tx);
-    }
-    /// Leave the tools to see the books with a label.
-    pub fn open_label(&mut self, filter: Filter, tx: &mut Tx) {
-        self.desk = Desk::default();
-        self.show_filter(filter, tx);
-        tx.focus("search", true);
-        tx.instant()
     }
     pub fn open_library_view(&mut self, filter: Filter, query: String, order: Sort, tx: &mut Tx) {
         self.pending_details = None;
@@ -482,7 +473,6 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         if reset_desk {
             s.desk = Desk {
                 open: true,
-                category: "collection",
                 term: TextEdit::new(s.search.text.clone()),
                 ..Default::default()
             };

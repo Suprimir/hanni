@@ -744,103 +744,6 @@ fn holders<'a>(s: &'a State, field: &str, name: &str) -> Vec<&'a LibraryBook> {
 fn names(s: &State, field: &str) -> Vec<(String, usize)> {
     super::home::count(s.books.iter().flat_map(|b| labels(b, field)))
 }
-pub(super) fn browse(s: &State, p: Theme, w: f32) -> El {
-    let field = s.desk.category;
-    let tabs = [
-        ("collection", "Collections"),
-        ("tag", "Tags"),
-        ("series", "Series"),
-        ("publisher", "Publishers"),
-        ("language", "Languages"),
-        ("format", "Formats"),
-        ("status", "Reading status"),
-    ]
-    .map(|(key, name)| {
-        (
-            name.len(),
-            choice(
-                name,
-                format!("browse-{key}"),
-                field == key,
-                p,
-                move |s, _| {
-                    s.desk.category = key;
-                    s.desk.offset = 0
-                },
-            ),
-        )
-    });
-    let body = col()
-        .w(w)
-        .gap(GAP)
-        .child(intro(
-            "Labels",
-            "Everything your books are grouped by. Open one to see its books, or use the pencil to rename it.",
-            p,
-        ))
-        .child(flow(w, tabs));
-    let all = names(s, field);
-    if all.is_empty() {
-        return body.child(all_clear(
-            "Nothing here yet",
-            "Right-click a book to add it to a collection or edit its details.",
-            p,
-        ));
-    }
-    let total = all.len();
-    let shown = all.into_iter().enumerate().skip(s.desk.offset).take(25);
-    body.children(paging(s, total, p))
-        .child(grid(w, 260., shown, |(i, (name, n)), cw| {
-            let shown = match field {
-                "status" => status_name(&name),
-                "language" => language(&name),
-                "format" => name.to_uppercase(),
-                _ => name.clone(),
-            };
-            let target = name.clone();
-            let mut head = row().w(cw - 32.).h(30.).center_y().gap(8.);
-            if field == "collection" {
-                head = head.child(collections::badge(s, &name, p, 18.));
-            }
-            head = head
-                .child(strong(&shown, 15., p).shrink().min_w(0.))
-                .child(label(n.to_string(), 13., p.soft))
-                .child(el().grow(1.));
-            let books = holders(s, field, &name);
-            let mut cell = el().w(cw);
-            let open = open_card(
-                format!("label-{i}"),
-                &format!("{shown}, {}", books_count(n)),
-                p,
-                move |s, tx| match field {
-                    "collection" => s.open_label(Filter::Collection(target.clone()), tx),
-                    "series" => s.open_label(Filter::Series(target.clone()), tx),
-                    "tag" => s.open_label(Filter::Tag(target.clone()), tx),
-                    _ => s.use_query(tag_term(field, &target), Sort::Title, tx),
-                },
-            )
-            .w(cw)
-            .child(head)
-            .child(covers(s, &books, 4, 42., p));
-            cell = cell.child(open);
-            if matches!(field, "tag" | "collection" | "series") {
-                cell = cell.child(
-                    button("manage", &format!("Rename {name}"), p, move |s, tx| {
-                        s.desk.label = name.clone();
-                        s.desk.replacement = TextEdit::new(name.clone());
-                        s.go(Page::Rename, tx)
-                    })
-                    .key(format!("manage-{i}"))
-                    .help("Rename, combine or remove")
-                    .absolute(cw - 46., 13.)
-                    .size(34., 34.)
-                    .px(0.)
-                    .child(rune::icon(&EDIT, 17.).color(p.soft)),
-                );
-            }
-            cell
-        }))
-}
 fn relabel(s: &mut State, new: String, tx: &mut Tx) {
     let field = s.desk.category;
     let old = fold(&s.desk.label);
@@ -1229,7 +1132,6 @@ fn every_tool_fits_the_window() {
             Page::Quality,
             Page::Review,
             Page::Pick,
-            Page::Browse,
             Page::Rename,
             Page::Search,
             Page::Edit,

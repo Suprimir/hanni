@@ -135,8 +135,6 @@ edit the book again.
   search again, and keep selecting. Add, take out or replace tags and
   collections. Blank fields are ignored; **Clear** removes a value.
   Review what changes in each book before saving.
-- **Labels** lists every series, tag and collection with a pencil to change
-  them, and also browses publishers, languages, formats and reading status.
 - **Find duplicates** compares recorded file hashes and sizes, checked
   ISBNs and normalized titles with the same primary author. Review a group,
   organize its members together, mark related editions or keep them

@@ -186,20 +186,13 @@ fn home(s: &State, p: Theme, w: f32) -> El {
             p,
             State::check,
         ))
-        .child(section("Change many books at once"))
+        .child(section("Organize your books"))
         .child(tool(
             "pick",
             "Edit several books",
             "Set the same tags, collection, series or status.",
             p,
             |s, tx| s.go(Page::Pick, tx),
-        ))
-        .child(tool(
-            "browse",
-            "Labels",
-            "Rename or combine series, tags and collections. Browse formats and languages.",
-            p,
-            |s, tx| s.go(Page::Browse, tx),
         ))
         .child(tool(
             "find",
@@ -585,9 +578,6 @@ fn labels<'a>(b: &'a LibraryBook, category: &str) -> Vec<&'a str> {
         "tag" => d.tags.iter().map(String::as_str).collect(),
         "collection" => d.collections.iter().map(String::as_str).collect(),
         "series" => vec![&d.series],
-        "publisher" => vec![&d.publisher],
-        "language" => vec![&d.language],
-        "status" => vec![&d.status],
         "format" => b.stored.iter().map(String::as_str).collect(),
         _ => vec![],
     }
@@ -674,7 +664,6 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
                 Page::Edit => pages::several(s, p, w),
                 Page::Pick => pages::pick(s, p, w),
                 Page::Review => pages::review(s, p, w),
-                Page::Browse => pages::browse(s, p, w),
                 Page::Rename => pages::rename(s, p, w),
                 Page::Search => pages::search(s, p, w),
                 Page::Quality => pages::quality(s, p, w),
