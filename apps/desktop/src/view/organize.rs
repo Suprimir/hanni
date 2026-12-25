@@ -68,7 +68,7 @@ fn page_controls(s: &State, total: usize, p: Theme) -> El {
     }
     bar
 }
-const READING_STATUSES: &[(&str, &str)] = &[
+pub(super) const READING_STATUSES: &[(&str, &str)] = &[
     ("unread", "Unread"),
     ("reading", "Reading"),
     ("finished", "Finished"),
@@ -76,6 +76,19 @@ const READING_STATUSES: &[(&str, &str)] = &[
     ("abandoned", "Abandoned"),
 ];
 
+/// What a list row says under the title: "Dune 3  ·  Reading".
+pub(super) fn series_and_status(b: &LibraryBook) -> String {
+    let d = &b.details;
+    let status = READING_STATUSES.iter().find(|(key, _)| *key == d.status);
+    [
+        format!("{} {}", d.series, d.volume).trim(),
+        status.map_or("", |(_, name)| name),
+    ]
+    .into_iter()
+    .filter(|v| !v.is_empty())
+    .collect::<Vec<_>>()
+    .join("  ·  ")
+}
 pub(super) fn summary(mut body: El, b: &LibraryBook, p: Theme) -> El {
     let d = &b.details;
     let mut short = vec![];
@@ -318,10 +331,10 @@ fn cover_editor(s: &State, p: Theme, w: f32, side: bool) -> El {
             let frame = el().size(size, size * 1.5).radius(2.);
             match &d.preview {
                 Some(im) => frame.pixels_fit(im, SurfaceFit::Fit),
-                None => frame.fill(p.accent).center().child(label(
+                None => frame.fill(p.pane).border(1., p.line).center().child(label(
                     b.title.chars().next().unwrap_or('?').to_string(),
                     size * 0.44,
-                    p.on,
+                    p.accent,
                 )),
             }
         }
@@ -797,6 +810,7 @@ fn search(s: &State, p: Theme, w: f32) -> El {
         ("Title", Sort::Title),
         ("Author", Sort::Author),
         ("Added", Sort::Added),
+        ("Last read", Sort::Opened),
         ("Series", Sort::Series),
         ("Year", Sort::Year),
         ("Rating", Sort::Rating),

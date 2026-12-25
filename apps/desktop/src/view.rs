@@ -3,6 +3,7 @@ mod collections;
 #[cfg(any(target_os = "linux", windows))]
 mod device;
 mod fixed;
+mod home;
 mod options;
 mod organize;
 mod reader_bar;
@@ -45,7 +46,8 @@ fn palette(dark: bool) -> Theme {
         accent: c(0x18574c, 0x9fd8bf),
         on: c(0xfffefa, 0x183129),
         selected: c(0xe1eee8, 0x30483f),
-        focus: c(0xab4117, 0xffb382),
+        // Between the accent and the selected fill, and at least 3:1 against every background.
+        focus: c(0x2f7a69, 0x6bb096),
         rust: c(0xa24728, 0xffaf80),
     }
 }
@@ -94,6 +96,8 @@ fn primary(
 ) -> El {
     button(id, name, p, f)
         .fill(p.accent)
+        // The usual ring would not show on this fill.
+        .focus_ring(2., -4., p.on)
         .hover(p.accent.alpha(0.9))
         .child(label(name, 15., p.on))
 }
@@ -348,24 +352,7 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             .press_on_return()
             .focus_ring(2., -2., p.focus)
             .hover(p.line)
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                s.order = if f == Filter::Recent {
-                    Sort::Added
-                } else {
-                    Sort::Title
-                };
-                s.reverse = false;
-                if matches!(f, Filter::All | Filter::Collection(_))
-                    || matches!(s.filter, Filter::Collection(_))
-                {
-                    s.search = TextEdit::default();
-                }
-                s.pending_details = None;
-                s.filter = f.clone();
-                s.show_filters = false;
-                s.inspect = false;
-                s.reset(tx)
-            });
+            .on_press(move |s: &mut State, tx: &mut Tx| s.show_filter(f.clone(), tx));
         if selected {
             item = item.fill(p.selected)
         }
@@ -380,14 +367,12 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         )
         .child(label(n.to_string(), 13., p.soft))
     };
-    let mut authors = BTreeMap::new();
-    for b in &s.books {
-        if !b.author.is_empty() {
-            *authors.entry(&b.author).or_default() += 1
-        }
-    }
     for (filter, n) in [
         (Filter::All, s.books.len()),
+        (
+            Filter::Reading,
+            s.books.iter().filter(|b| Filter::Reading.has(b)).count(),
+        ),
         (Filter::Recent, s.books.len().min(20)),
         (
             Filter::Favorites,
@@ -402,10 +387,9 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             .border(1., p.line),
     );
     if !s.shelves.is_empty() {
-        body = body
-            .child(el().h(7.))
-            .child(label("Smart shelves", 13., p.soft).pl(10.));
-        for (i, (name, q)) in s.shelves.iter().take(6).enumerate() {
+        body = body.child(home::section(s, "Smart shelves", s.shelves.len(), p));
+        let shown = !s.home.folded("Smart shelves");
+        for (i, (name, q)) in s.shelves.iter().filter(|_| shown).enumerate() {
             let on = s.filter == Filter::All && s.search.text == *q;
             let q = q.clone();
             body = body.child(
@@ -419,10 +403,9 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
         }
     }
     if !s.collections.is_empty() {
-        body = body
-            .child(el().h(7.))
-            .child(label("Collections", 13., p.soft).pl(10.));
-        for (i, (name, n)) in s.collections.iter().enumerate() {
+        body = body.child(home::section(s, "Collections", s.collections.len(), p));
+        let shown = !s.home.folded("Collections");
+        for (i, (name, n)) in s.collections.iter().filter(|_| shown).enumerate() {
             let old = name.clone();
             body = body.child(
                 entry(Filter::Collection(name.clone()), *n)
@@ -470,19 +453,26 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
             );
         }
     }
-    if !authors.is_empty() {
-        body = body
-            .child(el().h(12.))
-            .child(el().h(1.).fill(p.line))
-            .child(
-                row()
-                    .h(44.)
-                    .pl(10.)
-                    .center_y()
-                    .child(label("Authors", 13., p.soft)),
-            );
-        for (a, n) in authors {
-            body = body.child(entry(Filter::Author(a.clone()), n))
+    let mut authors = BTreeMap::new();
+    for b in s.books.iter().filter(|b| !b.author.is_empty()) {
+        *authors.entry(b.author.clone()).or_default() += 1
+    }
+    let details = || s.books.iter().map(|b| &b.details);
+    let series = home::count(details().map(|d| d.series.as_str()));
+    let tags = home::count(details().flat_map(|d| &d.tags).map(String::as_str));
+    for (name, values, filter) in [
+        ("Series", series, Filter::Series as fn(String) -> Filter),
+        ("Authors", authors.into_iter().collect(), Filter::Author),
+        ("Tags", tags, Filter::Tag),
+    ] {
+        if values.is_empty() {
+            continue;
+        }
+        body = body.child(home::section(s, name, values.len(), p));
+        if !s.home.folded(name) {
+            for (i, (value, n)) in values.into_iter().enumerate() {
+                body = body.child(entry(filter(value), n).key(format!("{name}-{i}")));
+            }
         }
     }
     col()
@@ -499,13 +489,36 @@ fn cover(s: &State, b: &LibraryBook, w: f32, p: Theme) -> El {
     let frame = el().size(w, w * 1.5).radius(2.);
     match s.cover(&b.id) {
         Some(image) => frame.pixels_fit(image, SurfaceFit::Fit),
-        None => frame.fill(p.accent).center().child(label(
+        None => frame.fill(p.pane).border(1., p.line).center().child(label(
             b.title.chars().next().unwrap_or('?').to_string(),
             w * 0.44,
-            p.on,
+            p.accent,
         )),
     }
 }
+/// The cover of a tile. Whatever its shape, it stands on the title and starts where it starts.
+fn tile_cover(s: &State, b: &LibraryBook, w: f32, p: Theme) -> El {
+    let h = w * 1.5;
+    let art = match s.cover(&b.id) {
+        Some(image) => {
+            let (iw, ih) = image.size();
+            let (iw, ih) = (iw.max(1) as f32, ih.max(1) as f32);
+            let scale = (w / iw).min(h / ih);
+            el().size(iw * scale, ih * scale)
+                .radius(3.)
+                .pixels_fit(image, SurfaceFit::Fit)
+        }
+        None => cover(s, b, w, p),
+    };
+    col().size(w, h).child(el().grow(1.)).child(art)
+}
+
+/// Space around the cover and text of a tile. It lines them up with the page's heading.
+const TILE: f32 = 14.;
+fn tile_height(w: f32) -> f32 {
+    ((w - TILE * 2.) * 1.5 + TILE * 2. + 52.).floor()
+}
+
 fn author(b: &LibraryBook) -> &str {
     if b.author.is_empty() {
         "Unknown author"
@@ -594,7 +607,9 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
                 .on_select_tx(State::start_kindle),
         );
     }
-    menu = menu.item(collections::submenu(s, b, p));
+    menu = menu
+        .item(home::status_menu(b))
+        .item(collections::submenu(s, b, p));
     if let Filter::Collection(name) = &s.filter {
         let id = b.id.clone();
         let name = name.clone();
@@ -786,9 +801,19 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     let indicator = String::new();
     let context_id = id.clone();
     let mut cell = if s.grid {
-        col().size(w, 248.).center().gap(6.)
+        col()
+            .size(w, tile_height(w))
+            .padding(TILE)
+            .radius(8.)
+            .gap(4.)
     } else {
-        row().w_full().h(69.).center_y().gap(12.).pr(15.)
+        row()
+            .w_full()
+            .h(ROW - 5.)
+            .px(TILE - 4.)
+            .radius(8.)
+            .center_y()
+            .gap(12.)
     };
     cell = cell
         .key(id.clone())
@@ -822,42 +847,84 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     let by = label(author(b), 14., p.soft);
     if s.grid {
         return cell
-            .child(cover(s, b, 118., p))
-            .child(title.w(w - 20.))
-            .child(by.w(w - 20.));
+            .child(tile_cover(s, b, w - TILE * 2., p))
+            .child(el().h(4.))
+            .child(title.w(w - TILE * 2.))
+            .child(
+                row()
+                    .w(w - TILE * 2.)
+                    .center_y()
+                    .gap(6.)
+                    .child(by.grow(1.).shrink().min_w(0.))
+                    .children(b.favorite.then(|| label("♥", 15., p.rust))),
+            );
     }
+    let columns = Columns::new(s, w);
     let mut info = col().grow(1.).shrink().min_w(0.).gap(3.).child(title);
-    if w < 550. {
-        info = info.child(label(author(b), 14., p.soft))
+    let under = if columns.author.is_none() {
+        author(b).to_owned()
+    } else {
+        organize::series_and_status(b)
+    };
+    if !under.is_empty() {
+        info = info.child(label(under, 13., p.soft))
     }
-    cell = cell
-        .child(
-            el().w(3.)
-                .h_full()
-                .fill(if selected { p.accent } else { p.paper }),
-        )
-        .child(cover(s, b, 36., p))
-        .child(info);
-    if w >= 550. {
-        cell = cell.child(by.w(w * 0.26))
+    cell = cell.child(cover(s, b, 42., p)).child(info);
+    if let Some(w) = columns.author {
+        cell = cell.child(by.w(w))
     }
     #[cfg(any(target_os = "linux", windows))]
-    if s.device.show_status && s.device.snapshot.is_some() && w >= 420. {
-        cell = cell.child(label(s.device.status(b), 13., p.accent).w(90.))
+    if let Some(w) = columns.kindle {
+        cell = cell.child(label(s.device.status(b), 13., p.accent).w(w))
     }
-    if w >= 410. {
-        cell = cell.child(label(year(s, b), 14., p.soft).w(52.))
+    if let Some(w) = columns.year {
+        cell = cell.child(label(year(s, b), 14., p.soft).w(w))
     }
-    if w >= 680. {
-        cell = cell.child(label(b.formats(), 14., p.soft).w(116.))
+    if let Some(w) = columns.format {
+        cell = cell.child(label(b.formats(), 14., p.soft).w(w))
     }
+    let heart = label(if b.favorite { "♥" } else { "" }, 16., p.rust).w(HEART);
     col()
         .w_full()
-        .h(70.)
-        .child(cell.child(label(if b.favorite { "♥" } else { "" }, 16., p.rust).w(18.)))
-        .child(el().h(1.).fill(p.line))
+        .h(ROW)
+        .px(4.)
+        .child(el().h(2.))
+        .child(cell.child(heart))
+        .child(el().h(2.))
+        .child(
+            el().px(TILE - 4.)
+                .w_full()
+                .child(el().w_full().h(1.).fill(p.line)),
+        )
 }
-fn center(s: &State, p: Theme, w: f32) -> El {
+
+const ROW: f32 = 76.;
+const HEART: f32 = 18.;
+/// Widths of the columns that fit in the list, shared by their names and the rows.
+struct Columns {
+    author: Option<f32>,
+    kindle: Option<f32>,
+    year: Option<f32>,
+    format: Option<f32>,
+}
+impl Columns {
+    fn new(s: &State, w: f32) -> Self {
+        #[cfg(any(target_os = "linux", windows))]
+        let kindle = s.device.show_status && s.device.snapshot.is_some();
+        #[cfg(not(any(target_os = "linux", windows)))]
+        let kindle = {
+            let _ = s;
+            false
+        };
+        Self {
+            author: (w >= 550.).then_some(w * 0.26),
+            kindle: (kindle && w >= 420.).then_some(90.),
+            year: (w >= 410.).then_some(52.),
+            format: (w >= 680.).then_some(104.),
+        }
+    }
+}
+fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
     let caption = if s.filter == Filter::All && !s.search.text.is_empty() {
         s.shelves
             .iter()
@@ -874,7 +941,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
                 "collection-back",
                 if w >= 650. { "‹ All books" } else { "‹" },
                 p,
-                |s, tx| s.open_library_view(Filter::All, String::new(), Sort::Title, tx),
+                |s, tx| s.show_filter(Filter::All, tx),
             )
             .label("Back to All books")
             .help("Back to All books"),
@@ -892,11 +959,14 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     if w >= 550. {
         head = head.child(label(format!("  {}", s.count_label()), 14., p.soft))
     }
-    head = head.child(el().grow(1.));
+    head = head
+        .child(el().grow(1.))
+        .child(home::sort_menu(s, p, w, layer));
     for (id, grid) in [("List", false), ("Covers", true)] {
         let mut btn = action(id, id, p, move |s, tx| {
             tx.instant();
             s.grid = grid;
+            s.keep_home();
             s.navigate(0, tx)
         });
         if grid == s.grid {
@@ -907,44 +977,55 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     if !s.compact.get() {
         head = head.child(action("pane", "Details", p, |s, _| {
             s.hide_details = !s.hide_details;
+            s.keep_home();
         }))
     }
     let mut middle = col().w(w).h_full().child(head);
+    let mut resume = home::resume(s, p, w);
+    let rule = || {
+        el().px(TILE)
+            .w_full()
+            .child(el().w_full().h(1.).fill(p.line))
+    };
     if !s.grid {
-        let sort = |id, name: &str, order| {
-            let arrow = if order != s.order {
-                ""
-            } else if s.reverse {
-                " ↓"
-            } else {
-                " ↑"
-            };
-            action(id, &format!("{name}{arrow}"), p, move |s, tx| {
-                s.reverse = s.order == order && !s.reverse;
-                s.order = order;
-                s.reset(tx)
+        // The column names stay above the rows, so here the books in progress do not scroll.
+        if let Some(cards) = resume.take().filter(|_| h >= 620.) {
+            middle = middle.child(cards).child(rule());
+        }
+        let sort = |id, name: &str, order: Sort| {
+            let on = order == s.order;
+            let mut name = name.to_owned();
+            if on {
+                name = format!("{name} {}", order.arrow(s.reverse));
+            }
+            button(id, &name, p, move |s, tx| {
+                s.sort_by(order, on && !s.reverse, tx)
             })
+            .child(label(&name, 13., if on { p.ink } else { p.soft }))
+            .h(30.)
             .px(0.)
             .justify_start()
         };
+        let columns = Columns::new(s, w);
         let mut header = row()
-            .fill(p.pane)
-            .h(37.)
+            .h(38.)
             .center_y()
-            .pl(15.)
-            .pr(15.)
+            .px(TILE)
             .gap(12.)
-            .child(sort("title", "Title", Sort::Title).grow(1.));
-        if w >= 550. {
-            header = header.child(sort("author", "Author", Sort::Author).w(w * 0.26))
+            .child(sort("title", "Title", Sort::Title).grow(1.).min_w(0.));
+        if let Some(w) = columns.author {
+            header = header.child(sort("author", "Author", Sort::Author).w(w))
         }
-        if w >= 410. {
-            header = header.child(label("Year", 13., p.soft).w(52.))
+        if let Some(w) = columns.kindle {
+            header = header.child(label("On Kindle", 13., p.soft).w(w))
         }
-        if w >= 680. {
-            header = header.child(label("Format", 13., p.soft).w(92.))
+        if let Some(w) = columns.year {
+            header = header.child(sort("year", "Year", Sort::Year).w(w))
         }
-        middle = middle.child(header.child(el().w(18.)));
+        if let Some(w) = columns.format {
+            header = header.child(label("Format", 13., p.soft).w(w))
+        }
+        middle = middle.child(header.child(el().w(HEART))).child(rule());
     }
     let mut viewport = col()
         .key("books")
@@ -959,7 +1040,7 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     }
     let n = s.visible.len();
     let cols = if s.grid {
-        ((w / 155.) as usize).max(1)
+        ((w / 150.) as usize).max(1)
     } else {
         1
     };
@@ -968,19 +1049,18 @@ fn center(s: &State, p: Theme, w: f32) -> El {
     let body = col()
         .key(if s.grid { "cover-grid" } else { "book-list" })
         .w_full();
+    if let Some(cards) = resume {
+        viewport = viewport.child(cards).child(rule()).child(el().h(8.));
+    }
     viewport = viewport.child(if n == 0 {
-        let msg = if !s.ready {
-            &s.status
-        } else if s.books.is_empty() {
-            "Add a book, comic or document to start your library."
-        } else {
-            "No matching books."
-        };
-        body.padding(32.).child(text(msg.to_owned()).color(p.soft))
+        body.padding(32.)
+            .child(text(home::empty(s).to_owned()).color(p.soft))
     } else if s.grid {
-        body.virtual_grid(n, (cw, 248.), key, move |s: &State, i| item(s, i, cw, p))
+        body.virtual_grid(n, (cw, tile_height(cw)), key, move |s: &State, i| {
+            item(s, i, cw, p)
+        })
     } else {
-        body.virtual_grid(n, (w, 70.), key, move |s: &State, i| item(s, i, w, p))
+        body.virtual_grid(n, (w, ROW), key, move |s: &State, i| item(s, i, w, p))
     });
     middle.child(viewport)
 }
@@ -1927,7 +2007,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     } else if compact && s.inspect {
         content = content.child(details(s, p, width, &mut layer))
     } else {
-        content = content.child(center(s, p, width - rail - pane));
+        content = content.child(center(s, p, width - rail - pane, height, &mut layer));
         if pane > 0. {
             content = content.child(details(s, p, pane, &mut layer))
         }
