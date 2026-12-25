@@ -215,6 +215,7 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
             }
         }
         Request::Open(id, asset, title) => {
+            let opened = id.clone();
             let result = Reader::open(db, id, asset.as_deref(), title).and_then(|mut reader| {
                 reader.layout = db
                     .layout(&reader.book)
@@ -231,8 +232,16 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                 }
                 Ok(reader)
             });
+            // The book is open either way: without the date it is only missing from the list.
+            let at = result
+                .is_ok()
+                .then(|| db.mark_opened(&opened).ok())
+                .flatten();
             ui.update(move |s, tx| {
                 s.reading_busy = false;
+                if let Some(at) = at {
+                    s.opened(&opened, at);
+                }
                 match result {
                     Ok(reader) => {
                         s.status.clear();

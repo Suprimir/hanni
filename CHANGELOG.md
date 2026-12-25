@@ -6,8 +6,24 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Pick up a book from **Continue reading** at the top of the library, or list every book in
+  progress under **Reading**. A book you open counts as being read until you give it another
+  status, now also in its right-click menu. Books opened in earlier versions appear once you
+  open them again.
+- Sort from a button beside **List** and **Covers**, also by when you last read each book.
+- Browse series and tags from the sidebar, and fold the sections you do not use.
+
 ### Changed
 
+- Start the library in **Covers**, and remember the view, the order, the details pane and
+  the folded sections.
+- Line up covers of any shape with their titles in **Covers**, fit more of them in a row and
+  mark favorites with a heart.
+- Show the series and reading status under each title in **List**, sort by **Year** from its
+  column name and place the column names over their columns.
+- Outline the focused book or button in green instead of orange.
 - Scroll a whole book in **Continuous** without a jump between chapters: the end of one
   and the start of the next share the screen.
 

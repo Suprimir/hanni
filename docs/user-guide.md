@@ -60,6 +60,9 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    selection and **↑/↓** to move between rows. Switch between **List** and
    **Covers**, use **Details** to hide or show the right pane, or select a
    book in a narrow window to open its details. **Esc** returns to the list.
+   The button beside **List** sorts the books. Select a section name in the
+   sidebar, such as **Authors**, to fold or unfold it. Hanni remembers these
+   choices on this computer.
    Set `HANNI_REDUCE_MOTION=1` to force reduced motion.
 3. Right-click a book in **List** or **Covers**, or open **More options (⋯)**
    beside **Read in Hanni** to convert, edit metadata, organize, export or
@@ -81,6 +84,10 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    **More options (⋯) → Show library copy** and open the file from your file
    manager. **Show original** locates the source when its recorded path and
    contents still match. Moving the source does not affect the managed copy.
+5. **Continue reading**, above **All books**, opens the last books you read.
+   **Reading** in the sidebar lists all of them. A book you open counts as
+   being read until you give it a status. To take it off the list,
+   right-click it and choose **Reading status → Finished**, or another status.
 
 ### Organize your library (Ctrl+O)
 
@@ -106,7 +113,8 @@ collection header and **Add to collection** menu. Use **Review last edit for und
 Select an edition, open **Organize library** and choose **Edit metadata**.
 Use comma-separated names for tags and collections. A book can belong to
 several collections. Reading status is your own label, independent of the
-position stored by the reader. Choose one to five stars or clear the rating.
+position stored by the reader. Without one, a book you have opened shows as
+**Reading**. Choose one to five stars or clear the rating.
 Use the heart next to the stars to add or remove a favorite before saving.
 ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
 

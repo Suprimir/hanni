@@ -638,6 +638,7 @@ mod tests {
             primary_author: "Tester".into(),
             favorite: false,
             added_at: 1,
+            opened_at: 0,
             format: "txt".into(),
             generated: None,
             source_size: 5,

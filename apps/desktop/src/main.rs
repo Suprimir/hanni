@@ -3,6 +3,7 @@
 mod appearance;
 mod dictionary;
 mod flow;
+mod home;
 #[cfg(any(target_os = "linux", windows))]
 mod kindle;
 mod motion;
@@ -245,27 +246,49 @@ impl State {
 enum Filter {
     #[default]
     All,
+    Reading,
     Recent,
     Favorites,
     Author(String),
+    Series(String),
+    Tag(String),
     Collection(String),
 }
 impl Filter {
     fn name(&self) -> &str {
         match self {
             Self::All => "All books",
+            Self::Reading => "Reading",
             Self::Recent => "Recently added",
             Self::Favorites => "Favorites",
-            Self::Author(a) | Self::Collection(a) => a,
+            Self::Author(a) | Self::Series(a) | Self::Tag(a) | Self::Collection(a) => a,
+        }
+    }
+    fn has(&self, b: &LibraryBook) -> bool {
+        use hanni_desktop::catalog::organizer::fold;
+        let among = |list: &[String], name: &str| {
+            let name = fold(name);
+            list.iter().any(|v| fold(v) == name)
+        };
+        match self {
+            Self::All | Self::Recent => true,
+            Self::Reading => b.details.status == "reading",
+            Self::Favorites => b.favorite,
+            Self::Author(a) => b.author == *a,
+            Self::Series(name) => fold(&b.details.series) == fold(name),
+            Self::Tag(name) => among(&b.details.tags, name),
+            Self::Collection(name) => among(&b.details.collections, name),
         }
     }
 }
-#[derive(Default, Clone, Copy, PartialEq)]
+#[derive(Default, Clone, Copy, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 enum Sort {
     #[default]
     Title,
     Author,
     Added,
+    Opened,
     Series,
     Year,
     Rating,
@@ -316,6 +339,8 @@ struct State {
     order: Sort,
     reverse: bool,
     appearance: appearance::Appearance,
+    home: home::Home,
+    sort_menu: rune_kit::MenuState,
     grid: bool,
     hide_details: bool,
     show_filters: bool,
@@ -398,28 +423,24 @@ impl State {
                 self.search = TextEdit::default();
             }
         }
+        let gone = match &self.filter {
+            f @ (Filter::Author(_) | Filter::Series(_) | Filter::Tag(_)) => {
+                !books.iter().any(|b| f.has(b))
+            }
+            _ => false,
+        };
+        if gone {
+            self.filter = Filter::All;
+        }
         self.collections = labels.into_values().collect();
         self.books = books;
     }
     fn refresh(&mut self) {
-        use hanni_desktop::catalog::organizer::{Query, fold};
+        use hanni_desktop::catalog::organizer::Query;
         let q = Query::new(&self.search.text);
-        let collection = match &self.filter {
-            Filter::Collection(name) => Some(fold(name)),
-            _ => None,
-        };
         let books = &self.books;
         let mut ids: Vec<_> = (0..books.len())
-            .filter(|&i| match &self.filter {
-                Filter::Author(a) => books[i].author == *a,
-                Filter::Favorites => books[i].favorite,
-                Filter::Collection(_) => books[i]
-                    .details
-                    .collections
-                    .iter()
-                    .any(|name| Some(fold(name)) == collection),
-                _ => true,
-            })
+            .filter(|&i| self.filter.has(&books[i]))
             .collect();
         if self.filter == Filter::Recent {
             ids.sort_by_key(|&i| std::cmp::Reverse(books[i].added_at));
@@ -440,6 +461,7 @@ impl State {
             Sort::Size => ids.sort_by_key(|&i| std::cmp::Reverse(books[i].source_size)),
             Sort::Rating => ids.sort_by_key(|&i| std::cmp::Reverse(&books[i].details.rating)),
             Sort::Author => ids.sort_by_cached_key(|&i| key(&books[i].author)),
+            Sort::Opened => ids.sort_by_key(|&i| std::cmp::Reverse(books[i].opened_at)),
             Sort::Added => ids.sort_by_key(|&i| std::cmp::Reverse(books[i].added_at)),
         }
         if self.reverse {
@@ -528,13 +550,14 @@ fn init(appearance: appearance::Appearance) -> State {
     let logo = image::load_from_memory(include_bytes!("../assets/hanni.png"))
         .expect("embedded icon")
         .into_rgba8();
-    State {
-        appearance,
+    let mut s = State {
         logo: Pixels::from_rgba(logo.width(), logo.height(), logo.into_raw()),
         status: "Opening library…".into(),
         reduce_motion: std::env::var("HANNI_REDUCE_MOTION").as_deref() == Ok("1"),
         ..State::default()
-    }
+    };
+    s.start_home(appearance);
+    s
 }
 
 fn app_id() -> &'static str {
@@ -589,6 +612,7 @@ fn main() {
                 || s.collection_context.is_open()
                 || s.collection_dialog.is_some()
                 || s.conversion_menu.is_open()
+                || s.sort_menu.is_open()
                 || s.studio.outputs.is_open()
             {
                 return false;

@@ -164,6 +164,8 @@ pub struct LibraryBook {
     pub favorite: bool,
     /// Unix seconds when the first asset was added (book creation time if it has none).
     pub added_at: i64,
+    /// Unix seconds when the book was last opened in the reader; 0 when never.
+    pub opened_at: i64,
     /// Format of the first asset (original file); empty when none.
     pub format: String,
     pub generated: Option<String>,
@@ -177,6 +179,13 @@ pub struct LibraryBook {
 }
 
 impl LibraryBook {
+    /// A book that has been opened counts as being read until it is given a status.
+    pub fn set_opened(&mut self, at: i64) {
+        self.opened_at = at;
+        if at > 0 && self.details.status.is_empty() {
+            self.details.status = "reading".into();
+        }
+    }
     pub fn output_format(&self) -> &'static str {
         if self.format == "epub" {
             "azw3"
@@ -318,7 +327,9 @@ impl Catalog {
                     coalesce((SELECT a.format FROM asset a WHERE a.book_id=b.id
                               ORDER BY a.conversion IS NOT NULL,a.added_at,a.id LIMIT 1), ''),
                     coalesce((SELECT size_bytes FROM asset WHERE book_id=b.id AND conversion IS NULL ORDER BY added_at,id LIMIT 1),0)
-             , b.details FROM book b ORDER BY b.sort_title,b.id",
+             , b.details,
+                    coalesce((SELECT CAST(value AS INTEGER) FROM catalog_meta WHERE key='opened:v1:'||b.id),0)
+             FROM book b ORDER BY b.sort_title,b.id",
         )?;
         // The legacy counterpart of the original (EPUB <-> AZW3), newest first, never the original.
         let mut kindle = self.db.prepare(
@@ -346,6 +357,7 @@ impl Catalog {
                 primary_author: String::new(),
                 favorite: r.get(2)?,
                 added_at: r.get(3)?,
+                opened_at: r.get(7)?,
                 format: r.get(4)?,
                 generated: None,
                 source_size: r.get(5)?,
@@ -358,6 +370,7 @@ impl Catalog {
         let mut out = Vec::new();
         for row in rows {
             let mut book = row?;
+            book.set_opened(book.opened_at);
             if let Some((asset, size)) = kindle
                 .query_row([&book.id], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?))
@@ -394,6 +407,17 @@ impl Catalog {
             out.push(book);
         }
         Ok(out)
+    }
+
+    /// Remember that a book was opened now. The record of the book itself does not change.
+    pub fn mark_opened(&self, id: &str) -> Result<i64> {
+        Ok(self.db.query_row(
+            "INSERT INTO catalog_meta(key,value) VALUES('opened:v1:'||?1,CAST(unixepoch() AS TEXT))
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value
+             RETURNING CAST(value AS INTEGER)",
+            [id],
+            |r| r.get(0),
+        )?)
     }
 
     /// Persist the favorite flag and refresh the recovery sidecar.

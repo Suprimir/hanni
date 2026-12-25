@@ -23,6 +23,7 @@ pub enum Job {
     Preview(PathBuf),
     Commit(Box<ImportPlan>),
     Favorite(String, bool),
+    Status(String, &'static str),
     Analyze(String),
     InspectDestination(PathBuf),
     #[cfg(target_os = "linux")]
@@ -50,6 +51,11 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         Job::Favorite(id, value) => db
             .set_favorite(&id, value)
             .map(|_| "Favorite updated".into())
+            .map_err(|e| e.to_string()),
+        Job::Status(id, value) => db
+            .plan_edits(&[(id, [("status".into(), value.into())].into())])
+            .and_then(|plan| db.commit_edits(plan))
+            .map(|_| "Reading status updated".into())
             .map_err(|e| e.to_string()),
         Job::Reveal(id) => {
             let path = db.asset_path(&id).map_err(|e| e.to_string())?;
