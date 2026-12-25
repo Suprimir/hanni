@@ -117,9 +117,8 @@ position stored by the reader. Without one, a book you have opened shows as
 Use the heart next to the stars to add or remove a favorite before saving.
 ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
 
-To change several books at once, select them first. Point at a book and click
-the circle on its cover, right-click it and choose **Select**, or hold
-**Ctrl** and click each book. **Shift** and a click selects every book up to
+To change several books at once, select them first. Hold **Ctrl** and
+click each book, or right-click one and choose **Select**. **Shift** and a click selects every book up to
 that one, and **Ctrl+A** all the ones shown. From then on a click adds a book or
 takes it out. A bar above the books says how many are selected and has
 **Edit…**, **Convert…** and **Remove…**; its **⋯** button and the right-click menu

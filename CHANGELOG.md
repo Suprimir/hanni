@@ -16,8 +16,8 @@ Notable changes to Hanni are recorded here. This file follows
 - Browse series and tags from the sidebar, and fold the sections you do not use.
 - Rename, combine or remove a series, tag or collection by right-clicking it in the sidebar,
   and save the current search as a smart shelf with **Save search…**.
-- Select several books in the library with the circle on their covers, **Ctrl** or **Shift**
-  and a click, or **Ctrl+A**, and edit, convert or remove them together, or set their reading
+- Select several books in the library with **Ctrl** or **Shift** and a click, **Ctrl+A** or
+  **Select** in their right-click menu, and edit, convert or remove them together, or set their reading
   status, favorites and collections. This replaces the separate page to edit several books.
 - Undo a change of reading status.
 - Remove a book from the library from its menu. Hanni deletes its copies, notes and reading

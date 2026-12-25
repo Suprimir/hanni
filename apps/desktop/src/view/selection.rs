@@ -95,38 +95,16 @@ impl State {
     }
 }
 
-/// The circle on a book that selects it. It shows under the pointer, and on every book once
-/// there is a selection.
-pub(super) fn circle(s: &State, b: &LibraryBook, x: f32, y: f32, p: Theme) -> El {
-    let on = s.marked.contains(&b.id);
-    let id = b.id.clone();
-    let mut mark = el()
-        .key(format!("mark-{}", b.id))
-        .absolute(x, y)
-        .size(24., 24.)
-        .radius(12.)
-        .center()
-        .role("checkbox")
-        .label(format!("Select {}", b.title))
-        .description(if on { "Selected" } else { "Not selected" })
-        .fill(if on { p.accent } else { p.paper })
-        .border(1.5, if on { p.accent } else { p.soft })
-        .on_press(move |s: &mut State, tx: &mut Tx| {
-            if tx.mods().shift {
-                s.mark_through(id.clone(), tx)
-            } else {
-                s.mark(id.clone(), tx)
-            }
-        })
-        // Two quick presses never open the book.
-        .on_double_press(|_: &mut State, _: &mut Tx| {});
-    if on {
-        mark = mark.child(rune::icon(&glyphs::CHECK, 15.).color(p.on));
-    }
-    if s.marked.is_empty() {
-        mark = mark.group_opacity(0., 1.);
-    }
-    mark
+/// The mark beside the title of a selected book, so its cover stays clear.
+pub(super) fn tick(s: &State, b: &LibraryBook, p: Theme) -> Option<El> {
+    s.marked.contains(&b.id).then(|| {
+        el().key(format!("tick-{}", b.id))
+            .size(18., 18.)
+            .radius(9.)
+            .center()
+            .fill(p.accent)
+            .child(rune::icon(&glyphs::CHECK, 12.).color(p.on))
+    })
 }
 
 /// Takes the place of the title and the sort order while there is a selection.
@@ -384,6 +362,8 @@ mod tests {
             assert_eq!(marked(&rt), [1, 2, 3]);
             click(&mut rt, &ids[2], Mods::NONE, false);
             assert_eq!(marked(&rt), [1, 3]);
+            assert!(rt.presented(&format!("tick-{}", ids[1])).is_some());
+            assert!(rt.presented(&format!("tick-{}", ids[2])).is_none());
             assert!(!rt.state.inspect && !rt.state.reading_busy);
             for e in rt.elements() {
                 let [x, _, w, _] = e.target;
@@ -445,36 +425,6 @@ mod tests {
             });
             rt.frame(0.1);
             assert!(rt.presented("selection-bar").is_none());
-        }
-    }
-
-    #[test]
-    fn the_circle_selects_without_opening_the_book() {
-        for grid in [true, false] {
-            let mut s = State {
-                ready: true,
-                grid,
-                ..Default::default()
-            };
-            s.replace_books(sample_books());
-            s.refresh();
-            let id = s.books[1].id.clone();
-            let mut rt = Runtime::new(s, library, (1200., 800.), Env::new(false, 1.));
-            rt.frame(0.1);
-            rt.frame(0.1);
-            let [x, y, w, h] = rt.presented(&format!("mark-{id}")).unwrap().0;
-            let (x, y) = (x + w / 2., y + h / 2.);
-            rt.pointer_move(x, y);
-            for _ in 0..2 {
-                rt.pointer_down(x, y);
-                rt.pointer_up(x, y);
-                rt.frame(0.05);
-            }
-            assert!(!rt.state.reading_busy && rt.state.marked.is_empty());
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1.);
-            assert!(rt.state.marked.contains(&id) && rt.state.marked.len() == 1);
         }
     }
 }

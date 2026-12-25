@@ -874,7 +874,6 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .press_on_return()
         .focus_ring(2., -2., p.focus)
         .hover(p.pane)
-        .hover_group_pointer()
         .on_press(move |s: &mut State, tx: &mut Tx| s.pick(id.clone(), tx))
         .on_secondary_press(move |s: &mut State, point, _| {
             s.pending_details = None;
@@ -898,7 +897,14 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         return cell
             .child(tile_cover(s, b, w - TILE * 2., p))
             .child(el().h(4.))
-            .child(title.w(w - TILE * 2.))
+            .child(
+                row()
+                    .w(w - TILE * 2.)
+                    .center_y()
+                    .gap(6.)
+                    .child(title.grow(1.).shrink().min_w(0.))
+                    .children(selection::tick(s, b, p)),
+            )
             .child(
                 row()
                     .w(w - TILE * 2.)
@@ -906,11 +912,17 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
                     .gap(6.)
                     .child(by.grow(1.).shrink().min_w(0.))
                     .children(b.favorite.then(|| label("♥", 15., p.rust))),
-            )
-            .child(selection::circle(s, b, TILE + 7., TILE + 7., p));
+            );
     }
     let columns = Columns::new(s, w);
-    let mut info = col().grow(1.).shrink().min_w(0.).gap(3.).child(title);
+    let mut info = col().grow(1.).shrink().min_w(0.).gap(3.).child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(8.)
+            .child(title.shrink().min_w(0.))
+            .children(selection::tick(s, b, p)),
+    );
     let under = if columns.author.is_none() {
         author(b).to_owned()
     } else {
@@ -933,14 +945,13 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     if let Some(w) = columns.format {
         cell = cell.child(label(b.formats(), 14., p.soft).w(w))
     }
-    let circle = selection::circle(s, b, TILE + 5., (ROW - 5. - 24.) / 2., p);
     let heart = label(if b.favorite { "♥" } else { "" }, 16., p.rust).w(HEART);
     col()
         .w_full()
         .h(ROW)
         .px(4.)
         .child(el().h(2.))
-        .child(cell.child(heart).child(circle))
+        .child(cell.child(heart))
         .child(el().h(2.))
         .child(
             el().px(TILE - 4.)
