@@ -179,13 +179,6 @@ fn home(s: &State, p: Theme, w: f32) -> El {
         .child(tool("quality", "Missing details", &blank, p, |s, tx| {
             s.go(Page::Quality, tx)
         }))
-        .child(tool(
-            "library-check",
-            "Library check",
-            "Verify that every file is present and unchanged.",
-            p,
-            State::check,
-        ))
         .child(section("Organize your books"))
         .child(tool(
             "pick",

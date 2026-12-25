@@ -212,8 +212,8 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
     let trigger = row()
         .key("conversions")
         .role("button")
-        .label("Convert")
-        .help("Convert")
+        .label("Menu")
+        .help("Menu")
         .focusable(true)
         .press_on_return()
         .focus_ring(2., -2., p.focus)
@@ -227,9 +227,9 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             p.paper
         })
         .hover(p.selected)
-        .child(label(if small { "⇄ ▾" } else { "Convert ▾" }, 15., p.ink));
+        .child(label(if small { "•••" } else { "Menu ▾" }, 15., p.ink));
     let menu = rune_kit::Menu::new("conversion-menu")
-        .label("Convert")
+        .label("Menu")
         .trigger(trigger)
         .open_state(&s.conversion_menu, |s: &mut State| &mut s.conversion_menu)
         .standard()
@@ -245,6 +245,13 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             rune_kit::MenuItem::new("Images to CBZ…")
                 .key("folder-cbz")
                 .on_select_tx(studio::folder),
+        )
+        .separator()
+        .item(
+            rune_kit::MenuItem::new("Library check")
+                .key("check-library")
+                .disabled(!s.ready || s.checking)
+                .on_select_tx(State::check),
         )
         .item(
             rune_kit::MenuItem::new("Add-ons…")
@@ -1881,16 +1888,7 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
         .gap(14.)
         .center_y()
         .fill(p.pane)
-        .child(action(
-            "back",
-            if s.desk.open {
-                "‹ Back"
-            } else {
-                "‹ Library"
-            },
-            p,
-            State::close_check,
-        ))
+        .child(action("back", "‹ Library", p, State::close_check))
         .child(heading("Library check", 21., p));
     let mut body = col().w(w).gap(14.).py(22.);
     let fine = s.issues.is_empty() && s.damaged.is_empty();

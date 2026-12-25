@@ -432,17 +432,16 @@ mod tests {
     }
 
     #[test]
-    fn library_check_returns_to_the_tools() {
+    fn library_check_opens_from_the_menu() {
         for width in [330., 1200.] {
             let (mut rt, _rx) = start(sample_books(), (width, 900.));
             assert!(rt.presented("health").is_none());
-            rt.update(State::organize);
-            rt.frame(0.1);
-            click(&mut rt, "library-check", false);
+            click(&mut rt, "conversion-menu-trigger", false);
+            click(&mut rt, "check-library", false);
             assert!(rt.state.show_check);
             rt.update(State::close_check);
             rt.frame(0.1);
-            assert!(rt.presented("duplicates").is_some());
+            assert!(!rt.state.show_check);
         }
     }
 }

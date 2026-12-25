@@ -380,11 +380,7 @@ impl State {
     fn close_check(&mut self, tx: &mut Tx) {
         self.show_check = false;
         tx.instant();
-        if self.desk.open {
-            self.desk_focus(tx)
-        } else {
-            tx.focus("search", true)
-        }
+        tx.focus("search", true)
     }
     fn count_label(&self) -> String {
         match self.visible.len() {

@@ -139,7 +139,7 @@ edit the book again.
   ISBNs and normalized titles with the same primary author. Review a group,
   organize its members together, mark related editions or keep them
   distinct. Change an answer under **Reviewed**. A match never merges
-  or deletes files. Use **Library check** to verify current file bytes.
+  or deletes files. Use **Menu → Library check** to verify current file bytes.
 - **Missing details** finds incomplete fields. New imports read optional
   local metadata from EPUB, KEPUB, FB2, FB2.ZIP, DOCX and CBZ. Check older
   files up to 64 MiB to preview missing values. Nothing is fetched online.
@@ -405,12 +405,12 @@ estimates. All are local to this edition and available offline.
 
 ### Conversion center (Ctrl+G)
 
-Select a book and choose **Convert → Convert books** in the toolbar or press
+Select a book and choose **Menu → Convert books** in the toolbar or press
 **Ctrl+G**. The queue icon next to **Add books** opens the queue even when
 no book is selected. Its ring advances as jobs finish, and a pause symbol
 appears when all remaining jobs are paused.
 
-![Convert menu and queue button beside Add books](../apps/desktop/assets/conversion-toolbar.webp)
+![Menu and queue button beside Add books](../apps/desktop/assets/conversion-toolbar.webp)
 
 Choose **Formats** to read, export or
 reconvert a specific copy, review its history, send an AZW3 to Kindle on
@@ -460,7 +460,7 @@ For future imports of a given type, open **One book → Automatic conversions** 
 
 Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF.
 EPUB is the working format. Export to a different format can simplify
-tables, fonts, links and CSS. Use **Convert → Images to CBZ** to assemble a comic
+tables, fonts, links and CSS. Use **Menu → Images to CBZ** to assemble a comic
 from a folder. CBZ/CBR can produce CBZ volumes, PDF, fixed EPUB and
 illustrated AZW3. PDF can become images (CBZ, fixed EPUB, PDF) or reflowable
 text. Rasterizing a PDF removes the selectable text layer.
@@ -471,7 +471,7 @@ columns and line breaks before saving.
 
 ### Optional OCR add-on
 
-1. Open **Convert → Add-ons** in the library, or **Manage OCR and languages**
+1. Open **Menu → Add-ons** in the library, or **Manage OCR and languages**
    under **Text extraction** while converting a PDF.
 2. If Tesseract is missing, choose **Install Tesseract**. This starts a system
    installation using WinGet on Windows or `pkexec` with APT, DNF, Pacman or
@@ -667,7 +667,7 @@ transfer only.
    separately if you need their original paths or other unimported data.
 2. To restore, copy the backup into an **empty directory**. Open that
    directory, not its `books/` subfolder. Do not merge two catalogs.
-3. Run **Library check** in **Library tools**. It retries pending imports and
+3. Choose **Menu → Library check**. It retries pending imports and
    metadata writes and verifies each managed file against its stored size
    and SHA-256. Check a known title, edit and favorite before relying on
    the restored library. Keep the backup until verification succeeds.
