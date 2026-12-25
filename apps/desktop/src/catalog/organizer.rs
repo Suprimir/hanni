@@ -6,6 +6,7 @@ use super::{Catalog, Error, LibraryBook, Result, restyle::options};
 use crate::layout::key;
 use base64::prelude::*;
 use profiles::ProfileChange;
+pub(super) use profiles::drop_empty_profiles;
 pub use profiles::{CollectionProfile, CollectionStyle};
 use rusqlite::{Connection, OptionalExtension, params};
 pub(super) use search::index;

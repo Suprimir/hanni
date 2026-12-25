@@ -316,6 +316,7 @@ struct State {
     /// What the sidebar's menu is about: its element, its kind and its name.
     label_target: (String, &'static str, String),
     collection_dialog: Option<organize::CollectionDialog>,
+    removal: Option<view::removal::Removal>,
     context_point: (f32, f32),
     conversion_menu: rune_kit::MenuState,
     format_picker: rune_kit::SelectState,
@@ -626,6 +627,7 @@ fn main() {
                 || s.book_context.is_open()
                 || s.collection_context.is_open()
                 || s.collection_dialog.is_some()
+                || s.removal.is_some()
                 || s.conversion_menu.is_open()
                 || s.sort_menu.is_open()
                 || s.studio.outputs.is_open()

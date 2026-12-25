@@ -16,6 +16,8 @@ Notable changes to Hanni are recorded here. This file follows
 - Browse series and tags from the sidebar, and fold the sections you do not use.
 - Rename, combine or remove a series, tag or collection by right-clicking it in the sidebar,
   and save the current search as a smart shelf with **Save search…**.
+- Remove a book from the library from its menu. Hanni deletes its copies, notes and reading
+  position, never the file you added, and warns you when its copy may be the only one.
 
 ### Changed
 

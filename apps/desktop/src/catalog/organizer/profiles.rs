@@ -124,6 +124,22 @@ fn has_members(db: &Connection, key: &str) -> Result<bool> {
     }
     Ok(false)
 }
+/// Forget the look of collections that no longer have books.
+pub(in crate::catalog) fn drop_empty_profiles(db: &Connection, names: &[String]) -> Result<()> {
+    let mut profiles = load_profiles(db)?;
+    for name in names {
+        let key = fold(name);
+        if let Some(profile) = profiles.remove(&key)
+            && !has_members(db, &key)?
+        {
+            db.execute(
+                "DELETE FROM catalog_meta WHERE key='collection:v1:'||?1",
+                [&profile.id],
+            )?;
+        }
+    }
+    Ok(())
+}
 impl Catalog {
     pub fn collection_profiles(&self) -> Result<BTreeMap<String, CollectionProfile>> {
         load_profiles(&self.db)

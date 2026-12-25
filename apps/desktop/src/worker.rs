@@ -43,6 +43,8 @@ pub enum Job {
         std::sync::Arc<std::sync::atomic::AtomicBool>,
     ),
     Reveal(String),
+    PreviewRemoval(String),
+    Remove(String),
     Cover(String),
 }
 
@@ -77,6 +79,8 @@ fn apply(db: &mut Catalog, task: Job) -> Result<String, String> {
         | Job::Studio(_)
         | Job::Images(..)
         | Job::Formats(_)
+        | Job::PreviewRemoval(_)
+        | Job::Remove(_)
         | Job::Read(_)
         | Job::InspectDestination(_)
         | Job::Export(..)
@@ -177,6 +181,21 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                             s.profiles = profiles;
                         }
                         action.finish(s, tx, name, result, books, last);
+                    });
+                }
+                Ok(Job::PreviewRemoval(id)) => {
+                    let preview = db.preview_removal(&id);
+                    ui.update(move |s, _| s.removal_preview(&id, preview));
+                }
+                Ok(Job::Remove(id)) => {
+                    let result = db.remove_book(&id);
+                    let books = db.library_books();
+                    let profiles = db.collection_profiles();
+                    ui.update(move |s, tx| {
+                        if let Ok(profiles) = profiles {
+                            s.profiles = profiles;
+                        }
+                        s.removal_done(&id, result, books, tx)
                     });
                 }
                 Ok(Job::Addons(work)) => {

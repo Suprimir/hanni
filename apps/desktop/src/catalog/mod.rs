@@ -11,6 +11,7 @@ pub mod proof;
 pub mod quality;
 pub mod queue;
 pub mod rebuild;
+pub mod removal;
 pub mod restyle;
 pub mod volumes;
 pub mod writers;
@@ -107,6 +108,8 @@ pub enum Error {
         "Use an EPUB up to 64 MiB, 256 MiB unpacked and 10,000 entries. AZW3 output is limited to 64 MiB."
     )]
     KindleLimit,
+    #[error("This book is being converted. Wait for it or cancel the conversion first.")]
+    Converting,
     #[error("Conversion cancelled. The original is unchanged.")]
     Cancelled,
     #[error("More than 10,000 headings. Select title-only contents and try again.")]
