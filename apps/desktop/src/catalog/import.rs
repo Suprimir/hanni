@@ -484,6 +484,6 @@ impl Catalog {
                     .push(format!("{folder}/metadata.json: {e}"))
             }
         }
-        Ok(())
+        self.finish_removals()
     }
 }

@@ -121,6 +121,13 @@ Right-click a series, a tag or a collection in the sidebar to rename it,
 combine it with an existing name or remove it from every book. Removing a
 series clears its volume numbers. Book files stay in place.
 
+To take a book out of the library, right-click it and choose **Remove from
+library…**. Hanni deletes its own copy, the converted copies, your notes and
+your reading position. The file you added the book from stays where it is, and
+so do copies on a Kindle or in another folder. If Hanni cannot find that file,
+it warns you before you confirm, because its copy may be the only one left.
+Removing a book cannot be undone.
+
 To keep a search, type it in the search bar and choose **Save search…**. It
 becomes a smart shelf in the sidebar, which updates when books are added or
 edited. Right-click a smart shelf to change or remove it.

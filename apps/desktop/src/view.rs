@@ -8,6 +8,7 @@ mod options;
 mod organize;
 mod reader_bar;
 mod reading;
+pub(crate) mod removal;
 mod studio;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
@@ -677,6 +678,11 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
         view: 24.,
         body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/>"#,
     };
+    static TRASH: rune::Icon = rune::Icon {
+        name: "hanni-trash",
+        view: 24.,
+        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>"#,
+    };
     menu.standard()
         .min_width(246.)
         .surface_fill(p.paper)
@@ -720,6 +726,13 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
                         s.send(Job::Original(id.clone()))
                     }
                 }),
+        )
+        .separator()
+        .item(
+            MenuItem::new("Remove from library…")
+                .key("remove-book")
+                .icon(&TRASH)
+                .on_select_tx(State::start_removal),
         )
 }
 
@@ -2109,6 +2122,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
         book_context(s, p, &mut layer);
     }
     collections::overlays(s, p, &mut layer);
+    removal::dialog(s, p, &mut layer);
     let status = if s.status.is_empty() {
         format!(
             "{}     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",
