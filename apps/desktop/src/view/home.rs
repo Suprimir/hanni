@@ -432,12 +432,10 @@ mod tests {
     }
 
     #[test]
-    fn library_check_opens_from_the_menu() {
+    fn library_check_opens_from_the_footer() {
         for width in [330., 1200.] {
             let (mut rt, _rx) = start(sample_books(), (width, 900.));
-            assert!(rt.presented("health").is_none());
-            click(&mut rt, "conversion-menu-trigger", false);
-            click(&mut rt, "check-library", false);
+            click(&mut rt, "health", false);
             assert!(rt.state.show_check);
             rt.update(State::close_check);
             rt.frame(0.1);

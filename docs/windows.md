@@ -49,7 +49,7 @@ executables, platform plugins, codecs and Qt WebEngine data.
 
 3. If using the offline dictionary, include `wordnet.zip` and its license
    as described in the [user guide](user-guide.md#reading-tools-unified-layout). OCR separately needs a local
-   Tesseract executable and the chosen trained data. Open **Menu → Add-ons**
+   Tesseract executable and the chosen trained data. Open **Convert → Add-ons**
    for [OCR setup](user-guide.md#optional-ocr-add-on). Direct libmtp access to
    Kindle devices is Linux-specific.
 

@@ -157,19 +157,17 @@ fn home(s: &State, p: Theme, w: f32) -> El {
         .filter(|b| !b.details.missing(&b.author).is_empty())
         .count();
     let blank = match blank {
-        0 => "Every book has its author, year, publisher and other details.".into(),
-        1 => "1 book has blank fields, such as author or year.".into(),
-        n => format!("{n} books have blank fields, such as author or year."),
+        0 => "Every book has all its details.".into(),
+        1 => "1 book lacks details such as author or year.".into(),
+        n => format!("{n} books lack details such as author or year."),
     };
-    let section = |name: &str| label(name, 14., p.soft).pt(8.);
-    col()
-        .w(w)
-        .gap(10.)
-        .child(section("Keep the library tidy"))
+    let (cw, wide) = pages::half(w);
+    let section = |name: &str| col().w(cw).gap(10.).child(label(name, 14., p.soft).pt(8.));
+    let tidy = section("Keep the library tidy")
         .child(tool(
             "duplicates",
             "Find duplicates",
-            "Compare books that may be the same. Nothing is merged or deleted.",
+            "Compare books that may be the same.",
             p,
             |s, tx| {
                 s.go(Page::Duplicates, tx);
@@ -178,8 +176,8 @@ fn home(s: &State, p: Theme, w: f32) -> El {
         ))
         .child(tool("quality", "Missing details", &blank, p, |s, tx| {
             s.go(Page::Quality, tx)
-        }))
-        .child(section("Organize your books"))
+        }));
+    let organize = section("Organize your books")
         .child(tool(
             "pick",
             "Edit several books",
@@ -193,7 +191,8 @@ fn home(s: &State, p: Theme, w: f32) -> El {
             "Save a search that updates as your library changes.",
             p,
             |s, tx| s.go(Page::Search, tx),
-        ))
+        ));
+    pages::beside(wide, tidy, organize).w(w)
 }
 fn pick_cover(s: &mut State, tx: &mut Tx) {
     let Some(id) = s.desk.selected.iter().next().cloned() else {
@@ -580,8 +579,8 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
     let single = d.page == Page::Edit && !d.bulk;
     let most = match d.page {
         Page::Edit if single => 1120.,
-        Page::Home | Page::Edit | Page::Rename => 690.,
-        _ => 900.,
+        Page::Home => 1000.,
+        _ => 1240.,
     };
     let w = (width - 36.).clamp(276., most);
     let mut header = row()

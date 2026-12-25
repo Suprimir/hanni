@@ -20,11 +20,11 @@ Notable changes to Hanni are recorded here. This file follows
 ### Changed
 
 - Replace **Organize library** with **Library tools**, a page that says what each tool is for.
-- Rename the **Convert** menu to **Menu** and add **Library check** to it. The footer only
-  mentions the check when a file needs attention.
+- Turn **Library check** at the bottom right into **Review issues** when a file needs attention.
 - Show covers in every library tool: compare possible duplicates side by side, select books by
   their cover, see what each change does before saving it, and build a smart shelf by choosing
-  tags, status or rating instead of writing a search.
+  tags, status or rating instead of writing a search. In a wide window, the shelf appears
+  beside your choices as you make them.
 - Undo an edit from the message that confirms it, instead of from a separate page.
 - Start the library in **Covers**, and remember the view, the order, the details pane and
   the folded sections.

@@ -25,6 +25,20 @@ fn grid<T>(
     }
     rows
 }
+/// The width of a column, and whether the window has room for two of them.
+pub(super) fn half(w: f32) -> (f32, bool) {
+    let wide = w >= 760.;
+    (if wide { (w - 24.) / 2. } else { w }, wide)
+}
+/// Two parts side by side in a wide window, or one after the other.
+pub(super) fn beside(wide: bool, left: El, right: El) -> El {
+    let layout = if wide { row().gap(24.) } else { col().gap(GAP) };
+    layout.child(left).child(right)
+}
+/// The least width of a cell that lets a few of them fill the row.
+fn share(w: f32, n: usize, least: f32) -> f32 {
+    ((w + GAP) / n.max(1) as f32 - GAP).floor().max(least)
+}
 /// Lay out choices of different lengths, starting a new row when one is full.
 fn flow(w: f32, items: impl IntoIterator<Item = (usize, El)>) -> El {
     let mut rows = col().w(w).gap(8.);
@@ -241,12 +255,16 @@ pub(super) fn compare(s: &State, p: Theme, w: f32) -> El {
         ))
         .children(paging(s, books.len(), p));
     let shown = books.iter().skip(s.desk.offset).take(25);
-    body = body.child(grid(w, 240., shown, |b, cw| {
+    let least = share(w, books.len(), 240.);
+    body = body.child(grid(w, least, shown, |b, cw| {
         let id = b.id.clone();
-        let inner = cw - 32.;
-        let mut card = card(p)
-            .w(cw)
-            .child(tile_cover(s, b, 110_f32.min(inner), p))
+        // The cover goes beside the facts when there is room for both.
+        let wide = cw >= 420.;
+        let art = if wide { 170. } else { 110_f32.min(cw - 32.) };
+        let inner = if wide { cw - 48. - art } else { cw - 32. };
+        let mut facts_col = col()
+            .w(inner)
+            .gap(10.)
             .child(strong(&b.title, 16., p).w(inner))
             .child(label(author(b), 14., p.soft).w(inner));
         for ((name, value), differs) in facts(b).into_iter().zip(&differs) {
@@ -255,7 +273,7 @@ pub(super) fn compare(s: &State, p: Theme, w: f32) -> El {
             } else {
                 label(value, 13., p.soft)
             };
-            card = card.child(
+            facts_col = facts_col.child(
                 row()
                     .w(inner)
                     .gap(8.)
@@ -263,14 +281,18 @@ pub(super) fn compare(s: &State, p: Theme, w: f32) -> El {
                     .child(value.grow(1.).shrink().min_w(0.)),
             );
         }
-        card.child(
+        let facts_col = facts_col.child(
             action("inspect-book", "Edit details", p, move |s, tx| {
                 s.open_edits(Some(id.clone()), tx)
             })
             .key(format!("inspect-{}", b.id))
             .description(format!("Edit {} · {}", b.title, b.formats()))
             .border(1., p.line),
-        )
+        );
+        let layout = if wide { row().gap(16.) } else { col().gap(10.) };
+        card(p)
+            .w(cw)
+            .child(layout.child(tile_cover(s, b, art, p)).child(facts_col))
     }));
     let mut answers = Vec::new();
     for (decision, name) in [
@@ -349,7 +371,7 @@ pub(super) fn quality(s: &State, p: Theme, w: f32) -> El {
                 move |s, tx| s.enrich(lacking.clone(), tx),
             ))),
     );
-    body.child(grid(w, 260., fields, |(field, books), cw| {
+    body.child(grid(w, 330., fields, |(field, books), cw| {
         let name = match field {
             "isbn" => "ISBN",
             "author" => "Author",
@@ -387,7 +409,7 @@ pub(super) fn quality(s: &State, p: Theme, w: f32) -> El {
                 .fill(p.line)
                 .child(el().w(inner * have).h(6.).radius(3.).fill(p.accent)),
         )
-        .child(covers(s, &books, 5, 34., p))
+        .child(covers(s, &books, 5, 46., p))
     }))
 }
 
@@ -429,9 +451,10 @@ pub(super) fn review(s: &State, p: Theme, w: f32) -> El {
         .child(intro("Save these changes?", &about, p))
         .child(row().child(apply))
         .children(paging(s, changes.len(), p));
-    let inner = w - 32.;
-    for (diff, list) in groups {
-        let mut section = card(p).w(w);
+    let least = share(w, groups.len(), 480.).min(w);
+    body = body.child(grid(w, least, groups, |(diff, list), cw| {
+        let inner = cw - 32.;
+        let mut section = card(p).w(cw);
         let mut lines = col().gap(8.);
         let one = list.len() == 1;
         let lw = if one { inner - 74. } else { inner };
@@ -478,8 +501,8 @@ pub(super) fn review(s: &State, p: Theme, w: f32) -> El {
                 .child(lines)
                 .child(grid(inner, 84., books, |b, cw| tile(s, b, cw, p)));
         }
-        body = body.child(section)
-    }
+        section
+    }));
     body
 }
 
@@ -495,6 +518,7 @@ pub(super) fn pick(s: &State, p: Theme, w: f32) -> El {
         .filter(|b| q.matches(b))
         .collect();
     let n = d.selected.len();
+    let (cw, wide) = half(w);
     let mut bar = vec![(
         10,
         action("all", "Select all", p, move |s, _| {
@@ -546,17 +570,18 @@ pub(super) fn pick(s: &State, p: Theme, w: f32) -> El {
             },
             p,
         ))
-        .child(
+        .child(beside(
+            wide,
             TextInput::new(&d.pick_search)
                 .label("Search these books")
                 .placeholder("Search these books")
-                .width(Some(w))
+                .width(Some(cw))
                 .on_edit(|s: &mut State| &mut s.desk.pick_search)
                 .on_change(|s: &mut State, _| s.desk.offset = 0)
                 .build(&kit(p))
                 .key("pick-search"),
-        )
-        .child(flow(w, bar))
+            flow(cw, bar),
+        ))
         .children(paging(s, list.len(), p));
     let shown = list.into_iter().skip(d.offset).take(25);
     body.child(grid(w, 118., shown, |b, cw| {
@@ -639,8 +664,9 @@ pub(super) fn several(s: &State, p: Theme, w: f32) -> El {
         .iter()
         .filter(|b| d.selected.contains(&b.id))
         .collect();
-    let inner = w - 32.;
-    let group = |name: &str| card(p).w(w).gap(14.).child(strong(name, 16., p));
+    let (cw, wide) = half(w);
+    let inner = cw - 32.;
+    let group = |name: &str| card(p).w(cw).gap(14.).child(strong(name, 16., p));
     let modes = [
         ("add", "Add"),
         ("remove", "Take out"),
@@ -671,29 +697,35 @@ pub(super) fn several(s: &State, p: Theme, w: f32) -> El {
             p,
         ))
         .child(covers(s, &books, ((w - 40.) / 65.) as usize, 58., p))
-        .child(
-            group("Tags and collections")
-                .child(flow(inner, modes))
-                .child(edit_field(s, p, inner, "tags"))
-                .children(suggestions(s, p, inner, "tags", "tag"))
-                .child(edit_field(s, p, inner, "collections"))
-                .children(suggestions(s, p, inner, "collections", "collection")),
-        )
-        .child(fields(
-            group("Your reading"),
-            &["status", "rating", "favorite"],
-        ))
-        .child(fields(
-            group("About the books"),
-            &[
-                "author",
-                "series",
-                "volume",
-                "publisher",
-                "year",
-                "language",
-                "description",
-            ],
+        .child(beside(
+            wide,
+            col()
+                .w(cw)
+                .gap(GAP)
+                .child(
+                    group("Tags and collections")
+                        .child(flow(inner, modes))
+                        .child(edit_field(s, p, inner, "tags"))
+                        .children(suggestions(s, p, inner, "tags", "tag"))
+                        .child(edit_field(s, p, inner, "collections"))
+                        .children(suggestions(s, p, inner, "collections", "collection")),
+                )
+                .child(fields(
+                    group("Your reading"),
+                    &["status", "rating", "favorite"],
+                )),
+            fields(
+                group("About the books"),
+                &[
+                    "author",
+                    "series",
+                    "volume",
+                    "publisher",
+                    "year",
+                    "language",
+                    "description",
+                ],
+            ),
         ))
 }
 
@@ -793,23 +825,23 @@ pub(super) fn rename(s: &State, p: Theme, w: f32) -> El {
         .collect();
     let target = others.iter().find(|name| fold(name) == new);
     let blank = new.is_empty();
+    let (cw, wide) = half(w);
+    let head = intro(
+        &d.label,
+        &format!(
+            "This {field} is on {}. You can review the change before it is saved.",
+            books_count(books.len())
+        ),
+        p,
+    );
     let mut body = col()
-        .w(w)
+        .w(cw)
         .gap(GAP)
-        .child(intro(
-            &d.label,
-            &format!(
-                "This {field} is on {}. You can review the change before it is saved.",
-                books_count(books.len())
-            ),
-            p,
-        ))
-        .child(covers(s, &books, ((w - 40.) / 65.) as usize, 58., p))
-        .child(strong("New name", 15., p).pt(8.))
+        .child(strong("New name", 15., p))
         .child(
             TextInput::new(&d.replacement)
                 .label("New name")
-                .width(Some(w))
+                .width(Some(cw))
                 .on_edit(|s: &mut State| &mut s.desk.replacement)
                 .on_submit(|s: &mut State, tx| {
                     if !s.desk.replacement.text.trim().is_empty() {
@@ -826,7 +858,7 @@ pub(super) fn rename(s: &State, p: Theme, w: f32) -> El {
                 p,
             ))
             .child(flow(
-                w,
+                cw,
                 others.iter().take(12).enumerate().map(|(i, name)| {
                     let to = name.clone();
                     let pill = choice(
@@ -844,36 +876,52 @@ pub(super) fn rename(s: &State, p: Theme, w: f32) -> El {
         Some(name) => format!("Combine with {name}"),
         None => "Rename".into(),
     };
-    body.child(row().pt(4.).child(waiting(
-        primary("rename-label", &verb, p, |s, tx| {
-            if !s.desk.replacement.text.trim().is_empty() {
-                relabel(s, s.desk.replacement.text.clone(), tx)
-            }
-        }),
-        blank,
-    )))
-    .child(rule(p))
-    .child(hint(
-        if field == "series" {
-            "Not needed any more? The books stay in the library and lose their volume number."
-        } else {
-            "Not needed any more? The books stay in the library."
-        },
-        p,
-    ))
-    .child(
-        row().child(
-            button("remove-label", "Remove it", p, |s, tx| {
-                relabel(s, String::new(), tx)
-            })
-            .border(1., p.rust)
-            .child(label(
-                format!("Remove from {}", books_count(books.len())),
-                14.,
-                p.rust,
-            )),
-        ),
-    )
+    let form = body
+        .child(row().pt(4.).child(waiting(
+            primary("rename-label", &verb, p, |s, tx| {
+                if !s.desk.replacement.text.trim().is_empty() {
+                    relabel(s, s.desk.replacement.text.clone(), tx)
+                }
+            }),
+            blank,
+        )))
+        .child(rule(p))
+        .child(hint(
+            if field == "series" {
+                "Not needed any more? The books stay in the library and lose their volume number."
+            } else {
+                "Not needed any more? The books stay in the library."
+            },
+            p,
+        ))
+        .child(
+            row().child(
+                button("remove-label", "Remove it", p, |s, tx| {
+                    relabel(s, String::new(), tx)
+                })
+                .border(1., p.rust)
+                .child(label(
+                    format!("Remove from {}", books_count(books.len())),
+                    14.,
+                    p.rust,
+                )),
+            ),
+        );
+    let inner = cw - 32.;
+    let mut on = card(p)
+        .w(cw)
+        .child(strong(books_count(books.len()), 15., p))
+        .child(grid(inner, 96., books.iter().take(20), |b, cw| {
+            tile(s, b, cw, p)
+        }));
+    if books.len() > 20 {
+        on = on.child(label(format!("And {} more", books.len() - 20), 13., p.soft));
+    }
+    col()
+        .w(w)
+        .gap(GAP)
+        .child(head)
+        .child(beside(wide, form, on))
 }
 
 // ---- Smart shelves ----
@@ -948,70 +996,39 @@ pub(super) fn search(s: &State, p: Theme, w: f32) -> El {
             groups.push((name, values));
         }
     }
-    let mut body = col().w(w).gap(GAP).child(intro(
-        "Smart shelves",
-        "Choose what a shelf shows. It keeps itself up to date as you add and read books.",
-        p,
-    ));
+    // Room for the shelf is worth more than room for the conditions.
+    let (_, wide) = half(w);
+    let left = if wide { (w * 0.4).floor() } else { w };
+    let right = if wide { w - left - 24. } else { w };
+    let mut chosen = Vec::new();
+    let mut conditions = col().w(left).gap(GAP);
     for (name, values) in groups {
         let terms: Vec<_> = values.iter().map(|(_, term)| term.clone()).collect();
-        let pills = values.into_iter().map(|(shown, term)| {
+        let mut pills = Vec::new();
+        for (shown, term) in values {
             let on = has(&d.term.text, &term);
+            if on {
+                chosen.push(shown.clone());
+            }
             let terms = terms.clone();
             let key = format!("when-{term}");
             let pill = choice(&shown, key, on, p, move |s, _| {
                 s.desk.term = TextEdit::new(toggle(&s.desk.term.text, &term, &terms))
             });
-            (shown.chars().count(), pill)
-        });
-        body = body
-            .child(label(name, 13., p.soft))
-            .child(flow(w, pills.collect::<Vec<_>>()));
-    }
-    let wide = ((w - 72.) / 57.) as usize;
-    let preview = if blank {
-        card(p).w(w).child(label(
-            "Choose something above to see the books here.",
-            14.,
-            p.soft,
-        ))
-    } else {
-        let mut preview = card(p).w(w).child(
-            row()
-                .center_y()
-                .child(strong(books_count(found.len()), 15., p).grow(1.))
-                .child(action("run-query", "Show in library", p, |s, tx| {
-                    s.use_query(s.desk.term.text.clone(), s.order, tx)
-                })),
-        );
-        if !found.is_empty() {
-            preview = preview.child(covers(s, &found, wide, 50., p));
+            pills.push((shown.chars().count(), pill));
         }
-        preview
-    };
-    body = body
-        .child(preview)
-        .child(
-            TextInput::new(&d.name)
-                .label("Shelf name")
-                .placeholder("Shelf name")
-                .width(Some(w))
-                .on_edit(|s: &mut State| &mut s.desk.name)
-                .on_submit(save_shelf)
-                .build(&kit(p))
-                .key("shelf-name"),
-        )
-        .child(row().child(waiting(
-            primary("save-query", "Save shelf", p, save_shelf),
-            blank || d.name.text.trim().is_empty(),
-        )))
+        conditions = conditions
+            .child(label(name, 13., p.soft))
+            .child(flow(left, pills));
+    }
+    let conditions = conditions
         .child(rule(p))
         .child(label("Or write the search yourself", 13., p.soft))
         .child(
             TextInput::new(&d.term)
                 .label("Search the whole library")
                 .placeholder("tag:history rating:>=4")
-                .width(Some(w))
+                .width(Some(left))
                 .on_edit(|s: &mut State| &mut s.desk.term)
                 .on_submit(|s: &mut State, tx| s.use_query(s.desk.term.text.clone(), s.order, tx))
                 .build(&kit(p))
@@ -1021,6 +1038,88 @@ pub(super) fn search(s: &State, p: Theme, w: f32) -> El {
             "For example: year:>=2000 -status:finished. The user guide lists every field.",
             p,
         ));
+    let inner = right - 40.;
+    let name = d.name.text.trim();
+    let about = if blank {
+        "Choose what it shows, and its books appear here.".to_owned()
+    } else if chosen.is_empty() {
+        format!("{}  ·  {}", books_count(found.len()), d.term.text.trim())
+    } else {
+        format!("{}  ·  {}", books_count(found.len()), chosen.join("  ·  "))
+    };
+    const MOST: usize = 18;
+    let mut shelf = card(p)
+        .w(right)
+        .padding(20.)
+        .gap(14.)
+        .child(
+            heading(if name.is_empty() { "New shelf" } else { name }, 22., p)
+                .w(inner)
+                .truncate(),
+        )
+        .child(hint(about, p))
+        .child(
+            TextInput::new(&d.name)
+                .label("Shelf name")
+                .placeholder("Give it a name")
+                .width(Some(inner))
+                .on_edit(|s: &mut State| &mut s.desk.name)
+                .on_submit(save_shelf)
+                .build(&kit(p))
+                .key("shelf-name"),
+        );
+    let mut actions = row().gap(8.).child(waiting(
+        primary("save-query", "Save shelf", p, save_shelf),
+        blank || name.is_empty(),
+    ));
+    if !blank {
+        actions = actions.child(
+            action("run-query", "Show in library", p, |s, tx| {
+                s.use_query(s.desk.term.text.clone(), s.order, tx)
+            })
+            .border(1., p.line),
+        );
+    }
+    shelf = shelf.child(actions).child(rule(p));
+    shelf = if found.is_empty() {
+        shelf.child(
+            col()
+                .w(inner)
+                .py(56.)
+                .gap(10.)
+                .center()
+                .child(rune::icon(&glyphs::SEARCH, 34.).color(p.soft))
+                .child(label(
+                    if blank {
+                        "No books yet"
+                    } else {
+                        "No book matches all of this"
+                    },
+                    14.,
+                    p.soft,
+                )),
+        )
+    } else {
+        shelf.child(grid(inner, 96., found.iter().take(MOST), |b, cw| {
+            tile(s, b, cw, p)
+        }))
+    };
+    if found.len() > MOST {
+        shelf = shelf.child(label(
+            format!("And {} more", found.len() - MOST),
+            13.,
+            p.soft,
+        ));
+    }
+    let body = col()
+        .w(w)
+        .gap(GAP)
+        .child(intro(
+            "Smart shelves",
+            "Choose what a shelf shows. It keeps itself up to date as you add and read books.",
+            p,
+        ))
+        .child(beside(wide, conditions, shelf));
     if s.shelves.is_empty() {
         return body;
     }
@@ -1124,7 +1223,7 @@ fn every_tool_fits_the_window() {
     let books = db.library_books().unwrap();
     let groups = db.duplicate_groups(&books).unwrap();
     assert_eq!(groups.len(), 1);
-    for width in [330., 700., 1280.] {
+    for width in [330., 700., 800., 1280., 1900.] {
         for page in [
             Page::Home,
             Page::Duplicates,

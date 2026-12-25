@@ -212,8 +212,8 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
     let trigger = row()
         .key("conversions")
         .role("button")
-        .label("Menu")
-        .help("Menu")
+        .label("Convert")
+        .help("Convert")
         .focusable(true)
         .press_on_return()
         .focus_ring(2., -2., p.focus)
@@ -227,9 +227,9 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             p.paper
         })
         .hover(p.selected)
-        .child(label(if small { "•••" } else { "Menu ▾" }, 15., p.ink));
+        .child(label(if small { "⇄ ▾" } else { "Convert ▾" }, 15., p.ink));
     let menu = rune_kit::Menu::new("conversion-menu")
-        .label("Menu")
+        .label("Convert")
         .trigger(trigger)
         .open_state(&s.conversion_menu, |s: &mut State| &mut s.conversion_menu)
         .standard()
@@ -245,13 +245,6 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             rune_kit::MenuItem::new("Images to CBZ…")
                 .key("folder-cbz")
                 .on_select_tx(studio::folder),
-        )
-        .separator()
-        .item(
-            rune_kit::MenuItem::new("Library check")
-                .key("check-library")
-                .disabled(!s.ready || s.checking)
-                .on_select_tx(State::check),
         )
         .item(
             rune_kit::MenuItem::new("Add-ons…")
@@ -2145,13 +2138,19 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                 )
                 .children(undo_button(s, &s.status, p).map(|b| b.h(26.).ml(10.)))
                 .child(el().grow(1.))
-                .child(
-                    if s.ready && !s.checking && !(s.issues.is_empty() && s.damaged.is_empty()) {
-                        action("health", "Review issues", p, State::check).h(30.)
+                .children((s.ready && !s.checking).then(|| {
+                    let fine = s.issues.is_empty() && s.damaged.is_empty();
+                    let name = if fine {
+                        "Library check"
                     } else {
-                        el()
-                    },
-                ),
+                        "Review issues"
+                    };
+                    button("health", name, p, State::check)
+                        .h(28.)
+                        .px(8.)
+                        .help("Verify that every file is present and unchanged")
+                        .child(label(name, 13., if fine { p.soft } else { p.rust }))
+                })),
         )
         .children(layer)
 }
