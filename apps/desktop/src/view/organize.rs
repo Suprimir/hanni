@@ -177,21 +177,13 @@ fn home(s: &State, p: Theme, w: f32) -> El {
         .child(tool("quality", "Missing details", &blank, p, |s, tx| {
             s.go(Page::Quality, tx)
         }));
-    let organize = section("Organize your books")
-        .child(tool(
-            "pick",
-            "Edit several books",
-            "Set the same tags, collection, series or status.",
-            p,
-            |s, tx| s.go(Page::Pick, tx),
-        ))
-        .child(tool(
-            "find",
-            "Smart shelves",
-            "Save a search that updates as your library changes.",
-            p,
-            |s, tx| s.go(Page::Search, tx),
-        ));
+    let organize = section("Organize your books").child(tool(
+        "find",
+        "Smart shelves",
+        "Save a search that updates as your library changes.",
+        p,
+        |s, tx| s.go(Page::Search, tx),
+    ));
     pages::beside(wide, tidy, organize).w(w)
 }
 fn pick_cover(s: &mut State, tx: &mut Tx) {
@@ -619,7 +611,13 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
         }
     } else {
         if d.page != Page::Edit || width >= 490. {
-            header = header.child(heading("Library tools", 21., p));
+            let several = d.bulk && matches!(d.page, Page::Edit | Page::Review);
+            let name = if several {
+                "Edit metadata"
+            } else {
+                "Library tools"
+            };
+            header = header.child(heading(name, 21., p));
         }
         header = header
             .child(el().grow(1.))
@@ -654,7 +652,6 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
                 Page::Home => home(s, p, w),
                 Page::Edit if single => metadata(s, p, w),
                 Page::Edit => pages::several(s, p, w),
-                Page::Pick => pages::pick(s, p, w),
                 Page::Review => pages::review(s, p, w),
                 Page::Rename => pages::rename(s, p, w),
                 Page::Search => pages::search(s, p, w),

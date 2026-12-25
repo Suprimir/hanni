@@ -9,6 +9,7 @@ mod organize;
 mod reader_bar;
 mod reading;
 pub(crate) mod removal;
+mod selection;
 mod studio;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
@@ -564,6 +565,10 @@ fn year(s: &State, b: &LibraryBook) -> String {
     s.years.get(&b.id).map_or("—".into(), u16::to_string)
 }
 fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
+    book_actions(more_menu(s, p), p).build(&kit(p), layer)
+}
+/// The menu of the ⋯ button.
+fn more_menu(s: &State, p: Theme) -> rune_kit::Menu {
     use rune_kit::{Menu, Placement};
     let mut trigger = row()
         .key("book-more")
@@ -585,12 +590,11 @@ fn book_options(s: &State, p: Theme, layer: &mut Vec<El>) -> El {
     for _ in 0..3 {
         trigger = trigger.child(el().size(4., 4.).radius(2.).fill(p.ink));
     }
-    let menu = Menu::new("book-options")
+    Menu::new("book-options")
         .label("More options")
         .trigger(trigger)
         .open_state(&s.book_menu, |s: &mut State| &mut s.book_menu)
-        .placement(Placement::BottomEnd);
-    book_actions(menu, p).build(&kit(p), layer)
+        .placement(Placement::BottomEnd)
 }
 
 #[cfg(any(target_os = "linux", windows))]
@@ -608,6 +612,9 @@ fn toggle_favorite(s: &mut State, _: &mut Tx) {
 fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
     use rune_kit::{Menu, MenuItem};
     let Some(b) = s.current() else { return };
+    if s.marked.contains(&b.id) {
+        return selection::context(s, p, layer);
+    }
     let (x, y) = s.context_point;
     let mut menu = Menu::new("book-context")
         .label(&b.title)
@@ -639,24 +646,23 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
         );
     }
     menu = menu
-        .item(home::status_menu(b))
-        .item(collections::submenu(s, b, p));
-    if let Filter::Collection(name) = &s.filter {
-        let id = b.id.clone();
-        let name = name.clone();
-        menu = menu.item(
-            MenuItem::new("Remove from collection")
-                .key("remove-from-collection")
-                .icon(&rune_kit::glyphs::MINUS)
-                .help(format!("Remove from “{name}” and keep in All books"))
-                .on_select(move |s: &mut State| {
-                    s.send(Job::Collection(
-                        crate::organize::CollectionAction::Remove(id.clone()),
-                        name.clone(),
-                    ))
-                }),
-        );
+        .item(home::status_menu(&[b]))
+        .item(collections::submenu(s, &[b], p));
+    if let Some(item) = collections::leave(s, vec![b.id.clone()]) {
+        menu = menu.item(item);
     }
+    let id = b.id.clone();
+    menu = menu.item(
+        MenuItem::new("Select")
+            .key("context-select")
+            .icon(&rune_kit::glyphs::CHECK)
+            .help("Select more books to act on all of them · Ctrl click")
+            .on_select_tx(move |s: &mut State, tx| {
+                if !s.marked.contains(&id) {
+                    s.mark(id.clone(), tx)
+                }
+            }),
+    );
     book_actions(menu.separator(), p).build_overlay(&kit(p), layer);
 }
 
@@ -666,23 +672,24 @@ static EDIT: rune::Icon = rune::Icon {
     body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 16 16 4a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>"#,
 };
 
+static CONVERT: rune::Icon = rune::Icon {
+    name: "hanni-convert",
+    view: 24.,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
+};
+static EXPORT: rune::Icon = rune::Icon {
+    name: "hanni-export",
+    view: 24.,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/>"#,
+};
+static TRASH: rune::Icon = rune::Icon {
+    name: "hanni-trash",
+    view: 24.,
+    body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>"#,
+};
+
 fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
     use rune_kit::{MenuItem, glyphs};
-    static CONVERT: rune::Icon = rune::Icon {
-        name: "hanni-convert",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16l-4-4m4 14H4l4 4"/>"#,
-    };
-    static EXPORT: rune::Icon = rune::Icon {
-        name: "hanni-export",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/>"#,
-    };
-    static TRASH: rune::Icon = rune::Icon {
-        name: "hanni-trash",
-        view: 24.,
-        body: r#"<path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/>"#,
-    };
     menu.standard()
         .min_width(246.)
         .surface_fill(p.paper)
@@ -737,6 +744,9 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
 }
 
 fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
+    if !s.marked.is_empty() && !s.compact.get() {
+        return selection::pane(s, p, width);
+    }
     let mut top = row().center_y().h(56.).gap(6.);
     if s.compact.get() {
         top = top.child(action("back", "Back", p, |s, tx| {
@@ -821,7 +831,11 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
 fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     let b = &s.books[s.visible[i]];
     let id = b.id.clone();
-    let selected = Some(&id) == s.selected.as_ref();
+    let selected = if s.marked.is_empty() {
+        Some(&id) == s.selected.as_ref()
+    } else {
+        s.marked.contains(&id)
+    };
     #[cfg(any(target_os = "linux", windows))]
     let indicator = if s.device.show_status && s.device.snapshot.is_some() {
         format!(", Kindle snapshot: {}", s.device.status(b))
@@ -869,7 +883,10 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         })
         .on_double_press(|s: &mut State, tx: &mut Tx| {
             s.pending_details = None;
-            s.start_reading(tx);
+            // Quick clicks while selecting are not meant to open a book.
+            if s.marked.is_empty() && !tx.mods().cmd && !tx.mods().shift {
+                s.start_reading(tx);
+            }
         });
     if selected {
         cell = cell.fill(p.selected).hover(p.selected)
@@ -880,7 +897,14 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         return cell
             .child(tile_cover(s, b, w - TILE * 2., p))
             .child(el().h(4.))
-            .child(title.w(w - TILE * 2.))
+            .child(
+                row()
+                    .w(w - TILE * 2.)
+                    .center_y()
+                    .gap(6.)
+                    .child(title.grow(1.).shrink().min_w(0.))
+                    .children(selection::tick(s, b, p)),
+            )
             .child(
                 row()
                     .w(w - TILE * 2.)
@@ -891,7 +915,14 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
             );
     }
     let columns = Columns::new(s, w);
-    let mut info = col().grow(1.).shrink().min_w(0.).gap(3.).child(title);
+    let mut info = col().grow(1.).shrink().min_w(0.).gap(3.).child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(8.)
+            .child(title.shrink().min_w(0.))
+            .children(selection::tick(s, b, p)),
+    );
     let under = if columns.author.is_none() {
         author(b).to_owned()
     } else {
@@ -1024,6 +1055,9 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
             s.hide_details = !s.hide_details;
             s.keep_home();
         }))
+    }
+    if !s.marked.is_empty() {
+        head = selection::bar(s, p, w, layer);
     }
     let mut middle = col().w(w).h_full().child(head);
     let mut resume = home::resume(s, p, w);

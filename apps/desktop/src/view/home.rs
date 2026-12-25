@@ -64,18 +64,19 @@ pub(super) fn sort_menu(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El 
         .build(&kit(p), layer)
 }
 
-pub(super) fn status_menu(b: &LibraryBook) -> MenuItem {
+pub(super) fn status_menu(books: &[&LibraryBook]) -> MenuItem {
+    let ids: Vec<_> = books.iter().map(|b| b.id.clone()).collect();
     let entries = organize::READING_STATUSES
         .iter()
         .map(|&(value, name)| {
-            let id = b.id.clone();
-            let on = b.details.status == value;
+            let ids = ids.clone();
+            let on = books.iter().all(|b| b.details.status == value);
             MenuEntry::item(
                 MenuItem::new(name)
                     .key(format!("status-{value}"))
                     .checked(on)
                     .disabled(on)
-                    .on_select(move |s: &mut State| s.set_status(id.clone(), value)),
+                    .on_select(move |s: &mut State| s.set_status(ids.clone(), value)),
             )
         })
         .collect();
@@ -330,7 +331,7 @@ mod tests {
             click(&mut rt, "status-finished", false);
             assert!(
                 rx.try_iter()
-                    .any(|j| matches!(j, Job::Status(ref book, "finished") if *book == id))
+                    .any(|j| matches!(j, Job::Edit(ref ids, "status", ref to, _) if ids[..] == [id.clone()] && to == "finished"))
             );
             click(&mut rt, &card, false);
             assert!(rx.try_iter().any(|j| matches!(

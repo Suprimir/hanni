@@ -339,6 +339,10 @@ struct State {
     books: Vec<LibraryBook>,
     visible: Vec<usize>,
     selected: Option<String>,
+    /// Books chosen to act on together. While there are any, a click adds or takes out a book.
+    marked: HashSet<String>,
+    /// The last book that was clicked, where a Shift+click starts.
+    anchor: Option<String>,
     search: TextEdit,
     reduce_motion: bool,
     filter: Filter,
@@ -449,6 +453,7 @@ impl State {
             self.filter = Filter::All;
         }
         self.collections = labels.into_values().collect();
+        self.marked.retain(|id| books.iter().any(|b| b.id == *id));
         self.books = books;
     }
     fn refresh(&mut self) {
@@ -501,7 +506,15 @@ impl State {
         tx.scroll_to("books", 0., 0.);
     }
     fn pick(&mut self, id: String, tx: &mut Tx) {
+        let mods = tx.mods();
+        if mods.shift {
+            return self.mark_through(id, tx);
+        }
+        if mods.cmd || !self.marked.is_empty() {
+            return self.mark_another(id, tx);
+        }
         self.selected = Some(id.clone());
+        self.anchor = Some(id.clone());
         self.pending_details = None;
         self.inspect = false;
         if self.compact.get() {
@@ -725,7 +738,15 @@ fn main() {
                 return true;
             }
             if e.is_command('g') {
-                s.start_studio(tx);
+                if s.marked.is_empty() {
+                    s.start_studio(tx);
+                } else {
+                    s.convert_marked(tx);
+                }
+                return true;
+            }
+            if e.is_command('a') {
+                s.mark_all(tx);
                 return true;
             }
             if e.is_command('r') {
@@ -741,6 +762,9 @@ fn main() {
             match e.key {
                 Key::Escape => {
                     tx.instant();
+                    if !s.marked.is_empty() {
+                        s.clear_marks(tx);
+                    }
                     s.pending_details = None;
                     s.inspect = false;
                     s.show_filters = false;

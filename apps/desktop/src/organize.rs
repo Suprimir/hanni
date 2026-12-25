@@ -16,7 +16,6 @@ pub enum Page {
     #[default]
     Home,
     Edit,
-    Pick,
     Review,
     Search,
     Duplicates,
@@ -56,7 +55,6 @@ pub struct Desk {
     pub category: &'static str,
     pub label: String,
     pub replacement: TextEdit,
-    pub pick_search: TextEdit,
 }
 pub enum Work {
     Groups,
@@ -83,6 +81,42 @@ impl State {
             ..Default::default()
         };
         self.open_edits(Some(id), tx);
+    }
+    /// Change the same details in several books.
+    pub fn edit_several(&mut self, ids: HashSet<String>, tx: &mut Tx) {
+        self.pending_details = None;
+        self.desk = Desk {
+            open: true,
+            direct: true,
+            selected: ids,
+            ..Default::default()
+        };
+        self.open_edits(None, tx);
+    }
+    /// Show an edit made from the library, with the button that undoes it.
+    pub fn edited(
+        &mut self,
+        result: Result<String, Error>,
+        books: Result<Vec<crate::LibraryBook>, Error>,
+        last: Option<Plan>,
+        tx: &mut Tx,
+    ) {
+        match result {
+            Ok(msg) => {
+                self.undo = last.map(|plan| (msg.clone(), plan));
+                self.status = msg;
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+        match books {
+            Ok(books) => {
+                self.replace_books(books);
+                self.refresh();
+            }
+            Err(e) => self.status = e.to_string(),
+        }
+        tx.announce(self.status.clone(), LiveRegion::Polite);
+        tx.instant();
     }
     pub fn organize(&mut self, tx: &mut Tx) {
         self.desk = Desk {
@@ -162,9 +196,6 @@ impl State {
         tx.instant()
     }
     pub fn go(&mut self, page: Page, tx: &mut Tx) {
-        if page == Page::Pick {
-            self.desk.selected.clear();
-        }
         self.desk.back.push(self.desk.page);
         self.desk.page = page;
         self.desk.notice.clear();
@@ -180,7 +211,6 @@ impl State {
                 Page::Rename => "new-name",
                 Page::Edit if !self.desk.bulk => "edit-title",
                 Page::Edit => "edit-tags",
-                Page::Pick => "pick-search",
                 _ => "desk-back",
             },
             true,
@@ -485,11 +515,24 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     });
 }
 
+/// Give one field the same value in several books.
+pub fn set_field(
+    db: &mut Catalog,
+    ids: Vec<String>,
+    field: &str,
+    value: &str,
+) -> Result<usize, Error> {
+    let patch = Patch::from([(field.to_owned(), value.to_owned())]);
+    let items: Vec<_> = ids.into_iter().map(|id| (id, patch.clone())).collect();
+    let plan = db.plan_edits(&items)?;
+    db.commit_edits(plan)
+}
+
 #[derive(Clone)]
 pub enum CollectionAction {
-    Add(String),
-    Remove(String),
-    Create(String, CollectionStyle),
+    Add(Vec<String>),
+    Remove(Vec<String>),
+    Create(Vec<String>, CollectionStyle),
     Edit(String, CollectionStyle),
 }
 
@@ -512,34 +555,27 @@ impl CollectionAction {
         last: Option<Plan>,
     ) {
         let dialog = matches!(self, Self::Create(..) | Self::Edit(..));
-        match result {
-            Ok(msg) => {
-                if let Self::Edit(old, _) = self {
-                    s.follow_rename(&old, &name);
+        match &result {
+            Ok(_) => {
+                match self {
+                    Self::Edit(old, _) => s.follow_rename(&old, &name),
+                    // They left the view where they were selected.
+                    Self::Remove(_) => s.marked.clear(),
+                    _ => {}
                 }
                 if dialog {
                     s.collection_dialog = None;
                 }
-                s.undo = last.map(|plan| (msg.clone(), plan));
-                s.status = msg;
             }
             Err(e) => {
-                s.status = e.to_string();
                 if dialog && let Some(d) = &mut s.collection_dialog {
                     d.saving = false;
-                    d.error = s.status.clone();
+                    d.error = e.to_string();
                     tx.focus("collection-name", true);
                 }
             }
         }
-        match books {
-            Ok(books) => {
-                s.replace_books(books);
-                s.refresh();
-            }
-            Err(e) => s.status = e.to_string(),
-        }
-        tx.instant();
+        s.edited(result, books, last, tx)
     }
     pub fn apply(&self, db: &mut Catalog, name: &str) -> Result<String, Error> {
         use hanni_desktop::catalog::organizer::fold;
@@ -559,8 +595,11 @@ impl CollectionAction {
                 .flat_map(|b| &b.details.collections)
                 .any(|n| fold(n) == key)
         };
+        let each = |ids: &[String], patch: Patch| -> Vec<_> {
+            ids.iter().map(|id| (id.clone(), patch.clone())).collect()
+        };
         let (items, message) = match self {
-            Self::Add(id) | Self::Create(id, _) => {
+            Self::Add(ids) | Self::Create(ids, _) => {
                 let existing = exists(&db.library_books()?);
                 if matches!(self, Self::Create(..)) && existing {
                     return Err(Error::Organization(
@@ -573,12 +612,12 @@ impl CollectionAction {
                     ));
                 }
                 let patch = Patch::from([("add_collections".into(), name.into())]);
-                (vec![(id.clone(), patch)], format!("Added to {name}."))
+                (each(ids, patch), format!("Added to {name}."))
             }
-            Self::Remove(id) => {
+            Self::Remove(ids) => {
                 let patch = Patch::from([("remove_collections".into(), name.into())]);
                 (
-                    vec![(id.clone(), patch)],
+                    each(ids, patch),
                     format!("Removed from {name}. Kept in All books."),
                 )
             }

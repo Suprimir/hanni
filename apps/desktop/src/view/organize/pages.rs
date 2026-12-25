@@ -508,121 +508,6 @@ pub(super) fn review(s: &State, p: Theme, w: f32) -> El {
 
 // ---- Several books ----
 
-pub(super) fn pick(s: &State, p: Theme, w: f32) -> El {
-    let d = &s.desk;
-    let q = Query::new(&d.pick_search.text);
-    let list: Vec<_> = s
-        .visible
-        .iter()
-        .map(|&i| &s.books[i])
-        .filter(|b| q.matches(b))
-        .collect();
-    let n = d.selected.len();
-    let (cw, wide) = half(w);
-    let mut bar = vec![(
-        10,
-        action("all", "Select all", p, move |s, _| {
-            let q = Query::new(&s.desk.pick_search.text);
-            s.desk.selected.extend(
-                s.visible
-                    .iter()
-                    .map(|&i| &s.books[i])
-                    .filter(|b| q.matches(b))
-                    .map(|b| b.id.clone()),
-            )
-        })
-        .border(1., p.line),
-    )];
-    if n > 0 {
-        bar.push((
-            5,
-            action("none", "Clear", p, |s, _| s.desk.selected.clear()).border(1., p.line),
-        ));
-        bar.push((
-            24,
-            action("batch-fill", "Fill in missing details", p, |s, tx| {
-                s.enrich(s.desk.selected.iter().cloned().collect(), tx)
-            })
-            .border(1., p.line),
-        ));
-        bar.push((
-            15,
-            primary(
-                "batch-edit",
-                &format!("Edit {}", books_count(n)),
-                p,
-                |s, tx| s.open_edits(None, tx),
-            ),
-        ));
-    }
-    let body = col()
-        .w(w)
-        .gap(GAP)
-        .child(intro(
-            "Edit several books",
-            &if n == 0 {
-                "Select the books you want to change together.".to_owned()
-            } else {
-                format!(
-                    "{} selected. Searching keeps your selection.",
-                    books_count(n)
-                )
-            },
-            p,
-        ))
-        .child(beside(
-            wide,
-            TextInput::new(&d.pick_search)
-                .label("Search these books")
-                .placeholder("Search these books")
-                .width(Some(cw))
-                .on_edit(|s: &mut State| &mut s.desk.pick_search)
-                .on_change(|s: &mut State, _| s.desk.offset = 0)
-                .build(&kit(p))
-                .key("pick-search"),
-            flow(cw, bar),
-        ))
-        .children(paging(s, list.len(), p));
-    let shown = list.into_iter().skip(d.offset).take(25);
-    body.child(grid(w, 118., shown, |b, cw| {
-        let id = b.id.clone();
-        let on = d.selected.contains(&id);
-        let mark = el()
-            .absolute(13., 13.)
-            .size(24., 24.)
-            .radius(12.)
-            .center()
-            .fill(if on { p.accent } else { p.paper })
-            .border(1.5, if on { p.accent } else { p.soft });
-        let mark = if on {
-            mark.child(rune::icon(&glyphs::CHECK, 15.).color(p.on))
-        } else {
-            mark
-        };
-        let mut cell = col()
-            .key(format!("pick-{id}"))
-            .w(cw)
-            .padding(8.)
-            .radius(8.)
-            .role("checkbox")
-            .label(format!("{}, {}", b.title, author(b)))
-            .description(if on { "Selected" } else { "Not selected" })
-            .focusable(true)
-            .press_on_return()
-            .focus_ring(2., -2., p.focus)
-            .hover(p.pane)
-            .on_press(move |s: &mut State, _: &mut Tx| {
-                if !s.desk.selected.remove(&id) {
-                    s.desk.selected.insert(id.clone());
-                }
-            });
-        if on {
-            cell = cell.fill(p.selected).hover(p.selected);
-        }
-        cell.child(tile(s, b, cw - 16., p)).child(mark)
-    }))
-}
-
 /// Names already in use, to add to the field or take out of it with one press.
 fn suggestions(s: &State, p: Theme, w: f32, field: &'static str, label: &str) -> Option<El> {
     let written = s.desk.fields.get(field).map_or("", |e| &e.text);
@@ -1230,7 +1115,6 @@ fn every_tool_fits_the_window() {
             Page::Compare,
             Page::Quality,
             Page::Review,
-            Page::Pick,
             Page::Rename,
             Page::Search,
             Page::Edit,

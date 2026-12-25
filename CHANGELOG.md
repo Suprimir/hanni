@@ -16,6 +16,10 @@ Notable changes to Hanni are recorded here. This file follows
 - Browse series and tags from the sidebar, and fold the sections you do not use.
 - Rename, combine or remove a series, tag or collection by right-clicking it in the sidebar,
   and save the current search as a smart shelf with **Save search…**.
+- Select several books in the library with **Ctrl** or **Shift** and a click, **Ctrl+A** or
+  **Select** in their right-click menu, and edit, convert or remove them together, or set their reading
+  status, favorites and collections. This replaces the separate page to edit several books.
+- Undo a change of reading status.
 - Remove a book from the library from its menu. Hanni deletes its copies, notes and reading
   position, never the file you added, and warns you when its copy may be the only one.
 
@@ -23,8 +27,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 - Replace **Organize library** with **Library tools**, a page that says what each tool is for.
 - Turn **Library check** at the bottom right into **Review issues** when a file needs attention.
-- Show covers in every library tool: compare possible duplicates side by side, select books by
-  their cover, see what each change does before saving it, and build a smart shelf by choosing
+- Show covers in every library tool: compare possible duplicates side by side, see what each change does before saving it, and build a smart shelf by choosing
   tags, status or rating instead of writing a search. In a wide window, the shelf appears
   beside your choices as you make them.
 - Undo an edit from the message that confirms it, instead of from a separate page.
