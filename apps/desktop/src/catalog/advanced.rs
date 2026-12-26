@@ -56,7 +56,7 @@ pub fn targets(from: &str) -> Vec<&'static str> {
         _ => return Vec::new(),
     };
     formats.extend(["txt", "html", "kepub", "docx", "fb2", "rtf", "mobi"]);
-    if from != "pdf" {
+    if from != "pdf" && super::HELPERS {
         formats.push("pdf")
     }
     formats

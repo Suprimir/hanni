@@ -42,13 +42,24 @@ use std::{
 };
 use uuid::Uuid;
 
+/// Whether this build has the helpers that open PDFs and comics and create PDFs.
+/// They need Qt, which the macOS build does not include.
+pub const HELPERS: bool = !cfg!(target_os = "macos");
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("This source and output combination is not supported. Choose a compatible format.")]
     Route,
     #[error("OCR unavailable: {0}")]
     Ocr(String),
-    #[error("PDF output requires hanni-print and Qt 6.")]
+    #[cfg_attr(
+        target_os = "macos",
+        error("Hanni cannot create PDFs on macOS yet. Choose another format.")
+    )]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        error("PDF output requires hanni-print and Qt 6.")
+    )]
     PrintEngine,
     #[error("This PDF has no readable text. Enable OCR or keep fixed pages.")]
     Scan,
@@ -74,13 +85,21 @@ pub enum Error {
     UnsupportedExport,
     #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
     Pdf,
-    #[error("PDF support requires hanni-pdf and Poppler Qt 6.")]
+    #[cfg_attr(target_os = "macos", error("Hanni cannot open PDFs on macOS yet."))]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        error("PDF support requires hanni-pdf and Poppler Qt 6.")
+    )]
     PdfEngine,
     #[error(
         "Choose a readable, unencrypted CBZ (up to 1 GiB) or CBR (up to 256 MiB) with JPEG, PNG, WebP or GIF pages."
     )]
     Comic,
-    #[error("Comics require hanni-comic, Qt 6 image codecs and libarchive.")]
+    #[cfg_attr(target_os = "macos", error("Hanni cannot open comics on macOS yet."))]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        error("Comics require hanni-comic, Qt 6 image codecs and libarchive.")
+    )]
     ComicEngine,
     #[error(
         "Choose non-empty text up to 8 MiB. For older encodings, use Convert books and select the encoding."

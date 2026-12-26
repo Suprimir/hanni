@@ -51,6 +51,7 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 1. Choose **Add books** and select one or more EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
+   On macOS, Hanni cannot open PDF, CBZ or CBR files yet.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
    a duplicate out. **Esc** cancels remaining reviews, keeping completed ones.
    For CBZ files, Hanni checks the size and SHA-256 before opening the archive.
@@ -476,7 +477,7 @@ Linux or Windows, or remove a derivative. New conversions add copies to the edit
 
 For future imports of a given type, open **One book → Automatic conversions** and enable a rule.
 
-Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF.
+Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF (not on macOS yet).
 EPUB is the working format. Export to a different format can simplify
 tables, fonts, links and CSS. Use **Convert → Images to CBZ** to assemble a comic
 from a folder. CBZ/CBR can produce CBZ volumes, PDF, fixed EPUB and
