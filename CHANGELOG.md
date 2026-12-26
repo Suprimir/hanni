@@ -6,6 +6,13 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On macOS, keep the window buttons clear of the wordmark and the back buttons, and move the
+  window by dragging the header.
+- Show shortcuts with **⌘** on macOS, where they already worked with that key.
+- Give the local macOS app Hanni's icon in Finder and the Dock.
+
 ## [0.13.0-alpha.4] - 2026-12-26
 
 ### Added

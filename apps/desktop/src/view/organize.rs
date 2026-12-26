@@ -575,13 +575,14 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
         _ => 1240.,
     };
     let w = (width - 36.).clamp(276., most);
-    let mut header = row()
+    let header = row()
         .w_full()
         .h(56.)
         .px(12.)
         .gap(14.)
         .center_y()
         .fill(p.pane);
+    let mut header = titlebar(s, header, 12.);
     if !d.busy || d.cancel.is_some() {
         header = header.child(action(
             "desk-back",

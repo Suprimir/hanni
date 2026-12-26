@@ -96,6 +96,8 @@ Choose **Add books**, select a file and review where Hanni will store its copy. 
 | `Ctrl+G` | Compare, convert or manage formats |
 | `Esc` | Close a panel or return to the library |
 
+On macOS, use `⌘` instead of `Ctrl`.
+
 ## Product vision
 
 You should be able to change readers, move your library or try a new format without losing your original files. Hanni stores books and their metadata locally, verifies copies with SHA-256 and keeps converted files separate from the originals. [How the library is stored](docs/catalog.md#managed-library-layout) · [Privacy](PRIVACY.md)

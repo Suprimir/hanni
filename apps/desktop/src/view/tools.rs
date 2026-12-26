@@ -102,11 +102,7 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
                 .child(volume(l, p))
         }))
         .child(prose(
-            if l.comic {
-                "Click recognized text to take the whole bubble, or drag over the words you want. Hold Ctrl and drag to mark any area of the page."
-            } else {
-                "Drag to highlight, right-click a word or annotate a search result."
-            },
+            &crate::keys(if l.comic { "Click recognized text to take the whole bubble, or drag over the words you want. Hold Ctrl and drag to mark any area of the page." } else { "Drag to highlight, right-click a word or annotate a search result." }),
             p,
         ))
         .child(prose(

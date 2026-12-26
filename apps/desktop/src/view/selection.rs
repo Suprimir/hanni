@@ -138,7 +138,8 @@ pub(super) fn bar(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El {
         );
     if shown < s.visible.len() && w >= 420. {
         bar = bar.child(
-            action("selection-all", "Select all", p, State::mark_all).help("Select all · Ctrl A"),
+            action("selection-all", "Select all", p, State::mark_all)
+                .help(crate::keys("Select all · Ctrl A")),
         );
     }
     bar = bar.child(el().grow(1.));

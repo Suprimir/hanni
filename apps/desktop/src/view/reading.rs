@@ -388,30 +388,25 @@ pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> 
     r.side.set(side);
     let beside = side && r.panel != Panel::Text;
     let mut layer = Vec::new();
-    let mut bar = row()
-        .w_full()
-        .h(56.)
-        .center_y()
-        .px(10.)
-        .gap(6.)
-        .child(action(
-            "reader-back",
-            if r.page_active() {
-                "‹ Library"
-            } else {
-                "‹ Book"
-            },
-            p,
-            |s, tx| {
-                if s.reader
-                    .as_ref()
-                    .is_some_and(|r| r.panel != Panel::Text && r.page_active())
-                {
-                    s.reading_panel(Panel::Text, tx)
-                }
-                s.reading_back(tx)
-            },
-        ));
+    let bar = row().w_full().h(56.).center_y().px(10.).gap(6.);
+    let mut bar = titlebar(s, bar, 10.).child(action(
+        "reader-back",
+        if r.page_active() {
+            "‹ Library"
+        } else {
+            "‹ Book"
+        },
+        p,
+        |s, tx| {
+            if s.reader
+                .as_ref()
+                .is_some_and(|r| r.panel != Panel::Text && r.page_active())
+            {
+                s.reading_panel(Panel::Text, tx)
+            }
+            s.reading_back(tx)
+        },
+    ));
     bar = bar.child(label(&r.title, 15., p.soft).grow(1.).shrink().min_w(0.));
     let mut header = col().w_full();
     if r.page_active() && r.files.len() > 1 {
@@ -936,7 +931,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                 p,
                 State::recognize_text,
             )
-            .help("Select, copy, highlight and look up text · Ctrl R")
+            .help(crate::keys(
+                "Select, copy, highlight and look up text · Ctrl R",
+            ))
             .description("Select, copy, highlight and look up text")
         });
     }
