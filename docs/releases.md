@@ -91,7 +91,7 @@ the final version. These are examples, not scheduled releases. Use the
 3. Run again with **Create an unpublished GitHub release** checked. This stages
    the Linux AppImage and tarball, Windows installer, portable ZIP and
    `SHA256SUMS`. All packages are checked against GitHub's artifact digests
-   before upload. macOS is build-tested only.
+   before upload. macOS is built and opened in CI, not packaged.
 4. Check the verified draft ID, tag and commit in the workflow summary.
    A draft URL may contain `untagged-…`. Check the **tag field** in the
    release editor: it must be `v` followed by the exact workspace version.
