@@ -14,6 +14,8 @@ Notable changes to Hanni are recorded here. This file follows
 - Give the local macOS app Hanni's icon in Finder and the Dock.
 - Hide **Add-ons** on macOS. It offered to install Tesseract, which could not be installed from
   there and only reads PDFs and comics, not supported on macOS yet.
+- On macOS, stop offering PDFs and comics in **Add books**, and PDF as an output format, until Hanni
+  supports them there. Opening one another way now says so plainly.
 
 ## [0.13.0-alpha.4] - 2026-12-26
 

@@ -13,6 +13,7 @@ mod selection;
 mod studio;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
+use hanni_desktop::catalog::HELPERS;
 use rune::{
     Color, Cx, El, Family, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
     el, row, text,
@@ -119,28 +120,18 @@ fn primary(
         .child(label(name, 15., p.on))
 }
 fn add(_: &mut State, tx: &mut Tx) {
+    let mut formats = vec![
+        "epub", "mobi", "azw3", "fb2", "fb2.zip", "kepub", "html", "htm", "rtf", "docx", "txt",
+    ];
+    let mut name = "Books and documents";
+    if HELPERS {
+        formats.extend(["pdf", "cbz", "cbr"]);
+        name = "Books, comics and documents";
+    }
     tx.open_files(
         FileDialogOptions {
             title: "Add books".into(),
-            filters: vec![(
-                "Books, comics and documents".into(),
-                vec![
-                    "epub".into(),
-                    "pdf".into(),
-                    "cbz".into(),
-                    "cbr".into(),
-                    "mobi".into(),
-                    "azw3".into(),
-                    "fb2".into(),
-                    "fb2.zip".into(),
-                    "kepub".into(),
-                    "html".into(),
-                    "htm".into(),
-                    "rtf".into(),
-                    "docx".into(),
-                    "txt".into(),
-                ],
-            )],
+            filters: vec![(name.into(), formats.into_iter().map(Into::into).collect())],
             add_to_recent: false,
             ..Default::default()
         },
@@ -272,8 +263,8 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
                 .key("folder-cbz")
                 .on_select_tx(studio::folder),
         );
-    // The only add-on reads text in PDFs and comics, which need helpers macOS lacks.
-    if !cfg!(target_os = "macos") {
+    // The only add-on reads text in PDFs and comics.
+    if HELPERS {
         menu = menu.item(
             rune_kit::MenuItem::new("Add-ons…")
                 .key("addons")
