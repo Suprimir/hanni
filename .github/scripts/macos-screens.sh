@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Open Hanni.app with a sample book and save a picture of its main screens.
+# Usage: macos-screens.sh HANNI_APP OUTPUT_DIR
+set -euo pipefail
+
+app=$1
+out=$2
+work=$(mktemp -d)
+mkdir -p "$out"
+
+finish() {
+  status=$?
+  if [ "$status" != 0 ]; then
+    screencapture -x "$out/failure.png" || true
+    names >"$out/failure.txt" 2>&1 || true
+    cp "$HOME"/Library/Logs/DiagnosticReports/hanni-desktop* "$out" 2>/dev/null || true
+  fi
+  pkill -x hanni-desktop || true
+  rm -rf "$work"
+  exit "$status"
+}
+trap finish EXIT
+
+names() {
+  "$work/names-tool" "$(pgrep -nx hanni-desktop)"
+}
+# Wait until the window shows a control or text with this exact name.
+wait_for() {
+  for _ in $(seq 20); do
+    pgrep -x hanni-desktop >/dev/null || { echo "Hanni closed unexpectedly" >&2; return 1; }
+    names >"$work/names" 2>&1 || true
+    if grep -qxF -- "$1" "$work/names"; then
+      return
+    fi
+    sleep 1
+  done
+  echo "\"$1\" did not appear" >&2
+  return 1
+}
+press() {
+  osascript -e "tell application \"System Events\" to $1"
+}
+shot() {
+  sleep 1
+  screencapture -x "$out/$1.png"
+}
+
+swiftc -o "$work/names-tool" "$(dirname "$0")/macos-names.swift"
+cat > "$work/sample.html" <<'H'
+<!doctype html><html lang="en"><head><title>Sample book</title></head>
+<body><h1>Chapter one</h1><p>A short text that opens in the reader.</p></body></html>
+H
+"$app/Contents/MacOS/hanni-convert" --library "$work/library" import "$work/sample.html"
+
+open -n "$app" --args "$work/library"
+wait_for "+ Add books"
+shot 1-library
+
+press 'keystroke "g" using command down'
+wait_for "Output format: EPUB"
+shot 2-conversion
+
+press 'key code 53'
+wait_for "+ Add books"
+press 'keystroke "r" using command down'
+wait_for "Chapter one"
+shot 3-reader

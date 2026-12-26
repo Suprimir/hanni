@@ -33,7 +33,7 @@ Hanni is in **alpha**. Try it with a separate library and a few DRM-free books f
 | --- | --- |
 | Linux x86-64 | Run the [AppImage](docs/appimage.md) with Qt included, or [build from source](#build-on-linux). |
 | Windows x86-64 | Use the per-user setup `.exe` when available, or extract the entire portable ZIP. [Windows instructions](docs/windows.md). |
-| macOS | CI builds the Rust binaries and tests the core. The desktop, renderers and VoiceOver still need hands-on testing. PDFs and comics are not supported yet. |
+| macOS | CI builds the app, tests the core and opens the library, conversion and reader on Apple silicon. Everything else, including VoiceOver, still needs hands-on testing there. PDFs and comics are not supported yet. |
 
 See [platform validation](reports/platform-validation.md) for the tested configurations. The Windows desktop was tested in a Windows 10 VM.
 
