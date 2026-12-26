@@ -489,6 +489,8 @@ columns and line breaks before saving.
 
 ### Optional OCR add-on
 
+Not available on macOS, where Hanni does not open PDFs or comics yet.
+
 1. Open **Convert → Add-ons** in the library, or **Manage OCR and languages**
    under **Text extraction** while converting a PDF.
 2. If Tesseract is missing, choose **Install Tesseract**. This starts a system

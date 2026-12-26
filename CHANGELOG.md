@@ -12,6 +12,8 @@ Notable changes to Hanni are recorded here. This file follows
   window by dragging the header.
 - Show shortcuts with **⌘** on macOS, where they already worked with that key.
 - Give the local macOS app Hanni's icon in Finder and the Dock.
+- Hide **Add-ons** on macOS. It offered to install Tesseract, which could not be installed from
+  there and only reads PDFs and comics, not supported on macOS yet.
 
 ## [0.13.0-alpha.4] - 2026-12-26
 

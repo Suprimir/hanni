@@ -254,7 +254,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         })
         .hover(p.selected)
         .child(label(if small { "⇄ ▾" } else { "Convert ▾" }, 15., p.ink));
-    let menu = rune_kit::Menu::new("conversion-menu")
+    let mut menu = rune_kit::Menu::new("conversion-menu")
         .label("Convert")
         .trigger(trigger)
         .open_state(&s.conversion_menu, |s: &mut State| &mut s.conversion_menu)
@@ -271,12 +271,16 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             rune_kit::MenuItem::new("Images to CBZ…")
                 .key("folder-cbz")
                 .on_select_tx(studio::folder),
-        )
-        .item(
+        );
+    // The only add-on reads text in PDFs and comics, which need helpers macOS lacks.
+    if !cfg!(target_os = "macos") {
+        menu = menu.item(
             rune_kit::MenuItem::new("Add-ons…")
                 .key("addons")
                 .on_select_tx(State::open_addons),
-        )
+        );
+    }
+    let menu = menu
         .surface_fill(p.paper)
         .border_color(p.line)
         .build(&kit(p), layer);
