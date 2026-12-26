@@ -1533,25 +1533,25 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32, height: f32) -> El {
             _ => 740.,
         },
     );
-    let mut header = row()
+    let header = row()
         .w_full()
         .h(57.)
         .center_y()
         .gap(8.)
         .px(10.)
-        .fill(p.pane)
-        .child(action(
-            "studio-back",
-            if c.busy.is_some() {
-                "Cancel"
-            } else if c.queue_only || c.page == Page::Start {
-                "‹ Library"
-            } else {
-                "‹ Back"
-            },
-            p,
-            State::studio_back,
-        ));
+        .fill(p.pane);
+    let mut header = titlebar(s, header, 10.).child(action(
+        "studio-back",
+        if c.busy.is_some() {
+            "Cancel"
+        } else if c.queue_only || c.page == Page::Start {
+            "‹ Library"
+        } else {
+            "‹ Back"
+        },
+        p,
+        State::studio_back,
+    ));
     if width > 510. {
         header = header.child(heading(
             if c.page == Page::Preview {

@@ -21,7 +21,7 @@ pub(super) fn controls(l: &Layout, p: Theme) -> El {
                     zoom(l, -25)
                 }
             })
-            .help("Zoom out · Ctrl −")
+            .help(crate::keys("Zoom out · Ctrl −"))
             .child(label("−", 20., p.ink)),
         )
         .child(label(mode, 14., p.ink))
@@ -31,7 +31,7 @@ pub(super) fn controls(l: &Layout, p: Theme) -> El {
                     zoom(l, 25)
                 }
             })
-            .help("Zoom in · Ctrl +")
+            .help(crate::keys("Zoom in · Ctrl +"))
             .child(label("+", 20., p.ink)),
         )
 }
@@ -119,9 +119,13 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32, side: bool) -> El {
         );
     }
     let help = if l.comic {
-        "Ctrl+D switches single and double pages. Ctrl+P toggles continuous scrolling. Use Ctrl + / − to zoom and arrow keys to pan. Page Down always moves forward."
+        crate::keys(
+            "Ctrl+D switches single and double pages. Ctrl+P toggles continuous scrolling. Use Ctrl + / − to zoom and arrow keys to pan. Page Down always moves forward.",
+        )
     } else {
-        "Ctrl + / − adjusts zoom relative to page width. Use the arrow keys to pan and Page Up / Down to change pages. Ctrl+0 fits the whole page."
+        crate::keys(
+            "Ctrl + / − adjusts zoom relative to page width. Use the arrow keys to pan and Page Up / Down to change pages. Ctrl+0 fits the whole page.",
+        )
     };
     list = list
         .child(text(help).wrap_anywhere().w_full().color(p.soft))

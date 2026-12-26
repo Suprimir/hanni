@@ -327,7 +327,7 @@ impl crate::publisher::Lettering {
     fn volume_finished(&mut self, result: Result<usize, Error>, tx: &mut Tx) {
         self.volume = None;
         self.message = match result {
-            Ok(0) => "The whole book can be searched · Ctrl F".into(),
+            Ok(0) => crate::keys("The whole book can be searched · Ctrl F"),
             Ok(1) => "Book ready to search · 1 page could not be read".into(),
             Ok(n) => format!("Book ready to search · {n} pages could not be read"),
             Err(Error::Cancelled) => "Stopped. The pages already read are kept.".into(),
@@ -353,9 +353,9 @@ impl crate::publisher::Layout {
         let current = l.pages == pages;
         l.recognized |= current && result.is_ok();
         l.message = match result {
-            Ok((0, languages)) if current => {
-                format!("No text found · {languages}. Ctrl+drag to mark an area.")
-            }
+            Ok((0, languages)) if current => crate::keys(&format!(
+                "No text found · {languages}. Ctrl+drag to mark an area."
+            )),
             Ok((n, languages)) if current => {
                 l.texts = doc.text_outlines();
                 l.outlines.clone_from(&l.texts);

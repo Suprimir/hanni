@@ -72,12 +72,13 @@ fn tool(
     f: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
     let color = if look.active { p.accent } else { p.ink };
+    let help = crate::keys(help);
     button(id, name, p, f)
-        .help(help)
+        .help(help.clone())
         .gap(7.)
         .px(9.)
         .fill(if look.active { p.selected } else { p.paper })
-        .description(if look.active { "Active" } else { help })
+        .description(if look.active { "Active".into() } else { help })
         .child(rune::icon(icon, 18.).color(color))
         .children(look.named.then(|| label(name, 14., color)))
 }

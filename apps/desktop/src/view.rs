@@ -35,6 +35,10 @@ struct Theme {
     focus: Color,
     rust: Color,
 }
+/// Height that centers the macOS window buttons in the page headers.
+#[cfg(target_os = "macos")]
+pub(crate) const TITLEBAR: f32 = 56.;
+const TOOLBAR: f32 = 67.;
 fn palette(dark: bool) -> Theme {
     let c = |a, b| Color::srgb(if dark { b } else { a });
     Theme {
@@ -208,6 +212,26 @@ fn queue_button(s: &State, p: Theme) -> El {
         .child(canvas(icon).size(28., 28.))
 }
 
+/// Clear the window buttons macOS draws over a header, and let the header move the window.
+/// Everywhere else, and in full screen, the header keeps its own `pad`.
+fn titlebar(s: &State, bar: El, pad: f32) -> El {
+    match s.window_buttons.get() {
+        0. => bar.pl(pad),
+        taken => bar.pl(taken + 8.).window_drag(),
+    }
+}
+/// The same for a page without a header: an empty band above it.
+fn below_titlebar(s: &State, p: Theme, page: El) -> El {
+    if s.window_buttons.get() == 0. {
+        return page;
+    }
+    col()
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .child(el().w_full().h(40.).window_drag())
+        .child(row().w_full().grow(1.).min_h(0.).child(page))
+}
 fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
     let small = w < 510.;
     let gap = if small { 4. } else { 10. };
@@ -239,7 +263,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         .item(
             rune_kit::MenuItem::new("Convert books…")
                 .key("convert-books")
-                .shortcut("Ctrl+G")
+                .shortcut(crate::keys("Ctrl+G"))
                 .disabled(s.current().is_none())
                 .on_select_tx(State::start_studio),
         )
@@ -258,24 +282,28 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         .build(&kit(p), layer);
     let mut bar = row()
         .w_full()
-        .h(67.)
+        .h(TOOLBAR)
         .center_y()
         .gap(gap)
         .pr(if small { 4. } else { 14. })
         .fill(p.paper);
+    let buttons = s.window_buttons.get();
+    if buttons > 0. {
+        bar = bar.window_drag();
+    }
     if rail > 0. {
+        let brand = row().w(rail).h_full().fill(p.rail).gap(10.).center_y();
         bar = bar.child(
-            row()
-                .w(rail)
-                .h_full()
-                .fill(p.rail)
-                .pl(20.)
-                .gap(10.)
-                .center_y()
-                .child(el().size(33., 33.).pixels_fit(&s.logo, SurfaceFit::Fit))
+            titlebar(s, brand, 20.)
+                // The window buttons take the place of the logo.
+                .children(
+                    (buttons == 0.)
+                        .then(|| el().size(33., 33.).pixels_fit(&s.logo, SurfaceFit::Fit)),
+                )
                 .child(heading("Hanni", 28., p)),
         )
     } else {
+        bar = titlebar(s, bar, 0.);
         bar = bar.child(
             button("filters", "Library filters", p, |s, _| {
                 s.show_filters = !s.show_filters;
@@ -307,7 +335,9 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
             "Search books, authors, tags…"
         })
         .width(Some(
-            (w - rail.max(36.) - if small { 214. } else { 360. }).clamp(54., 470.),
+            (w - rail.max(36. + if buttons > 0. { buttons + 8. } else { 0. })
+                - if small { 214. } else { 360. })
+            .clamp(54., 470.),
         ))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {
@@ -396,7 +426,7 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
     }
     body = body.child(
         action("organize", "Library tools…", p, State::organize)
-            .description("Library tools · Ctrl O")
+            .description(crate::keys("Library tools · Ctrl O"))
             .border(1., p.line),
     );
     if !s.shelves.is_empty() {
@@ -457,7 +487,7 @@ fn filters(s: &State, p: Theme, width: f32) -> El {
                 .child(action("device", "Device library", p, State::open_device))
                 .child(
                     action("device-batch", "Send books…", p, State::open_batch)
-                        .description("Send books to Kindle · Ctrl K"),
+                        .description(crate::keys("Send books to Kindle · Ctrl K")),
                 );
         } else {
             body = body.child(
@@ -656,7 +686,9 @@ fn book_context(s: &State, p: Theme, layer: &mut Vec<El>) {
         MenuItem::new("Select")
             .key("context-select")
             .icon(&rune_kit::glyphs::CHECK)
-            .help("Select more books to act on all of them · Ctrl click")
+            .help(crate::keys(
+                "Select more books to act on all of them · Ctrl click",
+            ))
             .on_select_tx(move |s: &mut State, tx| {
                 if !s.marked.contains(&id) {
                     s.mark(id.clone(), tx)
@@ -698,7 +730,9 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
             MenuItem::new("Convert & manage formats…")
                 .key("convert")
                 .icon(&CONVERT)
-                .help("Choose source, output, profiles and batch conversions · Ctrl G")
+                .help(crate::keys(
+                    "Choose source, output, profiles and batch conversions · Ctrl G",
+                ))
                 .on_select_tx(State::start_studio),
         )
         .item(
@@ -806,7 +840,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
         actions = actions.child(
             primary("read", "Read in Hanni", p, State::start_reading)
                 .grow(1.)
-                .description("Open book in Hanni · Ctrl R"),
+                .description(crate::keys("Open book in Hanni · Ctrl R")),
         );
     } else {
         actions = actions.child(el().grow(1.));
@@ -1927,7 +1961,8 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
         .px(12.)
         .gap(14.)
         .center_y()
-        .fill(p.pane)
+        .fill(p.pane);
+    let header = titlebar(s, header, 12.)
         .child(action("back", "‹ Library", p, State::close_check))
         .child(heading("Library check", 21., p));
     let mut body = col().w(w).gap(14.).py(22.);
@@ -2046,11 +2081,12 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (width, height) = cx.window_size();
     let p = palette(s.appearance.dark(cx.system_dark()));
+    s.window_buttons.set(cx.chrome_insets().leading);
     if s.addons.open {
         return addons::page(s, p, width);
     }
     if s.reading_busy {
-        return reading::opening(p, None);
+        return below_titlebar(s, p, reading::opening(p, None));
     }
     if let Some(r) = &s.reader {
         let reader = reading::view(s, r, p, width, height);
@@ -2060,7 +2096,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
         return reader;
     }
     if s.startup_error {
-        return col()
+        let page = col()
             .w_full()
             .h_full()
             .fill(p.paper)
@@ -2098,6 +2134,7 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
                     })
                 },
             ));
+        return below_titlebar(s, p, page);
     }
     #[cfg(any(target_os = "linux", windows))]
     if s.device.open {
@@ -2117,14 +2154,15 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
         return studio::workspace(s, p, width, height);
     }
     if let Some(c) = &s.conversion {
-        return conversion(c, p, width);
+        return below_titlebar(s, p, conversion(c, p, width));
     }
     if let Some(e) = &s.export {
-        return export(e, p, width);
+        return below_titlebar(s, p, export(e, p, width));
     }
     if let Some(stage) = &s.batch.review {
-        return review(s, stage, p, width);
+        return below_titlebar(s, p, review(s, stage, p, width));
     }
+    cx.titlebar_height(TOOLBAR);
     let rail = if width >= 1000. {
         (width * 0.165).clamp(190., 260.)
     } else {
@@ -2158,10 +2196,10 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     collections::overlays(s, p, &mut layer);
     removal::dialog(s, p, &mut layer);
     let status = if s.status.is_empty() {
-        format!(
+        crate::keys(&format!(
             "{}     ·     Ctrl F   Search     ·     ↑ ↓   Select a book",
             s.count_label()
-        )
+        ))
     } else {
         s.status.clone()
     };
@@ -2215,6 +2253,53 @@ fn sample_books() -> Vec<LibraryBook> {
         db.commit_import(plan).unwrap();
     }
     db.library_books().unwrap()
+}
+
+#[test]
+fn headers_clear_the_macos_window_buttons() {
+    use rune::{Env, Runtime};
+    let left = |s: State, width, key: &str, taken: f32| {
+        let mut rt = Runtime::new(s, library, (width, 740.), Env::new(false, 1.));
+        let mut insets = rune::ChromeInsets::default();
+        insets.leading = taken;
+        rt.set_chrome_insets(insets);
+        rt.frame(0.);
+        rt.frame(0.1);
+        rt.presented(key).unwrap().0
+    };
+    let ready = || State {
+        ready: true,
+        ..Default::default()
+    };
+    type Open = fn(&mut State);
+    let pages: [(&str, f32, Open); 5] = [
+        ("filters", 500., |_| {}),
+        ("back", 1200., |s| s.show_check = true),
+        ("desk-back", 1200., |s| s.desk.open = true),
+        ("studio-back", 1200., |s| s.studio.open = true),
+        ("addons-back", 1200., |s| s.addons.open = true),
+    ];
+    for (key, width, open) in pages {
+        let page = || {
+            let mut s = ready();
+            open(&mut s);
+            s
+        };
+        assert!(left(page(), width, key, 0.)[0] < 20., "{key}");
+        assert!(left(page(), width, key, 78.)[0] >= 78., "{key}");
+    }
+    // The narrow toolbar still fits its last button.
+    for width in [420., 500., 700., 1000.] {
+        let [x, _, w, _] = left(ready(), width, "theme", 78.);
+        assert!(x + w <= width, "{width}: {x} + {w}");
+    }
+    let failed = || State {
+        startup_error: true,
+        ..Default::default()
+    };
+    assert!(
+        left(failed(), 1200., "retry-open", 78.)[1] > left(failed(), 1200., "retry-open", 0.)[1]
+    );
 }
 
 #[test]

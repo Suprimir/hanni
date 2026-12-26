@@ -18,6 +18,10 @@ def bundle(profile):
         if sys.platform == "darwin" and name != "hanni-desktop":
             subprocess.run(["codesign", "--force", "--sign", "-", binaries / name], check=True)
 
+    resources = contents / "Resources"
+    resources.mkdir(exist_ok=True)
+    shutil.copy2(Path(__file__).parent / "assets" / "hanni.icns", resources)
+
     app_id = Path(__file__).with_name("app-id").read_text(encoding="ascii").strip()
     version = subprocess.check_output([binaries / "hanni-desktop", "--version"], text=True)
     version = version.strip().removeprefix("Hanni ").split("-")[0]
@@ -26,6 +30,7 @@ def bundle(profile):
             "CFBundleIdentifier": app_id,
             "CFBundleExecutable": "hanni-desktop",
             "CFBundleName": "Hanni",
+            "CFBundleIconFile": "hanni",
             "CFBundleDisplayName": "Hanni",
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": version,

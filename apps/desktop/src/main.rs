@@ -357,6 +357,8 @@ struct State {
     inspect: bool,
     pending_details: Option<(String, f64)>,
     compact: Cell<bool>,
+    /// Width the macOS window buttons take of the header, 0 elsewhere and in full screen.
+    window_buttons: Cell<f32>,
     columns: Cell<usize>,
     years: HashMap<String, u16>,
     pending: RefCell<HashSet<String>>,
@@ -589,6 +591,43 @@ fn init(appearance: appearance::Appearance) -> State {
     s
 }
 
+/// A shortcut as this system writes it: `Ctrl F` is `⌘F` on macOS.
+fn keys(text: &str) -> String {
+    if cfg!(target_os = "macos") {
+        mac_keys(text)
+    } else {
+        text.into()
+    }
+}
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn mac_keys(text: &str) -> String {
+    text.replace("Hold Ctrl ", "Hold ⌘ ")
+        .replace("Ctrl click", "⌘-click")
+        .replace("Ctrl+drag", "⌘-drag")
+        .replace("Ctrl+", "⌘")
+        .replace("Ctrl ", "⌘")
+}
+#[test]
+fn mac_shortcuts_use_the_command_key() {
+    for (text, mac) in [
+        ("Find in book · Ctrl F", "Find in book · ⌘F"),
+        ("Ctrl+G", "⌘G"),
+        ("Use Ctrl + / − to zoom", "Use ⌘+ / − to zoom"),
+        ("Hold Ctrl and drag", "Hold ⌘ and drag"),
+        (
+            "act on all of them · Ctrl click",
+            "act on all of them · ⌘-click",
+        ),
+        ("Ctrl+drag to mark an area.", "⌘-drag to mark an area."),
+        (
+            "Return to where you were · Backspace",
+            "Return to where you were · Backspace",
+        ),
+    ] {
+        assert_eq!(mac_keys(text), mac);
+    }
+}
+
 fn app_id() -> &'static str {
     include_str!("../app-id").trim()
 }
@@ -782,6 +821,9 @@ fn main() {
     }
     .with_init(move || init(appearance))
     .color_scheme(appearance.scheme());
+    // Hanni's own header holds the window buttons.
+    #[cfg(target_os = "macos")]
+    let app = app.titlebar(rune::Titlebar::new(view::TITLEBAR));
     let ui = app.handle();
     app.on_ready(move |_| {
         #[cfg(any(target_os = "linux", windows))]

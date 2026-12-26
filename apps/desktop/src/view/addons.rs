@@ -177,12 +177,8 @@ fn note(value: impl Into<String>, p: Theme) -> El {
 pub(super) fn page(s: &State, p: Theme, width: f32) -> El {
     let a = &s.addons;
     let w = (width - 32.).clamp(284., 640.);
-    let mut header = row()
-        .w_full()
-        .h(54.)
-        .px(10.)
-        .center_y()
-        .fill(p.pane)
+    let header = row().w_full().h(54.).px(10.).center_y().fill(p.pane);
+    let mut header = titlebar(s, header, 10.)
         .child(action(
             "addons-back",
             if s.studio.open {

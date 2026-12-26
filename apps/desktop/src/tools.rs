@@ -421,9 +421,9 @@ impl State {
         tx.focus(if reading { "book-page" } else { "tools-note" }, true);
         tx.announce(
             if index.is_some() {
-                "Removed. Ctrl Z to undo."
+                crate::keys("Removed. Ctrl Z to undo.")
             } else {
-                "Restored"
+                "Restored".into()
             },
             LiveRegion::Polite,
         );
