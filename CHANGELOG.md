@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.4] - 2026-12-26
+
 ### Added
 
 - Pick up a book from **Continue reading** at the top of the library, or list every book in
