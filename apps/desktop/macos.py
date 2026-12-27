@@ -15,9 +15,11 @@ HELP = """Drag Hanni to Applications and open it from there.
 macOS will say that it could not verify Hanni, because this alpha is not
 registered with Apple. To open it:
 
-1. Close the message with Done.
+1. Close the message with Done, not with the blue button: Move to Trash
+   removes Hanni.
 2. Open System Settings > Privacy & Security and scroll down to Security.
-3. Press Open Anyway beside the message about Hanni, and confirm.
+3. Press Open Anyway beside the message about Hanni, Open Anyway again in
+   the next message, and type your password.
 
 macOS only asks the first time, and again after each update.
 

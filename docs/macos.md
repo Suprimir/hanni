@@ -14,9 +14,11 @@ The app is experimental. It runs on macOS 13 or later, on Apple silicon and Inte
 2. Open it and drag **Hanni** to **Applications**. To update, close Hanni first and
    choose **Replace**.
 3. Open Hanni from Applications. macOS says that it could not verify the app, because
-   it is not registered with Apple. Close the message with **Done**.
+   it is not registered with Apple. Close the message with **Done**. The blue
+   button, **Move to Trash**, removes Hanni.
 4. Open **System Settings → Privacy & Security**, scroll down to **Security** and press
-   **Open Anyway** beside the message about Hanni. Confirm with your password.
+   **Open Anyway** beside the message about Hanni. Press **Open Anyway** again in the
+   next message and type your password.
 
 macOS only asks the first time, and again after each update.
 
