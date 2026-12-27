@@ -24,6 +24,8 @@ checksum in `Cargo.lock`.
   fonts, Adobe character maps and color profiles inside hayro.
 - The alloc-stdlib 0.2.4 notice comes from alloc-no-stdlib, published from the
   [same repository](https://github.com/dropbox/rust-alloc-no-stdlib).
+- The [objc2](https://github.com/madsmtm/objc2) crates, only on macOS, use the MIT
+  notice of their repository.
 - The Taffy 0.15.1 notice comes from its [upstream source revision](https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE).
   For crates without a packaged notice, the collector also uses the standard
   Apache 2.0 or MPL 2.0 text where applicable.
@@ -33,6 +35,9 @@ checksum in `Cargo.lock`.
 The Linux tarball uses system libraries. The AppImage bundles Qt 6.10.2
 with Qt WebEngine and native libraries from Ubuntu 24.04, including
 libarchive, libmtp and XKB. It uses the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
+
+The macOS app only uses libraries of the system. Its notices are in
+`Hanni.app/Contents/Resources/licenses`.
 
 The Windows build uses MSYS2 UCRT64 packages
 for Qt, Qt WebEngine, libarchive, codecs and runtime libraries.

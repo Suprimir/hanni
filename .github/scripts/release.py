@@ -65,6 +65,7 @@ def main(version):
         changes=changes(version), summary=summary, history=history,
         source=f"{repo}/tree/{sha}", readme=f"{repo}/blob/{sha}/README.md", commit=sha[:12],
         notices=f"{repo}/blob/{sha}/THIRD_PARTY.md",
+        macos=f"{repo}/blob/{sha}/docs/macos.md",
     ))
 
 

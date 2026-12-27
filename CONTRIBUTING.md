@@ -109,8 +109,9 @@ from the repository root.
   with PDF printing required, and exercises Qt WebEngine and simulated Kindle transfers.
 - Windows builds the [MSVC and Qt bundle](docs/windows.md) and tests the core,
   catalog, conversion, export, library view and organizer.
-- macOS builds the Rust binaries and tests the core. This does not validate
-  graphical interaction, VoiceOver or the native renderers.
+- macOS builds the Rust binaries, tests the core and opens the main screens.
+  Another job builds the [disk image](docs/macos.md) for both processors and installs
+  Hanni from it. This does not validate VoiceOver.
 
 All three desktop checks are required to merge into `main`. Documentation-only
 PRs and pushes report the three checks without compiling or uploading artifacts.

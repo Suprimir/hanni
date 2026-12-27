@@ -69,6 +69,53 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  dmg:
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
+    name: macOS disk image (Apple silicon and Intel)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # The same as LSMinimumSystemVersion in apps/desktop/macos.py.
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup override set stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build for both processors
+        run: |
+          cargo build --release --locked --workspace --bins \
+            --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Package
+        run: |
+          mkdir -p build/licenses
+          cp LICENSE build/licenses/
+          python3 .github/scripts/notices.py aarch64-apple-darwin x86_64-apple-darwin build/licenses
+          python3 apps/desktop/macos.py target/{aarch64,x86_64}-apple-darwin/release \
+            --notices build/licenses --dmg build/hanni-macos-universal.dmg
+          shasum -a 256 build/hanni-macos-universal.dmg
+      - name: Install from the image and test
+        run: |
+          softwareupdate --install-rosetta --agree-to-license || true
+          apps/desktop/tests/macos.sh build/hanni-macos-universal.dmg "$RUNNER_TEMP/installed"
+          .github/scripts/macos-screens.sh "$RUNNER_TEMP/installed/Hanni.app" "$RUNNER_TEMP/screens"
+      - name: Upload macOS disk image
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/hanni-macos-universal.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
   changes:
     name: Identify documentation-only changes
     runs-on: ubuntu-latest

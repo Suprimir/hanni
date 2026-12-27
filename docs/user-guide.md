@@ -1,6 +1,6 @@
 # Hanni user guide
 
-[Overview and build instructions](../README.md) · [Windows setup](windows.md) · [Conversion CLI](conversion-cli.md)
+[Overview and build instructions](../README.md) · [Windows setup](windows.md) · [macOS setup](macos.md) · [Conversion CLI](conversion-cli.md)
 
 - [Add and find books](#add-find-and-open-books) · [Organize and search](#organize-your-library-ctrlo)
 - [Read ebooks](#read-an-epub-inside-hanni) · [PDF](#read-a-pdf-inside-hanni) · [Comics](#read-comics-manga-and-webtoons) · [Documents](#read-local-documents)
