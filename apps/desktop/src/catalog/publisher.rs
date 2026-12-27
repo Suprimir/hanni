@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
 };
 
-/// A preview returns only the selection boxes. Other replies include one
+/// A preview returns only the selection boxes, and the contents only headings. Others include one
 /// RGBA viewport, sized by the request rather than by the decoder.
 pub fn read_frame(out: &mut dyn Read, msg: &Value) -> Result<(Value, Vec<u8>)> {
     let mut size = [0; 4];
@@ -21,7 +21,7 @@ pub fn read_frame(out: &mut dyn Read, msg: &Value) -> Result<(Value, Vec<u8>)> {
     out.read_exact(&mut header)?;
     let info = serde_json::from_slice(&header).map_err(|_| Error::Reader)?;
     let mut pixels = Vec::new();
-    if msg["op"] != "preview" {
+    if msg["op"] != "preview" && msg["op"] != "contents" {
         let [w, h] = ["w", "h"].map(|key| msg[key].as_u64().unwrap_or_default());
         if !(120..=4096).contains(&w) || !(100..=4096).contains(&h) {
             return Err(Error::Invalid);

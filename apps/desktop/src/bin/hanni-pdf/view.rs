@@ -11,6 +11,8 @@ use std::rc::Rc;
 /// Positions in a page are its vertical fraction in millionths over this number, well outside the
 /// offsets used by text.
 const POSITION: i64 = 1_000_000_000;
+/// The most JSON for the contents. The desktop does not read answers over 1 MiB.
+const MAX_CONTENTS: usize = 1_000_000;
 /// Around the pages. The desktop fills the window with the same color.
 const BACKDROP: [u8; 4] = [0xe4, 0xe2, 0xdd, 0xff];
 const GAP: f64 = 12.;
@@ -169,11 +171,34 @@ impl<'a> View<'a> {
                 }
                 send(&info, &self.frame)
             }
+            Some("contents") => send(&json!({"headings": self.contents()}), &[]),
             op => {
                 self.paint(op.unwrap_or_default(), request).ok_or(4)?;
                 send(&self.report, &self.frame)
             }
         }
+    }
+
+    /// The contents of the document: title, level and place, a page with fractions of it.
+    fn contents(&self) -> Vec<Value> {
+        let mut room = MAX_CONTENTS;
+        let headings = self.pdf.contents().unwrap_or_default().into_iter();
+        headings
+            .map(|heading| {
+                let place = heading.place.and_then(|place| {
+                    let (w, h) = size(self.pdf, place.page)?;
+                    Some((place.page, f64::from(place.x) / w, f64::from(place.y) / h))
+                });
+                let title: String = heading.title.chars().take(300).collect();
+                json!([title, heading.level, place])
+            })
+            .take_while(|heading| {
+                let len = heading.to_string().len() + 1;
+                let fits = len <= room;
+                room = room.saturating_sub(len);
+                fits
+            })
+            .collect()
     }
 
     fn window(&self) -> Bounds {
@@ -462,6 +487,8 @@ impl<'a> View<'a> {
             "pan": self.pan,
             "widthPercent": (page_width * 100. / (w - 20.)).round() as i64,
             "anchor": POSITION + (self.offset / first * 1e6).round() as i64,
+            // The heading being read is the last one before this place, a little under the top.
+            "at": index as f64 + if fit { 0.999 } else { ((self.offset + 40.) / first).min(0.999) },
             "top": self.offset < 1.,
             "bottom": fit || index + 1 == count && self.offset + h >= first - 1.,
             "page": index + 1,

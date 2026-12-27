@@ -128,7 +128,8 @@ pub(super) fn tools(bar: El, r: &Reader, p: Theme, available: f32) -> El {
             toggle(Panel::Find),
         ));
     }
-    bar = bar.child(if fixed {
+    let headings = r.layout.as_ref().is_some_and(|l| !l.headings.is_empty());
+    bar = bar.child(if fixed && !headings {
         tool(
             "reader-toc",
             &PAGES,

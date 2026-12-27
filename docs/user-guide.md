@@ -300,7 +300,9 @@ embedded title and author when available, otherwise the filename supplies
 the title. The first page is the cover. Select **Read in Hanni** (Ctrl+R)
 to use the same window, notebook and reading tools as EPUB.
 
-- **Pages** (Ctrl+T) shows six thumbnails at a time and a page number field.
+- **Contents** (Ctrl+T) lists the chapters of a PDF that has them and marks
+  the one you are reading. Select one to go there; Backspace returns.
+- **Pages**, in the same panel, shows six thumbnails at a time and a page number field.
   Use Page Up / Down to move between pages, or F11 for full screen.
 - **View** (Ctrl+J) offers Fit page (Ctrl+0) and Fit width with continuous
   scrolling. Ctrl+P switches modes. Zoom with Ctrl++ / Ctrl+− or the toolbar.

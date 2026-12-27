@@ -634,6 +634,32 @@ impl State {
         self.save_reading();
         self.display_passage(tx);
     }
+    /// Go to a line of the contents of a PDF. Back returns from it.
+    pub fn go_heading(&mut self, index: usize, tx: &mut Tx) {
+        let Some(l) = self.layout_mut() else { return };
+        let Some((page, x, y)) = l.headings.get(index).and_then(|h| h.place) else {
+            return;
+        };
+        l.history.push([l.pos[0], l.pos[1], l.shift]);
+        l.tools.flash = None;
+        l.pos[0] = page as i32;
+        l.pos[1] = 1_000_000_000;
+        l.target = Some([x, y, 0., 0.]);
+        l.chosen = Some(index);
+        l.request("layout", 0);
+        if self.reader.as_ref().is_some_and(|r| r.side.get()) {
+            tx.instant();
+        } else {
+            self.reading_panel(Panel::Text, tx);
+        }
+    }
+    /// Choose between the contents of a PDF and its pages.
+    pub fn show_pages(&mut self, pages: bool, tx: &mut Tx) {
+        if let Some(l) = self.layout_mut() {
+            l.show_pages = pages;
+            self.reading_panel(Panel::Contents, tx);
+        }
+    }
     pub fn turn(&mut self, delta: isize, tx: &mut Tx) {
         if let Some(l) = self.layout_mut() {
             l.advance(delta as i32, false);
@@ -716,22 +742,22 @@ impl State {
                 tx.scroll_to_instant(r.viewport(), 0., r.position().offset as f32);
             }
             Panel::Contents => {
-                if let Some(l) = &r.layout
-                    && l.fixed
-                {
-                    let first = l.section() / 6 * 6;
-                    self.fixed_pages(first, tx);
-                    if slides {
-                        tx.animated();
+                let target = match &r.layout {
+                    Some(l) if l.shows_headings() => {
+                        let first = || l.headings.iter().position(|h| h.place.is_some());
+                        format!("heading-{}", l.heading().or_else(first).unwrap_or(0))
                     }
-                    return;
-                }
-                let target = format!(
-                    "toc-{}",
-                    r.layout
-                        .as_ref()
-                        .map_or_else(|| r.section(), |l| l.section())
-                );
+                    Some(l) if l.fixed => {
+                        let first = l.section() / 6 * 6;
+                        self.fixed_pages(first, tx);
+                        if slides {
+                            tx.animated();
+                        }
+                        return;
+                    }
+                    Some(l) => format!("toc-{}", l.section()),
+                    None => format!("toc-{}", r.section()),
+                };
                 tx.focus(target.clone(), true);
                 tx.scroll_center_in_instant("reading-contents", target);
             }

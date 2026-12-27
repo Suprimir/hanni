@@ -5,6 +5,7 @@ use crate::{
     reader::{Panel, Request},
 };
 use hanni_desktop::catalog::{
+    fixed::Heading,
     publisher::{Destination, Location, Publisher},
     reading::{AUTO_THEME, Images, page_theme},
 };
@@ -116,6 +117,15 @@ pub struct Layout {
     /// The place in a PDF page to show next, in fractions of it.
     pub target: Option<[f32; 4]>,
     pub links: Vec<Value>,
+    /// The contents of a PDF. They arrive after its first page, and many have none.
+    pub headings: Vec<Heading>,
+    /// Show the pages of a PDF in the panel, instead of its contents.
+    pub show_pages: bool,
+    /// The heading that was pressed, until the page moves. It can be too close to the end of the
+    /// book to reach the top of the window, or share its place with others.
+    pub chosen: Option<usize>,
+    /// Page and fraction of it near the top of the window.
+    at: f64,
 }
 impl Layout {
     fn new(book: &mut Publisher, send: mpsc::Sender<Value>) -> Self {
@@ -159,6 +169,10 @@ impl Layout {
             quote: std::mem::take(&mut book.quote),
             target: None,
             links: vec![],
+            headings: vec![],
+            show_pages: false,
+            chosen: None,
+            at: 0.,
         }
     }
     pub fn start(mut book: Publisher, ui: AppHandle<State>) -> Option<Self> {
@@ -324,6 +338,24 @@ impl Layout {
         self.pos[1] = -1;
         self.request("jump", (inside.clamp(0., 1.) * 10000.).round() as i32);
     }
+    /// Whether the panel has the contents of a PDF, instead of pages.
+    pub fn shows_headings(&self) -> bool {
+        !self.show_pages && !self.headings.is_empty()
+    }
+    /// The heading being read, by its place: some documents do not have them in order.
+    pub fn heading(&self) -> Option<usize> {
+        if self.chosen.is_some() {
+            return self.chosen;
+        }
+        let places = self.headings.iter().enumerate().filter_map(|(i, h)| {
+            let (page, _, y) = h.place?;
+            Some((i, page as f64 + f64::from(y).min(0.999)))
+        });
+        places
+            .filter(|(_, at)| *at <= self.at)
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
     pub fn section(&self) -> usize {
         self.pos[0] as usize
     }
@@ -380,7 +412,8 @@ impl Layout {
             .map(|(i, s)| (i, &s.1))
             .collect();
         if matches!(op, "start" | "last" | "turn" | "scroll" | "link" | "jump") {
-            self.tools.flash = None
+            self.tools.flash = None;
+            self.chosen = None;
         }
         let mut marks: Vec<_> = self
             .tools
@@ -528,6 +561,7 @@ impl Layout {
     pub fn back(&mut self) {
         if let Some([section, anchor, shift]) = self.history.pop() {
             self.tools.flash = None;
+            self.chosen = None;
             self.pos[0] = self.spread_start(section as usize) as i32;
             self.pos[1] = anchor;
             self.shift = shift;
@@ -628,6 +662,8 @@ fn render_frames(
     for msg in receive {
         let (info, rgba) = match frame(&msg) {
             Ok(frame) => frame,
+            // The book can be read without its contents.
+            Err(_) if msg["op"] == "contents" => continue,
             Err(_) if fixed && has_frame => {
                 ui.update(move |s, tx| {
                     if let Some(r) = &mut s.reader
@@ -656,6 +692,25 @@ fn render_frames(
                     }
                     if let Some((op, n)) = l.pending.take() {
                         l.request(op, n)
+                    }
+                    tx.instant();
+                }
+            });
+            continue;
+        }
+        if msg["op"] == "contents" {
+            let headings = serde_json::from_value::<Vec<Heading>>(info["headings"].clone());
+            ui.update(move |s, tx| {
+                if let Some(l) = s.layout_mut()
+                    && l.id == id
+                {
+                    l.headings = headings.unwrap_or_default();
+                    let pages = l.sections.len();
+                    for heading in &mut l.headings {
+                        heading.place = heading.place.filter(|place| place.0 < pages);
+                    }
+                    if l.headings.iter().all(|heading| heading.place.is_none()) {
+                        l.headings.clear();
                     }
                     tx.instant();
                 }
@@ -711,6 +766,10 @@ fn render_frames(
                     l.page = info["page"].as_u64().unwrap_or(1) as usize;
                     l.count = info["count"].as_u64().unwrap_or(1) as usize;
                     l.links = info["links"].as_array().cloned().unwrap_or_default();
+                    l.at = info["at"].as_f64().unwrap_or(0.);
+                    if l.fixed && !l.comic && l.pixels.is_none() {
+                        let _ = l.send.send(json!({"op": "contents"}));
+                    }
                     l.pixels = Some(pixels);
                     l.frame = [w, h];
                     l.backdrop = backdrop;
@@ -1037,6 +1096,98 @@ mod tests {
         );
         // Its offsets are of no use, so only the page is known.
         assert_eq!(go(2), (json!(1_000_000_000), Value::Null));
+    }
+
+    #[test]
+    fn pdf_contents_go_to_their_place_and_mark_the_one_being_read() {
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.fixed = true;
+        l.sections = (0..400)
+            .map(|i| (i.to_string(), String::new(), String::new()))
+            .collect();
+        l.pos = [2, 1_000_000_000, 1, 0, 100, 0, 0, 0, 0, 0];
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        let heading = |title: &str, level, place| Heading {
+            title: title.into(),
+            level,
+            place,
+        };
+        l.headings = vec![
+            heading("Part one", 0, None),
+            heading("Rivers", 1, Some((2, 0.1, 0.25))),
+            // Out of order, as some documents have them.
+            heading("Index", 0, Some((399, 0., 0.))),
+            heading("Seas", 1, Some((2, 0.1, 0.75))),
+        ];
+        let more = (0..3000).map(|i| heading("More", 0, Some((3 + i / 10, 0., 0.5))));
+        l.headings.extend(more);
+        for (at, current) in [(0., None), (2.24, None), (2.3, Some(1)), (2.8, Some(3))] {
+            l.at = at;
+            assert_eq!(l.heading(), current, "{at}");
+        }
+        l.at = 399.9;
+        assert_eq!(l.heading(), Some(2));
+        l.at = 200.;
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (1200., 760.),
+            Env::new(false, 1.),
+        );
+        let settle = |ui: &mut Runtime<State>| {
+            for _ in 0..40 {
+                ui.frame(0.02);
+            }
+        };
+        settle(&mut ui);
+        frames.try_iter().count();
+        // A long list opens at the heading being read, without building the others.
+        ui.click("reader-toc");
+        settle(&mut ui);
+        let current = ui.state.layout_mut().unwrap().heading().unwrap();
+        assert!(current > 1000);
+        let [_, y, _, h] = ui.presented(&format!("heading-{current}")).unwrap().0;
+        assert!(y > 100. && y + h < 760., "{y}");
+        assert!(ui.find("heading-1").is_none());
+        // Pages are still there, and the choice stays.
+        ui.click("show-pages");
+        settle(&mut ui);
+        assert!(ui.find("toc-0").is_some() && ui.find("page-number").is_some());
+        ui.click("show-contents");
+        settle(&mut ui);
+        ui.update(|s, tx| {
+            let l = s.layout_mut().unwrap();
+            (l.at, l.busy, l.pending) = (2.3, false, None);
+            s.reading_panel(Panel::Contents, tx);
+        });
+        settle(&mut ui);
+        frames.try_iter().count();
+        ui.click("heading-3");
+        let sent = frames.try_iter().last().unwrap();
+        assert_eq!(
+            (&sent["op"], &sent["section"]),
+            (&json!("layout"), &json!(2))
+        );
+        assert_eq!(sent["anchor"], 1_000_000_000);
+        assert_eq!(sent["target"][1], 0.75);
+        // It is the current one wherever the page ends, until the reader moves.
+        let l = ui.state.layout_mut().unwrap();
+        (l.at, l.busy) = (2.1, false);
+        assert_eq!(l.heading(), Some(3));
+        l.request("scroll", 10);
+        assert_eq!(l.heading(), None);
+        frames.try_iter().count();
+        // It stays open beside the page, and Back returns.
+        assert!(ui.state.reader.as_ref().unwrap().panel == Panel::Contents);
+        assert_eq!(ui.state.layout_mut().unwrap().history.len(), 1);
+        // The first one goes nowhere.
+        ui.update(|s, tx| s.go_heading(0, tx));
+        assert!(frames.try_recv().is_err());
     }
 
     #[test]

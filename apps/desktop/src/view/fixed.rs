@@ -1,5 +1,7 @@
 use super::*;
 use crate::publisher::Layout;
+use hanni_desktop::catalog::fixed::Heading;
+use rune::GrowthSpec;
 
 fn zoom(l: &mut Layout, by: i32) {
     l.set(4, l.width_percent + by)
@@ -141,7 +143,107 @@ pub(super) fn settings(l: &Layout, p: Theme, width: f32, side: bool) -> El {
         })
         .child(row().w_full().justify_center().child(list))
 }
-pub(super) fn pages(l: &Layout, p: Theme, width: f32) -> El {
+/// The pages, and the contents too if the document has them.
+pub(super) fn contents(l: &Layout, p: Theme, width: f32) -> El {
+    if l.headings.is_empty() {
+        return pages(l, p, width);
+    }
+    let mut views = row().w((width - 32.).min(670.)).gap(6.).pt(12.).pb(8.);
+    for (key, name, pages) in [
+        ("show-contents", "Contents", false),
+        ("show-pages", "Pages", true),
+    ] {
+        let selected = l.show_pages == pages;
+        views = views.child(
+            action(key, name, p, move |s, tx| s.show_pages(pages, tx))
+                .description(if selected { "Selected" } else { "" })
+                .fill(if selected { p.selected } else { p.pane }),
+        );
+    }
+    col()
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .child(row().w_full().justify_center().child(views))
+        .child(if l.show_pages {
+            pages(l, p, width)
+        } else {
+            headings(l, p, width)
+        })
+}
+fn headings(l: &Layout, p: Theme, width: f32) -> El {
+    let current = l.heading();
+    let list = col()
+        .key("headings")
+        .w((width - 32.).min(670.))
+        .growth(GrowthSpec::default())
+        .virtual_rows(
+            l.headings.len(),
+            40.,
+            |_: &State, i| format!("heading-{i}").into(),
+            move |s: &State, i| {
+                let layout = s.reader.as_ref().and_then(|r| r.layout.as_ref());
+                match layout.and_then(|l| l.headings.get(i)) {
+                    Some(heading) => line(heading, i, current == Some(i), p),
+                    None => el(),
+                }
+            },
+        );
+    col()
+        .key("reading-contents")
+        .on_escape(State::panel_escape)
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .scroll(ScrollSpec {
+            stick_bottom: false,
+        })
+        .child(row().w_full().justify_center().pb(24.).child(list))
+}
+fn line(heading: &Heading, index: usize, current: bool, p: Theme) -> El {
+    let title = text(heading.title.clone())
+        .font(TextStyle::new(
+            if heading.level == 0 { 16. } else { 15. },
+            500.,
+        ))
+        .color(if heading.place.is_some() {
+            p.ink
+        } else {
+            p.soft
+        })
+        .grow(1.)
+        .min_w(0.)
+        .shrink()
+        .wrap_anywhere();
+    let line = row()
+        .w_full()
+        .px(12.)
+        .py(9.)
+        .center_y()
+        .gap(12.)
+        .child(el().w(heading.level.min(6) as f32 * 16.))
+        .child(title);
+    // Some only group the ones below.
+    let Some((page, ..)) = heading.place else {
+        return line;
+    };
+    line.role("button")
+        .label(format!(
+            "{}{} · Page {}",
+            if current { "Current: " } else { "" },
+            heading.title,
+            page + 1
+        ))
+        .focusable(true)
+        .press_on_return()
+        .focus_ring(2., -2., p.focus)
+        .radius(6.)
+        .fill(if current { p.selected } else { p.paper })
+        .hover(if current { p.selected } else { p.rail })
+        .on_press(move |s: &mut State, tx: &mut Tx| s.go_heading(index, tx))
+        .child(label((page + 1).to_string(), 14., p.soft))
+}
+fn pages(l: &Layout, p: Theme, width: f32) -> El {
     let first = l.thumb_start;
     let end = (first + 6).min(l.sections.len());
     let mut bar = row().gap(6.).center_y();

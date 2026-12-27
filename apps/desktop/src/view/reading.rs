@@ -10,7 +10,7 @@ fn contents(r: &Reader, p: Theme, width: f32) -> El {
     if let Some(l) = &r.layout
         && l.fixed
     {
-        return super::fixed::pages(l, p, width);
+        return super::fixed::contents(l, p, width);
     }
     let mut body = col()
         .w((width - 32.).min(670.))
