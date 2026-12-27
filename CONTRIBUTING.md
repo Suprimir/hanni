@@ -132,6 +132,10 @@ To try the packages of a branch, open **Actions → Packages → Run workflow** 
 select it. The files stay for seven days. Extract the entire Windows ZIP before
 starting Hanni. No package includes OCR models or WordNet.
 
+Once a month, [Dependabot](.github/dependabot.yml) opens one PR with the new versions
+of the actions that these workflows use. Review it like any other; it builds the packages
+too. A maintainer decides when to merge it.
+
 ## Local checks
 
 Use stable Rust with rustfmt and Clippy. The initial headless workspace was
