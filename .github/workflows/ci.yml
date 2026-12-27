@@ -197,6 +197,20 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(cat apps/desktop/app-id)"
           codesign --verify --strict "$app"
 
+      - name: Open the macOS app and take screenshots
+        if: env.DOCS_ONLY != 'true' && runner.os == 'macOS'
+        timeout-minutes: 5
+        run: .github/scripts/macos-screens.sh target/debug/Hanni.app "$RUNNER_TEMP/screens"
+
+      - name: Upload macOS screenshots
+        if: ${{ !cancelled() && env.DOCS_ONLY != 'true' && runner.os == 'macOS' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-screens
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Start Windows MSVC build alongside MSYS2 setup
         id: msvc
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
