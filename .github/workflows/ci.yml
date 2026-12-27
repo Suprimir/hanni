@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # On main, let a build finish: later ones use its cache and releases its packages.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -143,7 +144,24 @@ jobs:
             echo 'docs=true' >> "$GITHUB_OUTPUT"
           fi
 
-  # Keep all three required check names even when there is nothing to build.
+  # The only check that main requires, so jobs can change their names. It always runs, since
+  # GitHub takes a required check that was skipped as passed.
+  passed:
+    name: CI passed
+    needs: [changes, desktop, appimage]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Check the result of every job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          # Only changes in documentation may skip a job.
+          jq -e '.changes.result == "success" and (.changes.outputs.docs == "true") as $docs
+            | all(.[]; .result == "success" or ($docs and .result == "skipped"))' <<< "$NEEDS"
+
   desktop:
     needs: changes
     if: ${{ !cancelled() }}
