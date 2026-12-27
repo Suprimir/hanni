@@ -29,4 +29,5 @@ download hanni-linux-x86_64.AppImage "hanni-$version-linux-x86_64.AppImage"
 download hanni-linux-x86_64.tar.gz "hanni-$version-linux-x86_64.tar.gz"
 download hanni-windows-x86_64 "hanni-$version-windows-x86_64.zip"
 download hanni-windows-x86_64-setup.exe "hanni-$version-windows-x86_64-setup.exe"
-sha256sum -- *.AppImage *.tar.gz *.zip *.exe > SHA256SUMS
+download hanni-macos-universal.dmg "hanni-$version-macos-universal.dmg"
+sha256sum -- *.AppImage *.tar.gz *.zip *.exe *.dmg > SHA256SUMS

@@ -8,6 +8,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Install Hanni on macOS 13 or later from a disk image, for Apple silicon and Intel. It is experimental
+  and not registered with Apple, so macOS asks you to allow it in System Settings the first time.
 - Read, search and highlight PDFs on macOS, and convert them to other formats.
 - PDFs with a table of contents show it in the reading panel, beside the pages. It marks the
   chapter you are reading.

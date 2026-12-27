@@ -1,4 +1,7 @@
-"""Collect dependency notices for one desktop target without shipping local paths."""
+"""Collect dependency notices for desktop targets without shipping local paths.
+
+Usage: notices.py TARGET... OUTPUT_DIR
+"""
 import json
 from pathlib import Path
 import shutil
@@ -7,10 +10,10 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-def collect(target, out):
+def collect(targets, out):
     metadata = json.loads(subprocess.check_output([
         "cargo", "metadata", "--locked", "--format-version", "1",
-        "--filter-platform", target,
+        *(f"--filter-platform={target}" for target in targets),
     ]))
     packages = sorted(metadata["packages"], key=lambda p: (p["name"], p["version"]))
     rune = next(p for p in packages if p["name"] == "rune")
@@ -44,6 +47,8 @@ def collect(target, out):
             if not texts:
                 if (name, version) in (("taffy", "0.15.1"), ("alloc-stdlib", "0.2.4")):
                     texts = [Path(f"licenses/{name}-{version}.txt")]
+                elif package["repository"] == "https://github.com/madsmtm/objc2":
+                    texts = [Path("licenses/objc2.txt")]
                 elif license_id in ("Apache-2.0", "MIT OR Apache-2.0"):
                     # Some published crates omit their repository's license file.
                     texts = [Path("licenses/Apache-2.0.txt")]
@@ -58,8 +63,8 @@ def collect(target, out):
             for path in texts:
                 archive.write(path, f"{name}-{version}/{path.relative_to(folder) if path.is_relative_to(folder) else path.name}")
         archive.writestr("packages.tsv", "\n".join(index) + "\n")
-    print(f"Collected notices for {len(index) - 1} dependencies on {target}")
+    print(f"Collected notices for {len(index) - 1} dependencies on {', '.join(targets)}")
 
 
 if __name__ == "__main__":
-    collect(sys.argv[1], Path(sys.argv[2]))
+    collect(sys.argv[1:-1], Path(sys.argv[-1]))

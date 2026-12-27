@@ -89,16 +89,16 @@ the final version. These are examples, not scheduled releases. Use the
    Use the same procedure for artifacts that expired after seven days.
    A different commit or a separate manual test build cannot substitute.
 3. Run again with **Create an unpublished GitHub release** checked. This stages
-   the Linux AppImage and tarball, Windows installer, portable ZIP and
+   the Linux AppImage and tarball, Windows installer, portable ZIP, macOS disk image and
    `SHA256SUMS`. All packages are checked against GitHub's artifact digests
-   before upload. macOS is built and opened in CI, not packaged.
+   before upload.
 4. Check the verified draft ID, tag and commit in the workflow summary.
    A draft URL may contain `untagged-…`. Check the **tag field** in the
    release editor: it must be `v` followed by the exact workspace version.
    If verification fails, do not publish. Review the existing draft first.
    Open **Releases** and review the draft, target commit, compatibility notes,
    files and pre-release checkbox. Alpha, beta and RC versions are marked as
-   pre-releases. Test the downloads. On Linux, put all four packages and
+   pre-releases. Test the downloads. On Linux, put all five packages and
    `SHA256SUMS` in one directory and
    run `sha256sum -c SHA256SUMS`.
 5. Check all packages against the [distribution notices](../THIRD_PARTY.md).
