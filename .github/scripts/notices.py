@@ -33,6 +33,8 @@ def collect(target, out):
                 source = f"https://github.com/anomalyco/rune/tree/{revision}/{folder.relative_to(root).as_posix()}"
             elif package["source"].startswith("registry+https://github.com/rust-lang/crates.io-index"):
                 source = f"https://crates.io/crates/{name}/{version}"
+            elif package["source"].startswith("git+https://github.com/Suprimir/minji?"):
+                source = f"https://github.com/Suprimir/minji/tree/{package['source'].split('#')[-1]}"
             else:
                 raise ValueError(f"Review the new dependency source for {name}")
             license_id = package["license"]
@@ -40,8 +42,8 @@ def collect(target, out):
             texts = [p for p in sorted(folder.iterdir()) if p.is_file() and
                      p.name.lower().startswith(("license", "licence", "copying", "notice", "unlicense", "copyright"))]
             if not texts:
-                if name == "taffy" and version == "0.15.1":
-                    texts = [Path("licenses/taffy-0.15.1.txt")]
+                if (name, version) in (("taffy", "0.15.1"), ("alloc-stdlib", "0.2.4")):
+                    texts = [Path(f"licenses/{name}-{version}.txt")]
                 elif license_id in ("Apache-2.0", "MIT OR Apache-2.0"):
                     # Some published crates omit their repository's license file.
                     texts = [Path("licenses/Apache-2.0.txt")]
@@ -51,8 +53,10 @@ def collect(target, out):
                     continue  # Covered by rune/LICENSE above.
                 else:
                     raise ValueError(f"Missing license text for {name} {version}")
+            # Fonts and tables inside a crate can have their own license.
+            texts += sorted(p for p in folder.glob("assets/*") if "license" in p.name.lower())
             for path in texts:
-                archive.write(path, f"{name}-{version}/{path.name}")
+                archive.write(path, f"{name}-{version}/{path.relative_to(folder) if path.is_relative_to(folder) else path.name}")
         archive.writestr("packages.tsv", "\n".join(index) + "\n")
     print(f"Collected notices for {len(index) - 1} dependencies on {target}")
 

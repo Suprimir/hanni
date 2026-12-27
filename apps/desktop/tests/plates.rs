@@ -13,7 +13,7 @@ use std::{
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 fn ready() -> bool {
-    option_env!("HANNI_PDF_BUILD").is_some() && option_env!("HANNI_COMIC_BUILD").is_some()
+    option_env!("HANNI_COMIC_BUILD").is_some()
 }
 
 fn run(data: &[u8], from: &str, to: &str, options: Value) -> Result<Vec<u8>, Error> {

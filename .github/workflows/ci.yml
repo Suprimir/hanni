@@ -55,8 +55,8 @@ jobs:
           helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
-          cp target/release/hanni-{desktop,convert,document,kindle-book} \
-            "$helpers"/hanni-{layout,print,pdf,comic,mtp,gvfs} LICENSE build/hanni/
+          cp target/release/hanni-{desktop,convert,document,kindle-book,pdf} \
+            "$helpers"/hanni-{layout,print,comic,mtp,gvfs} LICENSE build/hanni/
           python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
       - name: Package and smoke test
         run: bash .github/scripts/appimage.sh
@@ -175,8 +175,8 @@ jobs:
           helpers=$(cargo build --release --workspace --bins --locked --message-format=json-render-diagnostics |
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
-          cp target/release/hanni-{desktop,convert,document,kindle-book} \
-            "$helpers"/hanni-{layout,print,pdf,comic,mtp,gvfs} LICENSE build/hanni/
+          cp target/release/hanni-{desktop,convert,document,kindle-book,pdf} \
+            "$helpers"/hanni-{layout,print,comic,mtp,gvfs} LICENSE build/hanni/
           id=$(cat apps/desktop/app-id)
           cp "apps/desktop/assets/$id.desktop" apps/desktop/assets/hanni.svg build/hanni/
           build/hanni/hanni-convert --help
@@ -191,6 +191,7 @@ jobs:
         if: env.DOCS_ONLY != 'true' && runner.os == 'macOS'
         run: |
           cargo build --locked --workspace --bins
+          cargo test --locked -p hanni-desktop --test pdf
           python3 apps/desktop/macos.py target/debug
           app=target/debug/Hanni.app
           plutil -lint "$app/Contents/Info.plist"
@@ -263,7 +264,7 @@ jobs:
           # Integration tests resolve the native helpers from the Cargo profile directory.
           Copy-Item build/win/* target/x86_64-pc-windows-msvc/release/ -Recurse -Force
           cargo test --release --locked --target x86_64-pc-windows-msvc -p hanni-desktop `
-            --test catalog --test conversion --test export --test library_view --test organizer
+            --test catalog --test conversion --test export --test library_view --test organizer --test pdf
 
       - name: Collect Windows distribution notices
         if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'

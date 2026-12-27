@@ -13,9 +13,34 @@ use hanni_desktop::catalog::{
 use rune::{LiveRegion, TextEdit, Tx};
 use std::time::Instant;
 
-type VisibleRange = (i32, i32, Vec<[f32; 4]>, usize);
+/// A saved highlight on the page in view.
+pub struct Shown {
+    pub start: i32,
+    pub end: i32,
+    pub boxes: Vec<[f32; 4]>,
+    pub section: usize,
+    /// The place of the mark in a PDF. Marks from another text engine can share offsets.
+    pub area: Vec<[f32; 4]>,
+}
+impl Shown {
+    fn is(&self, mark: &Mark) -> bool {
+        (self.start, self.end) == (mark.start, mark.end)
+            && (self.area.is_empty() || self.area == mark.area)
+    }
+    /// Whether a selection covers the same words. The boxes of two text engines differ a little.
+    pub fn covers(&self, boxes: &[[f32; 4]]) -> bool {
+        let near = |a: &[f32; 4], b: &[f32; 4]| {
+            let slack = a[3].min(b[3]) * 0.4;
+            let middle = |r: &[f32; 4]| r[1] + r[3] / 2.;
+            (a[0] - b[0]).abs() < slack
+                && (a[0] + a[2] - b[0] - b[2]).abs() < slack
+                && (middle(a) - middle(b)).abs() < slack
+        };
+        self.boxes.len() == boxes.len() && self.boxes.iter().zip(boxes).all(|(a, b)| near(a, b))
+    }
+}
 pub struct Tools {
-    pub visible: Vec<VisibleRange>,
+    pub visible: Vec<Shown>,
     pub hover: Option<usize>,
     pub popup: bool,
     pub book: Notebook,
@@ -91,27 +116,27 @@ impl Layout {
         }
     }
     pub fn hit(&self, x: f32, y: f32) -> Option<usize> {
-        self.tools.visible.iter().rposition(|(_, _, boxes, _)| {
-            boxes
+        self.tools.visible.iter().rposition(|shown| {
+            shown
+                .boxes
                 .iter()
                 .any(|&[a, b, w, h]| x >= a && y >= b && x < a + w && y < b + h)
         })
     }
     pub fn open_visible(&mut self, index: usize, tx: &mut Tx) {
-        let Some((start, end, boxes, page)) = self.tools.visible.get(index) else {
+        let Some(shown) = self.tools.visible.get(index) else {
             return;
         };
         let Some(i) = self.tools.book.marks.iter().position(|m| {
-            m.start == *start
-                && m.end == *end
+            shown.is(m)
                 && self
                     .sections
                     .get(m.section)
-                    .is_some_and(|s| s.0 == self.sections[*page].0)
+                    .is_some_and(|s| s.0 == self.sections[shown.section].0)
         }) else {
             return;
         };
-        self.tools.preview = boxes.clone();
+        self.tools.preview = shown.boxes.clone();
         self.tools.edit(self.tools.book.marks[i].clone(), Some(i));
         self.tools.popup = true;
         self.tools.hover = None;
@@ -134,14 +159,14 @@ impl Layout {
             .as_ref()
             .filter(|_| self.tools.popup)
             .and_then(|m| {
-                self.tools.visible.iter().position(|(a, b, _, page)| {
-                    (*a, *b) == (m.start, m.end)
+                self.tools.visible.iter().position(|shown| {
+                    shown.is(m)
                         && if self.fixed {
-                            *page == m.section
+                            shown.section == m.section
                         } else {
                             // Two chapters on screen can have a highlight at the same offsets.
                             self.sections.get(m.section).map(|s| &s.0)
-                                == self.sections.get(*page).map(|s| &s.0)
+                                == self.sections.get(shown.section).map(|s| &s.0)
                         }
                 })
             })
@@ -402,11 +427,10 @@ impl State {
         if let Some(i) = index {
             l.tools.undo = Some(l.tools.book.marks.remove(i));
         } else if let Some(mark) = l.tools.undo.take() {
-            if let Some(old) =
-                l.tools.book.marks.iter_mut().find(|m| {
-                    m.section == mark.section && m.start == mark.start && m.end == mark.end
-                })
-            {
+            if let Some(old) = l.tools.book.marks.iter_mut().find(|m| {
+                (m.section, m.start, m.end) == (mark.section, mark.start, mark.end)
+                    && m.area == mark.area
+            }) {
                 *old = mark;
             } else {
                 l.tools.book.marks.push(mark)
@@ -442,13 +466,22 @@ impl State {
         l.history.push([l.pos[0], l.pos[1], l.shift]);
         l.shift = 0;
         l.pos[0] = l.spread_start(mark.section) as i32;
-        // PDF highlights also have an area, but their offsets still find the words and the pan.
-        l.pos[1] = if mark.area.is_empty() || !l.comic {
+        let place = mark.area.first().copied();
+        l.pos[1] = if l.fixed && !l.comic {
+            // The offsets of an old PDF highlight are from another text engine. Without a place
+            // only its page is known, except for a result of the current one.
+            if mark.color == 0 || hit && place.is_none() {
+                mark.start
+            } else {
+                1_000_000_000
+            }
+        } else if mark.area.is_empty() {
             mark.start
         } else {
             // In a continuous strip, leave room above so the rest of the bubble shows.
             (mark.start - 100_000).max(1_000_000_000)
         };
+        l.target = place.filter(|_| !l.comic);
         l.tools.flash = hit.then(|| mark.clone());
         l.request("layout", 0);
         if self.reader.as_ref().is_some_and(|r| r.side.get()) {

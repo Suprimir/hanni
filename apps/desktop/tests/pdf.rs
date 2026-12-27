@@ -1,5 +1,4 @@
 //! Exercise the production PDF helper with a self-contained two-page file.
-#![cfg(target_os = "linux")]
 use hanni_desktop::catalog::{Catalog, Error, ImportOutcome, fixed, notebook, reading::Images};
 use serde_json::{Value, json};
 use std::{
@@ -8,6 +7,19 @@ use std::{
     io::{Read, Write},
     process::{Command, Stdio},
 };
+
+fn document(objects: &[String]) -> String {
+    let mut doc = "%PDF-1.4\n".to_owned();
+    let mut offsets = String::new();
+    for (i, obj) in objects.iter().enumerate() {
+        writeln!(offsets, "{:010} 00000 n ", doc.len()).unwrap();
+        writeln!(doc, "{} 0 obj\n{obj}\nendobj", i + 1).unwrap();
+    }
+    let start = doc.len();
+    let size = objects.len() + 1;
+    writeln!(doc,"xref\n0 {size}\n0000000000 65535 f \n{offsets}trailer\n<< /Size {size} /Root 1 0 R /Info 7 0 R >>\nstartxref\n{start}\n%%EOF").unwrap();
+    doc
+}
 
 fn fixture() -> String {
     let stream = "BT /F 20 Tf 40 320 Td (Water transport) Tj ET";
@@ -24,22 +36,28 @@ fn fixture() -> String {
         ),
         "<< /Title (Currents) /Author (A. Reader) >>".into(),
     ];
-    let mut doc = "%PDF-1.4\n".to_owned();
-    let mut offsets = String::new();
-    for (i, obj) in objects.iter().enumerate() {
-        writeln!(offsets, "{:010} 00000 n ", doc.len()).unwrap();
-        writeln!(doc, "{} 0 obj\n{obj}\nendobj", i + 1).unwrap();
-    }
-    let start = doc.len();
-    writeln!(doc,"xref\n0 8\n0000000000 65535 f \n{offsets}trailer\n<< /Size 8 /Root 1 0 R /Info 7 0 R >>\nstartxref\n{start}\n%%EOF").unwrap();
-    doc
+    document(&objects)
+}
+
+/// The fixture with a picture on its second page that is too large to draw.
+fn undrawable() -> String {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /I 5 0 R >> >> /Contents 6 0 R >>"
+            .into(),
+        "<< /Type /XObject /Subtype /Image /Width 100000 /Height 100000 /BitsPerComponent 8 \
+         /ColorSpace /DeviceRGB /Length 0 >>\nstream\n\nendstream"
+            .into(),
+        "<< /Length 30 >>\nstream\nq 300 0 0 400 0 0 cm /I Do Q  \nendstream".into(),
+        "<< /Title (Too large) >>".into(),
+    ];
+    document(&objects)
 }
 
 #[test]
 fn pdf_round_trip_and_verified_source() {
-    if option_env!("HANNI_PDF_BUILD").is_none() {
-        return;
-    }
     let temp = tempfile::tempdir().unwrap();
     let src = temp.path().join("File.PDF");
     let original = fixture();
@@ -69,8 +87,16 @@ fn pdf_round_trip_and_verified_source() {
     assert_eq!((found.total, found.skipped), (1, 0));
     let mut mark = found.hits.pop().unwrap();
     assert_eq!((mark.section, mark.start, mark.end), (1, 0, 15));
+    // A result has its place, so a highlight made from it does too.
+    assert_eq!(mark.area.len(), 1);
+    // An older highlight has none, and its offsets are from another text engine.
+    let place = std::mem::take(&mut mark.area);
+    (mark.start, mark.end) = (3, 18);
+    mark.quote = "W ater transport".into();
     mark.note = "Follow up".into();
-    layout.notebook.marks.push(mark);
+    let mut lost = mark.clone();
+    lost.quote = "Not in this document".into();
+    layout.notebook.marks.extend([mark, lost]);
     db.save_notebook(&layout.key, &layout.notebook).unwrap();
     layout.location = [1, 1000050000, 1, 0, 125, 0, 0, 0, 0, 0];
     db.save_layout(&layout.key, layout.location).unwrap();
@@ -79,13 +105,14 @@ fn pdf_round_trip_and_verified_source() {
     let restored = db.layout(&db.open_reader(&id, None).unwrap()).unwrap();
     // Opening the book gives the old highlight its place on the page and saves it.
     let area = &restored.notebook.marks[0].area;
-    assert_eq!(area.len(), 1);
+    assert_eq!(area, &place);
     let [x, y, w, h] = area[0];
     // "Water transport" in 20 pt Helvetica at (40, 320) on a 300 x 400 page.
     assert!((x - 40. / 300.).abs() < 0.01, "{x}");
     assert!(y > 0.1 && y + h < 0.25 && h > 0.03, "{y} {h}");
     assert!(w > 0.4 && w < 0.7, "{w}");
     layout.notebook.marks[0].area = area.clone();
+    // The other one was not found: it stays, without a place.
     assert_eq!(restored.notebook, layout.notebook);
     assert_eq!(
         db.layout(&db.open_reader(&id, None).unwrap())
@@ -109,9 +136,6 @@ fn pdf_round_trip_and_verified_source() {
 
 #[test]
 fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
-    if option_env!("HANNI_PDF_BUILD").is_none() {
-        return;
-    }
     let mut child = Command::new(fixed::helper(false).unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -186,4 +210,46 @@ fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
     assert_ne!(command(q).1, pixels);
     drop(input);
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_page_that_cannot_be_drawn_is_blank_and_a_lost_helper_starts_again() {
+    let doc = fixed::Document::open(undrawable().into_bytes()).unwrap();
+    assert_eq!(doc.thumbs(0).unwrap().len(), 2);
+    let mut view = fixed::PdfView::new(doc);
+    let mut q = json!({"op":"layout","w":320,"h":360,"section":0,"style":[1,0,100,0],"anchor":1_000_000_000,"marks":[]});
+    let (first, _) = view.frame(&q).unwrap();
+    assert_eq!(first["blank"], json!([]));
+    q["op"] = json!("scroll");
+    q["delta"] = json!(200);
+    let (second, pixels) = view.frame(&q).unwrap();
+    assert_eq!(second["blank"], json!([1]));
+    // White paper at the bottom of the second page, not the color around the pages.
+    assert_eq!(pixels[(350 * 320 + 160) * 4..][..4], [255; 4]);
+
+    // The helper ends on a request that it does not accept. Scrolling goes on from there.
+    let mut bad = q.clone();
+    bad["w"] = json!(1);
+    assert!(view.frame(&bad).is_err());
+    q["section"] = second["section"].clone();
+    q["delta"] = json!(-50);
+    let (third, _) = view.frame(&q).unwrap();
+    let moved = second["anchor"].as_i64().unwrap() - third["anchor"].as_i64().unwrap();
+    assert!((100_000..130_000).contains(&moved), "{moved}");
+}
+
+#[test]
+fn pdf_layout_goes_to_the_place_of_a_highlight() {
+    let doc = fixed::Document::open(fixture().into_bytes()).unwrap();
+    let mut view = fixed::PdfView::new(doc);
+    let q = json!({"op":"layout","w":320,"h":360,"section":1,"style":[1,0,300,0],
+        "anchor":1_000_000_000,"marks":[],"target":[0.6, 0.5, 0.1, 0.05]});
+    let (info, _) = view.frame(&q).unwrap();
+    // The page is 900 by 1200 pixels: 32 above the place, and a third of the window before it.
+    let anchor = info["anchor"].as_f64().unwrap() - 1e9;
+    assert!(
+        (anchor - (600. - 32.) / 1212. * 1e6).abs() < 2000.,
+        "{anchor}"
+    );
+    assert!((info["pan"].as_i64().unwrap() - (540 - 106)).abs() <= 1);
 }

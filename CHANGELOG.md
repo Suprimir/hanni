@@ -6,6 +6,21 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Read, search and highlight PDFs on macOS, and convert them to other formats.
+
+### Changed
+
+- PDFs open with [Minji](https://github.com/Suprimir/minji) instead of Poppler. Pages usually
+  appear sooner, and highlights no longer leave gaps between the words of some scans.
+- Highlights in a PDF not opened since 0.13.0-alpha.4 or earlier are found by their text the next
+  time you open it. If the text is not found, the note stays in the notebook with its page.
+
+### Fixed
+
+- A PDF page that cannot be drawn is now blank, with a notice, and the book stays open.
+
 ## [0.13.0-alpha.5] - 2026-12-27
 
 ### Changed

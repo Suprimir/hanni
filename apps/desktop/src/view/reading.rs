@@ -841,10 +841,10 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
     }
     if let Some(i) = l.tools.hover
         && !l.tools.dragging
-        && let Some((_, _, boxes, _)) = l.tools.visible.get(i)
+        && let Some(shown) = l.tools.visible.get(i)
     {
         surface = surface.cursor(rune::Cursor::Pointer);
-        for &[x, y, w, h] in boxes {
+        for &[x, y, w, h] in &shown.boxes {
             surface = surface
                 .child(
                     el().absolute(x, y)

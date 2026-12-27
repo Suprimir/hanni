@@ -32,7 +32,6 @@ fn main() {
         ),
         ("print", "Qt6Gui", "hanni-print", "HANNI_PRINT_BUILD"),
         ("comic", "libarchive", "hanni-comic", "HANNI_COMIC_BUILD"),
-        ("pdf", "poppler-qt6", "hanni-pdf", "HANNI_PDF_BUILD"),
     ];
     std::thread::scope(|scope| {
         let mut pending = renderers.into_iter().peekable();

@@ -13,7 +13,7 @@ def build(prefix, out, compiler):
     qt = include / "qt6"
     flags = [
         "-std=c++20", "-O1", "-DNOMINMAX", "-D_WIN32_WINNT=0x0A00",
-        f"-I{include / 'poppler' / 'qt6'}", f"-I{include / 'poppler'}", f"-I{qt}",
+        f"-I{qt}",
         *(f"-I{qt / ('Qt' + module)}" for module in (
             "Core", "Gui", "Network", "Widgets", "WebEngineCore",
             "WebEngineWidgets", "PrintSupport",
@@ -21,7 +21,6 @@ def build(prefix, out, compiler):
     ]
     for source, name, libraries in [
         ("publisher", "layout", ["Qt6WebEngineWidgets", "Qt6WebEngineCore", "Qt6Widgets", "Qt6Network"]),
-        ("pdf", "pdf", ["poppler-qt6"]),
         ("comic", "comic", ["archive"]),
         ("print", "print", []),
     ]:
@@ -41,7 +40,7 @@ def stage(prefix, out):
     for folder in ("resources", "translations/qtwebengine_locales", "plugins/platforms", "plugins/imageformats"):
         shutil.copytree(qt / folder, out / folder, dirs_exist_ok=True)
 
-    # Follow PE imports including transitive dependencies of Poppler, image
+    # Follow PE imports including transitive dependencies of image
     # codecs and libarchive. Never copy system DLLs from the Windows directory.
     available = {p.name.lower(): p for p in (prefix / "bin").glob("*.dll")}
     todo = list(out.glob("*.exe")) + list((out / "plugins").rglob("*.dll"))

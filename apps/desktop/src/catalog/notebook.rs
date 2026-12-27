@@ -57,23 +57,22 @@ impl Catalog {
     }
 }
 
-fn unplaced(mark: &Mark, pages: usize) -> bool {
-    mark.color != 0 && mark.area.is_empty() && mark.end > mark.start && mark.section < pages
-}
-
-/// Give PDF highlights saved without `area` their place on the page. Their offsets count the
-/// UTF-16 units of the helper's words joined by one space, as the reader does. Marks that cannot
-/// be placed keep their offsets; none is removed. Returns whether any mark changed.
-pub(super) fn place_pdf_marks(doc: &super::fixed::Document, marks: &mut [Mark]) -> bool {
-    if doc.comic {
-        return false;
-    }
+/// Give the marks without a place the one of the ranges that `find` returns for the words of
+/// their page. Marks that it cannot find stay as they are; none is removed. Returns whether any
+/// mark changed.
+fn place(
+    doc: &super::fixed::Document,
+    marks: &mut [Mark],
+    find: impl Fn(&Mark, &[&str]) -> Vec<(i32, i32)>,
+) -> bool {
+    let unplaced =
+        |m: &Mark| m.color != 0 && m.area.is_empty() && m.end > m.start && m.section < doc.pages;
     let pages: std::collections::BTreeSet<usize> = marks
         .iter()
-        .filter(|m| unplaced(m, doc.pages))
+        .filter(|m| unplaced(m))
         .map(|m| m.section)
         .collect();
-    if pages.is_empty() {
+    if doc.comic || pages.is_empty() {
         return false;
     }
     let Ok(mut pdf) = doc.bytes().and_then(super::plates::PdfSession::open) else {
@@ -81,71 +80,30 @@ pub(super) fn place_pdf_marks(doc: &super::fixed::Document, marks: &mut [Mark]) 
     };
     let mut changed = false;
     for page in pages {
-        // A helper that failed once is closed; the rest stay for the next opening.
-        let Ok(([width, height], words)) = pdf.page(page) else {
-            break;
+        let Ok((_, words)) = pdf.words(page) else {
+            continue;
         };
-        let mut placed = Vec::with_capacity(words.len());
-        let mut len = 0;
-        for word in words {
-            if !placed.is_empty() {
-                len += 1;
-            }
-            let start = len;
-            len += word.text.encode_utf16().count() as i32;
-            placed.push((start, len, [word.x, word.y, word.w, word.h]));
-            // The reader stops at the same length.
-            if len > 200_000 {
-                break;
-            }
-        }
+        let words: Vec<_> = words.iter().map(|w| w.text.as_str()).collect();
         for mark in marks
             .iter_mut()
-            .filter(|m| m.section == page && unplaced(m, doc.pages))
+            .filter(|m| m.section == page && unplaced(m))
         {
-            mark.area = lines(&placed, mark.start, mark.end)
-                .into_iter()
-                .map(|[x, y, w, h]| {
-                    [x / width, y / height, w / width, h / height].map(|v| v as f32)
-                })
-                .filter(|a| a.iter().all(|v| v.is_finite()))
-                .collect();
+            for (start, end) in find(mark, &words) {
+                mark.area
+                    .extend(pdf.area(page, start, end).unwrap_or_default());
+            }
             changed |= !mark.area.is_empty();
         }
     }
     changed
 }
 
-/// One box per line for the words in `lo..hi`, joined as the PDF reader joins them: across
-/// normal spaces, never across columns or lines.
-fn lines(words: &[(i32, i32, [f64; 4])], lo: i32, hi: i32) -> Vec<[f64; 4]> {
-    let mut boxes = Vec::new();
-    let mut line: Option<[f64; 4]> = None;
-    for &(start, end, r) in words {
-        if end <= lo || start >= hi || r[2] <= 0. || r[3] <= 0. {
-            continue;
-        }
-        line = Some(match line {
-            Some(l) => {
-                let gap = (r[0] - (l[0] + l[2])).max(l[0] - (r[0] + r[2]));
-                let centers = (l[1] + l[3] / 2. - (r[1] + r[3] / 2.)).abs();
-                if gap < r[3] * 0.6 && centers < r[3] * 0.3 {
-                    let [x0, y0] = [l[0].min(r[0]), l[1].min(r[1])];
-                    let [x1, y1] = [
-                        (l[0] + l[2]).max(r[0] + r[2]),
-                        (l[1] + l[3]).max(r[1] + r[3]),
-                    ];
-                    [x0, y0, x1 - x0, y1 - y0]
-                } else {
-                    boxes.push(l);
-                    r
-                }
-            }
-            None => r,
-        });
-    }
-    boxes.extend(line);
-    boxes
+/// Marks without a place count their offsets in the words of an earlier text engine. Find their
+/// quote instead, near those offsets.
+pub(super) fn place_old_marks(doc: &super::fixed::Document, marks: &mut [Mark]) -> bool {
+    place(doc, marks, |mark, words| {
+        super::quotes::locate(&mark.quote, mark.start, words)
+    })
 }
 
 #[derive(Default)]
@@ -289,6 +247,7 @@ pub fn find(images: &Images, sections: &[Destination], query: &str) -> Matches {
         }
         let mut processed = 0;
         let _ = doc.text(|i, text| {
+            let Some(text) = text else { return };
             if scan_text(
                 std::iter::once((None, Some(text), false)),
                 &[(i, "")],
@@ -301,6 +260,8 @@ pub fn find(images: &Images, sections: &[Destination], query: &str) -> Matches {
             }
         });
         found.skipped = doc.pages - processed;
+        // A highlight made from a result keeps its place.
+        place(doc, &mut found.hits, |hit, _| vec![(hit.start, hit.end)]);
         return found;
     }
     let mut index = 0;
@@ -356,24 +317,5 @@ mod tests {
         assert_eq!((first.start, first.end, first.section), (3, 14, 0));
         assert_eq!(m.hits[1].section, 1);
         assert_eq!(first.quote, "Café   noir");
-    }
-    #[test]
-    fn pdf_lines_join_words_but_not_lines_or_columns() {
-        let words = [
-            (0, 3, [10., 10., 30., 10.]),
-            (4, 8, [43., 10., 40., 10.]),
-            (9, 12, [300., 10., 30., 10.]), // another column
-            (13, 16, [10., 30., 30., 10.]), // next line
-        ];
-        assert_eq!(
-            lines(&words, 0, 16),
-            [
-                [10., 10., 73., 10.],
-                [300., 10., 30., 10.],
-                [10., 30., 30., 10.]
-            ]
-        );
-        assert_eq!(lines(&words, 4, 9), [[43., 10., 40., 10.]]);
-        assert!(lines(&words, 100, 120).is_empty());
     }
 }
