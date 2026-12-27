@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.5] - 2026-12-27
+
 ### Changed
 
 - PDF highlights also keep their place on the page, so they stay on the same words if a later
