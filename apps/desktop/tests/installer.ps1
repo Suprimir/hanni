@@ -29,8 +29,11 @@ $cli = Join-Path $dir 'hanni-convert.exe'
 if ($LASTEXITCODE) { throw 'Import failed' }
 $db = Join-Path $catalog 'library.db'
 $hash = (Get-FileHash $db).Hash
+$stale = @('libold.dll', 'msys2-licenses\old\COPYING') | ForEach-Object { Join-Path $dir $_ }
+foreach ($file in $stale) { New-Item -ItemType File -Force $file | Out-Null }
 Run-Setup $Installer ''
 if ((Get-FileHash $db).Hash -ne $hash) { throw 'Reinstallation changed library' }
+foreach ($file in $stale) { if (Test-Path $file) { throw "Update kept $file" } }
 foreach ($file in 'hanni-desktop.exe','hanni-layout.exe','hanni-pdf.exe','hanni-print.exe',
     'hanni-comic.exe','hanni-mtp.exe','QtWebEngineProcess.exe','plugins\platforms\qwindows.dll',
     'resources\qtwebengine_resources.pak','LICENSE','rust-notices.zip') {

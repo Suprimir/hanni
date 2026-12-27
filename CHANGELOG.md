@@ -26,6 +26,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Updating on Windows removes the libraries that Hanni no longer uses, about 14 MB with this version.
 - A PDF page that cannot be drawn is now blank, with a notice, and the book stays open.
 
 ## [0.13.0-alpha.5] - 2026-12-27
