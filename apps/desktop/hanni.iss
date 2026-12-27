@@ -32,8 +32,9 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; Versions up to 0.13.0-alpha.5 read PDFs with this library.
-Type: files; Name: "{app}\libpoppler*.dll"
+; Setup copies these again. Without this, an update keeps the ones that Hanni no longer uses.
+Type: files; Name: "{app}\*.dll"
+Type: filesandordirs; Name: "{app}\msys2-licenses"
 
 [Files]
 ; Install the same staged files as the portable ZIP, including licenses and Qt data.
