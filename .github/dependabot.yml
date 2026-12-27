@@ -1,0 +1,17 @@
+# Once a month, propose in a single PR the new versions of the actions that CI uses.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    # Leave time for a bad release to be noticed.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
