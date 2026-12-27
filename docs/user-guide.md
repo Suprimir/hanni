@@ -313,10 +313,8 @@ to use the same window, notebook and reading tools as EPUB.
 - Positions and annotations live in the local database. Folder export
   copies the original PDF, without flattening notes into it.
 
-Building `hanni-pdf` requires a native Linux C++20 compiler, pkg-config,
-Qt6Gui and poppler-qt6 development files. For distribution keep `hanni-pdf`
-beside the desktop binary with the corresponding system libraries installed
-(`poppler-qt6` on Arch Linux). The PDF helper is independent of WebEngine.
+Keep the matching `hanni-pdf` executable next to `hanni-desktop`. Cargo builds
+both, and reading PDFs needs no other library.
 
 ### Read an EPUB inside Hanni
 

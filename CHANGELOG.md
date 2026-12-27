@@ -14,8 +14,9 @@ Notable changes to Hanni are recorded here. This file follows
 
 - PDFs open with [Minji](https://github.com/Suprimir/minji) instead of Poppler. Pages usually
   appear sooner, and highlights no longer leave gaps between the words of some scans.
-- Highlights in a PDF not opened since 0.13.0-alpha.4 or earlier are found by their text the next
+- Highlights in a PDF that you did not open with 0.13.0-alpha.5 are found by their text the next
   time you open it. If the text is not found, the note stays in the notebook with its page.
+- Building Hanni and running the Linux tarball no longer need Poppler.
 
 ### Fixed
 

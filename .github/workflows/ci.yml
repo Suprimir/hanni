@@ -37,7 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            libpoppler-qt6-dev libarchive-dev libnss3 libasound2t64 libxkbcommon-x11-0 \
+            libarchive-dev libnss3 libasound2t64 libxkbcommon-x11-0 \
             libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 \
             libxcb-image0 libxcb-render-util0 libxcb-randr0 libxcb-xkb1 libegl-dev libgl-dev \
             libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxss1 libcups2t64 \
@@ -51,7 +51,7 @@ jobs:
         run: |
           export PKG_CONFIG_PATH="$QT_ROOT/lib/pkgconfig"
           export LD_LIBRARY_PATH="$QT_ROOT/lib"
-          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6
+          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui
           helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
@@ -146,9 +146,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
             dbus-daemon python3-gi qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
-            libqt6webenginecore6-bin libpoppler-qt6-dev libarchive-dev \
+            libqt6webenginecore6-bin libarchive-dev \
             fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
-          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui poppler-qt6 libarchive libmtp glib-2.0
+          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui libarchive libmtp glib-2.0
 
       - name: Check examples and lint all targets
         if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
@@ -236,7 +236,6 @@ jobs:
             mingw-w64-ucrt-x86_64-qt6-base
             mingw-w64-ucrt-x86_64-qt6-imageformats
             mingw-w64-ucrt-x86_64-qt6-webengine
-            mingw-w64-ucrt-x86_64-poppler-qt6
             mingw-w64-ucrt-x86_64-libarchive
 
       - name: Verify Windows MSVC build before staging renderers
