@@ -1,6 +1,6 @@
 # <img src="apps/desktop/assets/hanni.svg" width="38" alt=""> Hanni
 
-[![CI and builds](https://github.com/Suprimir/hanni/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Suprimir/hanni/actions/workflows/ci.yml)
+[![CI](https://github.com/Suprimir/hanni/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/Suprimir/hanni/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-15594f)](LICENSE)
 [![Development: alpha](https://img.shields.io/badge/development-alpha-c67534)](CHANGELOG.md)
 
@@ -59,11 +59,11 @@ cargo build --release --locked -p hanni-desktop
 
 The first build downloads dependencies. Once built, Hanni works offline. Omit `./local/demo-library` to use `~/Hanni Library`.
 
-To add Hanni to the Linux application menu, run these commands from the extracted release folder in its permanent location. For a source build, use the repository root and set `bin="$PWD/target/release/hanni-desktop"` and `assets=apps/desktop/assets` instead of the first two lines.
+To add Hanni to the Linux application menu, run these commands from the repository root. The menu opens that build, so keep it in place.
 
 ```sh
-bin="$PWD/hanni-desktop"
-assets=.
+bin="$PWD/target/release/hanni-desktop"
+assets=apps/desktop/assets
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 id=io.github.Suprimir.Hanni
 install -Dm644 "$assets/hanni.svg" "$data/icons/hicolor/scalable/apps/$id.svg"

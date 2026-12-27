@@ -12,9 +12,9 @@ Download the x86-64 AppImage from [Releases](https://github.com/Suprimir/hanni/r
 and check its SHA-256 against `SHA256SUMS`. The examples below use the
 unversioned CI filename; substitute the versioned filename for a release.
 
-**CI and builds** builds and tests the image on pull requests and pushes to
-`main` except for documentation-only changes. Push and manual builds upload
-the image for seven days. The packaging step prints its SHA-256.
+**Packages** builds and tests the image on `main` and in pull requests that
+change how it is made. You can also run it by hand on any branch. The image
+stays for seven days. The packaging step prints its SHA-256.
 
 ```sh
 chmod +x hanni-linux-x86_64.AppImage

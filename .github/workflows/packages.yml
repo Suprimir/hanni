@@ -1,0 +1,157 @@
+# Build what people download. CI calls this on main, and Releases use those files.
+# Run it by hand to try the packages of a branch.
+name: Packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  linux:
+    name: Linux AppImage
+    # The oldest supported version of glibc.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: appimage
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
+            libarchive-dev libnss3 libasound2t64 libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 \
+            libxcb-image0 libxcb-render-util0 libxcb-randr0 libxcb-xkb1 libegl-dev libgl-dev \
+            libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxss1 libcups2t64 \
+            libpulse0 libgbm1 libfontconfig1-dev libdbus-1-dev libxkbcommon-x11-dev
+          python3 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install aqtinstall==3.3.0
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.10.2 linux_gcc_64 \
+            -O "$RUNNER_TEMP/qt" -m qtwebengine qtwebchannel qtpositioning qtshadertools qtimageformats
+          echo "QT_ROOT=$RUNNER_TEMP/qt/6.10.2/gcc_64" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          export PKG_CONFIG_PATH="$QT_ROOT/lib/pkgconfig"
+          export LD_LIBRARY_PATH="$QT_ROOT/lib"
+          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui
+          helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
+            jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
+          mkdir -p build/hanni
+          cp target/release/hanni-{desktop,convert,document,kindle-book,pdf} \
+            "$helpers"/hanni-{layout,print,comic,mtp,gvfs} LICENSE build/hanni/
+          python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
+      - name: Package and test
+        run: bash .github/scripts/appimage.sh
+      - name: Upload the AppImage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/hanni-linux-x86_64.AppImage
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows installer and ZIP
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-windows
+        with:
+          save-cache: 'false'
+      - name: Collect the licenses of the libraries
+        shell: msys2 {0}
+        run: |
+          set -eo pipefail
+          pacman -Q | grep '^mingw-w64-ucrt-x86_64-' > build/win/msys2-packages.txt
+          cp -R /ucrt64/share/licenses build/win/msys2-licenses
+          test -s build/win/msys2-licenses/qt6-webengine/LGPL-3.0-only.txt
+      - name: Collect the licenses of the Rust packages
+        run: python .github/scripts/notices.py x86_64-pc-windows-msvc build/win
+      - name: Build the installer and test it
+        run: |
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
+          $bootstrap = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest $url -OutFile $bootstrap
+          if ((Get-FileHash $bootstrap).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
+            throw 'Inno Setup checksum mismatch'
+          }
+          $dest = "$env:RUNNER_TEMP\Inno"
+          $process = Start-Process $bootstrap -ArgumentList "/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -Wait -PassThru
+          if ($process.ExitCode) { throw "Inno Setup installation failed: $($process.ExitCode)" }
+          $compiler = "$dest\ISCC.exe"
+          $version = python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $compiler /Qp "/DAppVersion=$version" "/DPayload=$PWD\build\win" "/O$PWD\build" apps\desktop\hanni.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = "$PWD\build\hanni-$version-windows-x86_64-setup.exe"
+          ./apps/desktop/tests/installer.ps1 -Installer $setup -Payload build/win
+          Move-Item $setup build/hanni-windows-x86_64-setup.exe
+      - name: Upload the installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/hanni-windows-x86_64-setup.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload the portable ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/win/
+          name: hanni-windows-x86_64
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS disk image
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      # The same as LSMinimumSystemVersion in apps/desktop/macos.py.
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: dmg
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build for both processors
+        run: |
+          cargo build --release --locked --workspace --bins \
+            --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - name: Package
+        run: |
+          mkdir -p build/licenses
+          cp LICENSE build/licenses/
+          python3 .github/scripts/notices.py aarch64-apple-darwin x86_64-apple-darwin build/licenses
+          python3 apps/desktop/macos.py target/{aarch64,x86_64}-apple-darwin/release \
+            --notices build/licenses --dmg build/hanni-macos-universal.dmg
+          shasum -a 256 build/hanni-macos-universal.dmg
+      - name: Install from the image and test
+        run: |
+          softwareupdate --install-rosetta --agree-to-license || true
+          apps/desktop/tests/macos.sh build/hanni-macos-universal.dmg "$RUNNER_TEMP/installed"
+          .github/scripts/macos-screens.sh "$RUNNER_TEMP/installed/Hanni.app" "$RUNNER_TEMP/screens"
+      - name: Upload the disk image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/hanni-macos-universal.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
