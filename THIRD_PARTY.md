@@ -19,6 +19,11 @@ checksum in `Cargo.lock`.
 - [Boko](https://crates.io/crates/boko) handles ebook formats under
   GPL-3.0-or-later. Hanni uses the [bundled SQLite](https://sqlite.org/copyright.html)
   library through rusqlite.
+- [Minji](https://github.com/Suprimir/minji) reads PDFs under MPL-2.0, with
+  [hayro](https://github.com/LaurenzV/hayro). The archive includes the notices of the Foxit
+  fonts, Adobe character maps and color profiles inside hayro.
+- The alloc-stdlib 0.2.4 notice comes from alloc-no-stdlib, published from the
+  [same repository](https://github.com/dropbox/rust-alloc-no-stdlib).
 - The Taffy 0.15.1 notice comes from its [upstream source revision](https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE).
   For crates without a packaged notice, the collector also uses the standard
   Apache 2.0 or MPL 2.0 text where applicable.

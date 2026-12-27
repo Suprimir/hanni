@@ -126,7 +126,7 @@ pub fn helper(comic: bool) -> Option<PathBuf> {
     if comic {
         super::helpers::executable("hanni-comic", option_env!("HANNI_COMIC_BUILD"))
     } else {
-        super::helpers::executable("hanni-pdf", option_env!("HANNI_PDF_BUILD"))
+        super::helpers::executable("hanni-pdf", None)
     }
 }
 pub fn comic(path: &std::path::Path) -> bool {
@@ -512,16 +512,92 @@ impl Document {
             }
         }
     }
-    pub(super) fn text(&self, mut page: impl FnMut(usize, &str)) -> Result<()> {
+    /// The text of each page, or None where it cannot be read.
+    pub(super) fn text(&self, mut page: impl FnMut(usize, Option<&str>)) -> Result<()> {
         if self.comic {
             return Err(Error::Comic);
         }
         request(self.bytes()?, "text", 0, |out| {
             for i in 0..self.pages {
                 let info = report(out)?;
-                page(i, info["text"].as_str().ok_or(Error::Pdf)?);
+                page(i, info["text"].as_str());
             }
             Ok(())
         })
+    }
+}
+
+/// The reader's viewport of a PDF. A page can still take the helper down, for example when it asks
+/// for too much memory. The next request starts another one where the last good page was.
+pub struct PdfView {
+    doc: Document,
+    helper: Option<PdfHelper>,
+    good: Option<Value>,
+}
+
+struct PdfHelper(Child);
+
+impl Drop for PdfHelper {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl PdfHelper {
+    fn open(data: &[u8]) -> Result<Self> {
+        let mut helper = Self(
+            crate::helper_command(helper(false).ok_or(Error::PdfEngine)?)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| Error::PdfEngine)?,
+        );
+        let input = helper.0.stdin.as_mut().unwrap();
+        input.write_all(&(data.len() as u32).to_be_bytes())?;
+        input.write_all(data)?;
+        Ok(helper)
+    }
+
+    fn ask(&mut self, msg: &Value) -> Result<(Value, Vec<u8>)> {
+        writeln!(self.0.stdin.as_mut().unwrap(), "{msg}")?;
+        super::publisher::read_frame(self.0.stdout.as_mut().unwrap(), msg)
+    }
+}
+
+impl PdfView {
+    pub fn new(doc: Document) -> Self {
+        Self {
+            doc,
+            helper: None,
+            good: None,
+        }
+    }
+
+    pub fn frame(&mut self, msg: &Value) -> Result<(Value, Vec<u8>)> {
+        // Taken until it answers, so a failed one is dropped.
+        let mut helper = match self.helper.take() {
+            Some(helper) => helper,
+            None => {
+                let mut helper = PdfHelper::open(self.doc.bytes()?)?;
+                if let Some(good) = &self.good {
+                    helper.ask(good)?;
+                }
+                helper
+            }
+        };
+        let (info, pixels) = helper.ask(msg)?;
+        self.helper = Some(helper);
+        if msg["op"] != "preview" && msg["op"] != "select" {
+            let mut good = msg.clone();
+            good["op"] = "layout".into();
+            good["section"] = info["section"].clone();
+            good["anchor"] = info["anchor"].clone();
+            good["style"][3] = info["pan"].clone();
+            good["target"] = Value::Null;
+            self.good = Some(good);
+        }
+        Ok((info, pixels))
     }
 }

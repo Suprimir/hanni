@@ -135,17 +135,9 @@ impl Pdf {
 
     /// Positioned words in PDF points plus the page height.
     pub fn words(&mut self, page: usize) -> Result<(f64, Vec<Word>)> {
-        self.page(page).map(|([_, height], words)| (height, words))
-    }
-
-    /// Positioned words in PDF points plus the page width and height.
-    pub fn page(&mut self, page: usize) -> Result<([f64; 2], Vec<Word>)> {
         self.helper.command(&format!("words {page}"))?;
         let info = self.helper.frame()?;
-        let size = ["w", "h"].map(|key| info[key].as_f64().filter(|v| v.is_finite() && *v > 0.));
-        let [Some(width), Some(height)] = size else {
-            return Err(Error::Pdf);
-        };
+        let height = info["h"].as_f64().ok_or(Error::Pdf)?;
         let mut words = Vec::new();
         for w in info["words"].as_array().ok_or(Error::Pdf)? {
             let f = |i: usize| w[i].as_f64().filter(|v| v.is_finite());
@@ -161,7 +153,14 @@ impl Pdf {
                 });
             }
         }
-        Ok(([width, height], words))
+        Ok((height, words))
+    }
+
+    /// Where a range of the text of a page is, as fractions of the page and one box per line.
+    pub fn area(&mut self, page: usize, start: i32, end: i32) -> Result<Vec<[f32; 4]>> {
+        self.helper.command(&format!("area {page} {start} {end}"))?;
+        let mut info = self.helper.frame()?;
+        serde_json::from_value(info["area"].take()).map_err(|_| Error::Pdf)
     }
 
     /// Render fitted to the box; `split` doubles the box of landscape pages.

@@ -28,6 +28,7 @@ pub mod fixed;
 pub mod helpers;
 pub mod notebook;
 pub mod publisher;
+mod quotes;
 pub mod reading;
 mod schema;
 mod sidecar;
@@ -42,9 +43,9 @@ use std::{
 };
 use uuid::Uuid;
 
-/// Whether this build has the helpers that open PDFs and comics and create PDFs.
-/// They need Qt, which the macOS build does not include.
-pub const HELPERS: bool = !cfg!(target_os = "macos");
+/// Whether this build has the helpers that open comics and create PDFs from books. They need Qt,
+/// which the macOS build does not include.
+pub const QT_HELPERS: bool = !cfg!(target_os = "macos");
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -85,11 +86,7 @@ pub enum Error {
     UnsupportedExport,
     #[error("Cannot open PDF. Choose an unprotected PDF up to 256 MiB and 10,000 pages.")]
     Pdf,
-    #[cfg_attr(target_os = "macos", error("Hanni cannot open PDFs on macOS yet."))]
-    #[cfg_attr(
-        not(target_os = "macos"),
-        error("PDF support requires hanni-pdf and Poppler Qt 6.")
-    )]
+    #[error("PDF support requires hanni-pdf beside hanni-desktop.")]
     PdfEngine,
     #[error(
         "Choose a readable, unencrypted CBZ (up to 1 GiB) or CBR (up to 256 MiB) with JPEG, PNG, WebP or GIF pages."

@@ -77,9 +77,9 @@ impl Catalog {
             location[6] = location[6].clamp(0, 1);
             location[7] = location[7].clamp(0, 1);
             let mut notebook = self.notebook(&key)?;
-            // Older PDF highlights only have character offsets. Keep their place as page
-            // fractions too, so they stay on the same words if the text engine changes.
-            if super::notebook::place_pdf_marks(doc, &mut notebook.marks) {
+            // Highlights from before 0.13.0-alpha.5 only have offsets in the text of another
+            // engine. Their quote says where they are.
+            if super::notebook::place_old_marks(doc, &mut notebook.marks) {
                 let _ = self.save_notebook(&key, &notebook);
             }
             return Ok(Publisher {
@@ -255,10 +255,7 @@ impl Publisher {
     pub fn stream(&self, out: &mut impl Write) -> Result<()> {
         let book = match &self.book {
             Images::Epub(book) => book,
-            Images::Fixed(doc) => {
-                let bytes = doc.bytes()?;
-                return frame(out, bytes, super::fixed::frame_limit(bytes));
-            }
+            Images::Fixed(_) => return Err(Error::Invalid),
         };
         let files = book.list_assets();
         let header = serde_json::json!({"sections":self.sections,"count":files.len()});

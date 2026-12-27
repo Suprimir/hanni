@@ -13,7 +13,7 @@ def bundle(profile):
     contents = app / "Contents"
     binaries = contents / "MacOS"
     binaries.mkdir(parents=True, exist_ok=True)
-    for name in ("hanni-desktop", "hanni-convert", "hanni-document", "hanni-kindle-book"):
+    for name in ("hanni-desktop", "hanni-convert", "hanni-document", "hanni-kindle-book", "hanni-pdf"):
         shutil.copy2(profile / name, binaries / name)
         if sys.platform == "darwin" and name != "hanni-desktop":
             subprocess.run(["codesign", "--force", "--sign", "-", binaries / name], check=True)

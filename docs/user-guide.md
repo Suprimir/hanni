@@ -51,7 +51,7 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 1. Choose **Add books** and select one or more EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
-   On macOS, Hanni cannot open PDF, CBZ or CBR files yet.
+   On macOS, Hanni cannot open CBZ or CBR files yet.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
    a duplicate out. **Esc** cancels remaining reviews, keeping completed ones.
    For CBZ files, Hanni checks the size and SHA-256 before opening the archive.
@@ -490,7 +490,7 @@ columns and line breaks before saving.
 
 ### Optional OCR add-on
 
-Not available on macOS, where Hanni does not open PDFs or comics yet.
+Not available on macOS, where Hanni cannot install it yet.
 
 1. Open **Convert → Add-ons** in the library, or **Manage OCR and languages**
    under **Text extraction** while converting a PDF.

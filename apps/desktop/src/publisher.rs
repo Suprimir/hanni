@@ -14,6 +14,7 @@ use std::{io::Write, path::PathBuf, process::Stdio, sync::mpsc};
 use uuid::Uuid;
 
 const PAGE_ERROR: &str = "Could not display that page. Try again or jump to another page.";
+const BLANK_PAGE: &str = "Hanni could not draw a page of this PDF, so it is blank.";
 
 /// A recognition of the whole comic, running while the user reads.
 pub struct Volume {
@@ -112,6 +113,8 @@ pub struct Layout {
     pub(crate) pending: Option<(&'static str, i32)>,
     legacy: i32,
     quote: String,
+    /// The place in a PDF page to show next, in fractions of it.
+    pub target: Option<[f32; 4]>,
     pub links: Vec<Value>,
 }
 impl Layout {
@@ -154,6 +157,7 @@ impl Layout {
             pending: None,
             legacy: book.legacy,
             quote: std::mem::take(&mut book.quote),
+            target: None,
             links: vec![],
         }
     }
@@ -163,10 +167,10 @@ impl Layout {
         let id = layout.id;
         let fixed = layout.fixed;
         let comic = layout.comic;
-        let path = if comic {
-            None // The reader already owns the verified archive session.
-        } else if fixed {
-            Some(hanni_desktop::catalog::fixed::helper(false)?)
+        let path = if fixed {
+            // The reader already owns the verified file.
+            hanni_desktop::catalog::fixed::helper(comic)?;
+            None
         } else {
             Some(hanni_desktop::catalog::helpers::layout()?)
         };
@@ -184,7 +188,7 @@ impl Layout {
                             s.status = if comic {
                                 "Comic page unavailable. Check the archive and image codecs."
                             } else {
-                                "PDF page unavailable. Check the file and Poppler installation."
+                                "PDF page unavailable. Check the file."
                             }
                             .into();
                             tx.announce(s.status.clone(), LiveRegion::Assertive);
@@ -385,6 +389,8 @@ impl Layout {
             .iter()
             .filter(|m| {
                 m.color != 0
+                    // An old highlight whose words were not found: its offsets are of no use.
+                    && (!self.fixed || self.comic || !m.area.is_empty())
                     && (self.fixed
                         || self.flow() && m.section < self.sections.len()
                         || self.sections.get(m.section).is_some_and(|s| s.0 == *path))
@@ -416,7 +422,7 @@ impl Layout {
         }
         let msg = json!({"marks":marks,"pick":pick,"area":self.tools.area,"targets":targets,"w":w,"h":h,"path":path,"fragment":fragment,"style":&style[2..],"anchor":self.pos[1],"shift":self.shift,
             "glide":std::mem::take(&mut self.glide) && op == "layout",
-            "legacy":self.legacy,"quote":self.quote,"op":op,"delta":delta,"section":self.section()});
+            "legacy":self.legacy,"quote":self.quote,"target":self.target.take(),"op":op,"delta":delta,"section":self.section()});
         self.legacy = 0;
         self.quote.clear();
         self.busy = self.send.send(msg).is_ok();
@@ -570,9 +576,13 @@ fn render(
         let Images::Fixed(doc) = &book.book else {
             return Err("Missing layout engine".into());
         };
-        return render_frames(receive, id, ui, [true, true], |msg| {
-            Ok(doc.comic_frame(msg)?)
-        });
+        if doc.comic {
+            return render_frames(receive, id, ui, [true, true], |msg| {
+                Ok(doc.comic_frame(msg)?)
+            });
+        }
+        let mut view = hanni_desktop::catalog::fixed::PdfView::new(doc.clone());
+        return render_frames(receive, id, ui, [true, false], |msg| Ok(view.frame(msg)?));
     };
     let mut child=hanni_desktop::helper_command(path).env("QT_QPA_PLATFORM","offscreen")
         .env("QT_SCALE_FACTOR","1").env_remove("QT_SCREEN_SCALE_FACTORS")
@@ -582,16 +592,13 @@ fn render(
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
-        let fixed = matches!(book.book, Images::Fixed(_));
         book.stream(&mut input)?;
-        let mut flow = (!fixed).then(|| crate::flow::Flow::new(&book.sections));
+        let mut flow = crate::flow::Flow::new(&book.sections);
         drop(book);
-        if !fixed {
-            let js = include_bytes!("layout.js");
-            input.write_all(&(js.len() as u32).to_be_bytes())?;
-            input.write_all(js)?;
-        }
-        render_frames(receive, id, ui, [fixed, false], |msg| {
+        let js = include_bytes!("layout.js");
+        input.write_all(&(js.len() as u32).to_be_bytes())?;
+        input.write_all(js)?;
+        render_frames(receive, id, ui, [false, false], |msg| {
             let mut ask = |msg: &Value| -> RenderResult<(Value, Vec<u8>)> {
                 writeln!(input, "{msg}")?;
                 Ok(hanni_desktop::catalog::publisher::read_frame(
@@ -599,10 +606,7 @@ fn render(
                     msg,
                 )?)
             };
-            match &mut flow {
-                Some(flow) => flow.frame(msg, &mut ask),
-                None => ask(msg),
-            }
+            flow.frame(msg, &mut ask)
         })
     })();
     let _ = child.kill();
@@ -624,7 +628,7 @@ fn render_frames(
     for msg in receive {
         let (info, rgba) = match frame(&msg) {
             Ok(frame) => frame,
-            Err(_) if comic && has_frame => {
+            Err(_) if fixed && has_frame => {
                 ui.update(move |s, tx| {
                     if let Some(r) = &mut s.reader
                         && let Some(l) = &mut r.layout
@@ -721,6 +725,14 @@ fn render_frames(
                     if r.error == Some(PAGE_ERROR) && msg["op"] != "layout" {
                         r.error = None;
                     }
+                    if info["blank"].as_array().is_some_and(|v| !v.is_empty()) {
+                        if r.error.is_none() {
+                            r.error = Some(BLANK_PAGE);
+                            tx.announce(BLANK_PAGE, LiveRegion::Assertive);
+                        }
+                    } else if r.error == Some(BLANK_PAGE) {
+                        r.error = None;
+                    }
                     l.tools.visible = info["visible"]
                         .as_array()
                         .into_iter()
@@ -730,12 +742,13 @@ fn render_frames(
                             if page >= l.sections.len() {
                                 return None;
                             }
-                            Some((
-                                v[0].as_i64()? as i32,
-                                v[1].as_i64()? as i32,
-                                serde_json::from_value(v[2].clone()).ok()?,
-                                page,
-                            ))
+                            Some(crate::tools::Shown {
+                                start: v[0].as_i64()? as i32,
+                                end: v[1].as_i64()? as i32,
+                                boxes: serde_json::from_value(v[2].clone()).ok()?,
+                                section: page,
+                                area: serde_json::from_value(v[4].clone()).unwrap_or_default(),
+                            })
                         })
                         .collect();
                     l.tools.copies =
@@ -769,9 +782,13 @@ fn render_frames(
                             };
                             l.tools.preview =
                                 serde_json::from_value(info["boxes"].clone()).unwrap_or_default();
-                            if let Some(i) = l.tools.visible.iter().position(|(a, b, _, page)| {
-                                (*a, *b) == (mark.start, mark.end)
-                                    && (!l.fixed || *page == mark.section)
+                            if let Some(i) = l.tools.visible.iter().position(|shown| {
+                                if l.fixed && !l.comic {
+                                    return shown.section == mark.section
+                                        && shown.covers(&l.tools.preview);
+                                }
+                                (shown.start, shown.end) == (mark.start, mark.end)
+                                    && (!l.fixed || shown.section == mark.section)
                             }) {
                                 l.open_visible(i, tx);
                             } else {
@@ -948,6 +965,78 @@ mod tests {
         assert_eq!(l.section(), 0);
         l.advance(1, false);
         assert_eq!(frames.try_recv().unwrap()["section"], 1);
+    }
+
+    #[test]
+    fn pdf_marks_are_shown_and_opened_by_their_place() {
+        use hanni_desktop::catalog::notebook::Mark;
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.fixed = true;
+        l.sections = (0..3)
+            .map(|i| (i.to_string(), String::new(), String::new()))
+            .collect();
+        l.pos = [0, 1_000_000_000, 1, 0, 100, 0, 0, 0, 0, 0];
+        l.size = [800, 600];
+        let mark = |start, top: f32| Mark {
+            section: 2,
+            start,
+            end: start + 5,
+            quote: "river".into(),
+            note: String::new(),
+            color: 1,
+            area: vec![[0.25, top, 0.5, 0.125]],
+        };
+        // The second shares its offsets with the first. The last was not found on its page.
+        l.tools.book.marks = vec![mark(7, 0.25), mark(7, 0.5), mark(7, 0.)];
+        l.tools.book.marks[2].area.clear();
+        l.request("layout", 0);
+        assert_eq!(
+            frames.try_recv().unwrap()["marks"],
+            json!([
+                [7, 12, 1, 2, [[0.25, 0.25, 0.5, 0.125]]],
+                [7, 12, 1, 2, [[0.25, 0.5, 0.5, 0.125]]]
+            ])
+        );
+        l.busy = false;
+        l.tools.visible = vec![crate::tools::Shown {
+            start: 7,
+            end: 12,
+            boxes: vec![[100., 300., 200., 20.]],
+            section: 2,
+            area: vec![[0.25, 0.5, 0.5, 0.125]],
+        }];
+        assert!(l.tools.visible[0].covers(&[[97., 302., 205., 18.]]));
+        assert!(!l.tools.visible[0].covers(&[[100., 300., 180., 20.]]));
+        assert!(!l.tools.visible[0].covers(&[[100., 322., 200., 20.]]));
+
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (900., 700.),
+            Env::new(false, 1.),
+        );
+        // Opening the highlight under the pointer takes the one in that place.
+        ui.update(|s, tx| s.layout_mut().unwrap().open_visible(0, tx));
+        assert_eq!(ui.state.layout_mut().unwrap().tools.editing, Some(1));
+        let mut go = |index| {
+            ui.update(move |s, tx| {
+                s.layout_mut().unwrap().busy = false;
+                s.go_mark(index, false, tx)
+            });
+            let sent = frames.try_iter().last().unwrap();
+            (sent["anchor"].clone(), sent["target"].clone())
+        };
+        assert_eq!(
+            go(1),
+            (json!(1_000_000_000), json!([0.25, 0.5, 0.5, 0.125]))
+        );
+        // Its offsets are of no use, so only the page is known.
+        assert_eq!(go(2), (json!(1_000_000_000), Value::Null));
     }
 
     #[test]
