@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.6] - 2026-12-27
+
 ### Added
 
 - Install Hanni on macOS 13 or later from a disk image, for Apple silicon and Intel. It is experimental
