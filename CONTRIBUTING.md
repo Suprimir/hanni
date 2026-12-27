@@ -102,30 +102,32 @@ from the repository root.
 
 ## GitHub Actions
 
-[CI and builds](.github/workflows/ci.yml) runs on pull requests, pushes to
-`main` and manual runs. Each platform reports separately:
+| Workflow | What it does | When it runs |
+| --- | --- | --- |
+| [CI](.github/workflows/ci.yml) | Checks and tests on Linux, Windows and macOS | PRs and pushes to `main` |
+| [Packages](.github/workflows/packages.yml) | Builds and tests the AppImage, the Windows installer and ZIP, and the macOS disk image | Called by CI on `main`, and in PRs that change how they are made. By hand on any branch |
+| [Prepare version](.github/workflows/version.yml) | Opens the PR of a new version | By hand |
+| [Prepare release](.github/workflows/release.yml) | Drafts a release with the packages of `main` | By hand |
 
-- Linux checks formatting, examples and Clippy, runs the workspace tests
+CI has one job for each system:
+
+- **Linux** checks formatting, licenses, examples and Clippy, runs the workspace tests
   with PDF printing required, and exercises Qt WebEngine and simulated Kindle transfers.
-- Windows builds the [MSVC and Qt bundle](docs/windows.md) and tests the core,
-  catalog, conversion, export, library view and organizer.
-- macOS builds the Rust binaries, tests the core and opens the main screens.
-  Another job builds the [disk image](docs/macos.md) for both processors and installs
-  Hanni from it. This does not validate VoiceOver.
+- **Windows** builds the [MSVC and Qt bundle](docs/windows.md) and tests the core,
+  catalog, conversion, export, library view, organizer and PDF.
+- **macOS** builds the app, tests the core and PDFs, and opens the main screens.
+  This does not validate VoiceOver.
 
-**CI passed** is the only check required to merge into `main`. It passes when the
-desktop and AppImage jobs do. Documentation-only PRs and pushes do not compile or
-upload artifacts.
-This applies to Markdown in the repository root, `docs/` and `reports/`, images
-in `docs/images/`, the desktop asset README and the PR template. Mixed changes,
-workflows, release templates and scripts still run the full matrix.
+**CI passed** gathers their results and is the only check required to merge into
+`main`. It includes the packages when CI builds them.
 
-For a full test build, open **Actions → CI and builds → Run workflow** and select
-a branch. Successful Linux and Windows jobs outside pull requests keep
-artifacts for seven days. Extract the entire archive before starting Hanni.
-The Linux tarball needs compatible system libraries (see the
-[Linux dependencies](README.md#build-on-linux)); the Windows ZIP includes
-Qt and its plugins. Neither bundle includes OCR models or WordNet.
+Changes that only touch documentation skip these jobs: Markdown in the repository
+root, `docs/` and `reports/`, images in `docs/images/`, the desktop asset README and
+the PR template.
+
+To try the packages of a branch, open **Actions → Packages → Run workflow** and
+select it. The files stay for seven days. Extract the entire Windows ZIP before
+starting Hanni. No package includes OCR models or WordNet.
 
 ## Local checks
 

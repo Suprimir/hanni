@@ -58,5 +58,5 @@ jobs:
           fi
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" \
             --title "Hanni $VERSION" --notes-file notes.md "${flags[@]}" \
-            dist/*.AppImage dist/*.tar.gz dist/*.zip dist/*.exe dist/*.dmg dist/SHA256SUMS
+            dist/*.AppImage dist/*.zip dist/*.exe dist/*.dmg dist/SHA256SUMS
           bash .github/scripts/draft.sh "$VERSION" verify

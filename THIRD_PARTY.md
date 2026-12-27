@@ -32,7 +32,7 @@ checksum in `Cargo.lock`.
 
 ## Native components
 
-The Linux tarball uses system libraries. The AppImage bundles Qt 6.10.2
+The AppImage bundles Qt 6.10.2
 with Qt WebEngine and native libraries from Ubuntu 24.04, including
 libarchive, libmtp and XKB. It uses the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
 

@@ -1,0 +1,55 @@
+name: Build Hanni for Windows
+description: >-
+  Build the Rust programs with MSVC and the Qt helpers with MSYS2, and put them with their
+  libraries in build/win.
+
+inputs:
+  save-cache:
+    description: Whether this job may save the cache of Rust. Only main saves.
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-rust
+      with:
+        cache: desktop
+        save: ${{ inputs.save-cache }}
+
+    - name: Start the MSVC build alongside the MSYS2 setup
+      env:
+        CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
+      shell: pwsh
+      run: |
+        # Redirect inside cmd so the worker owns its log after this step exits.
+        $argLine = '/d /c .github\scripts\build-msvc.cmd >"%RUNNER_TEMP%\msvc.log" 2>&1'
+        $worker = Start-Process cmd.exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
+        "MSVC_PID=$($worker.Id)" >> $env:GITHUB_ENV
+
+    - name: Install the toolchain of the helpers
+      uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+      with:
+        msystem: UCRT64
+        update: true
+        install: >-
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-binutils
+          mingw-w64-ucrt-x86_64-python
+          mingw-w64-ucrt-x86_64-qt6-base
+          mingw-w64-ucrt-x86_64-qt6-imageformats
+          mingw-w64-ucrt-x86_64-qt6-webengine
+          mingw-w64-ucrt-x86_64-libarchive
+
+    - name: Wait for the MSVC build
+      shell: pwsh
+      run: |
+        $worker = Get-Process -Id $env:MSVC_PID -ErrorAction SilentlyContinue
+        if ($worker -and $worker.ProcessName -eq 'cmd') { $worker.WaitForExit() }
+        Get-Content "$env:RUNNER_TEMP/msvc.log"
+        if (!(Test-Path "$env:RUNNER_TEMP/msvc.ok")) { throw 'MSVC build failed' }
+        Copy-Item target/x86_64-pc-windows-msvc/release/hanni-*.exe build/win
+        Copy-Item LICENSE build/win
+
+    - name: Build the helpers and add their libraries
+      shell: msys2 {0}
+      run: python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win

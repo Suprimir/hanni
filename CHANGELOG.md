@@ -24,7 +24,11 @@ Notable changes to Hanni are recorded here. This file follows
   appear sooner, and highlights no longer leave gaps between the words of some scans.
 - Highlights in a PDF that you did not open with 0.13.0-alpha.5 are found by their text the next
   time you open it. If the text is not found, the note stays in the notebook with its page.
-- Building Hanni and running the Linux tarball no longer need Poppler.
+- Building Hanni no longer needs Poppler.
+
+### Removed
+
+- The Linux tarball. Use the AppImage, which already includes the libraries that Hanni needs.
 
 ### Fixed
 

@@ -1,10 +1,10 @@
-name: CI and builds
+# Check every change. Packages are built on main, and in a PR that changes how they are made.
+name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,193 +19,65 @@ env:
   CARGO_INCREMENTAL: '0'
 
 jobs:
-  appimage:
-    needs: changes
-    if: needs.changes.outputs.docs != 'true'
-    name: Linux AppImage (x86-64)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: appimage-noble
-          cache-on-failure: true
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            libarchive-dev libnss3 libasound2t64 libxkbcommon-x11-0 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 \
-            libxcb-image0 libxcb-render-util0 libxcb-randr0 libxcb-xkb1 libegl-dev libgl-dev \
-            libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxss1 libcups2t64 \
-            libpulse0 libgbm1 libfontconfig1-dev libdbus-1-dev libxkbcommon-x11-dev
-          python3 -m venv "$RUNNER_TEMP/aqt"
-          "$RUNNER_TEMP/aqt/bin/pip" install aqtinstall==3.3.0
-          "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.10.2 linux_gcc_64 \
-            -O "$RUNNER_TEMP/qt" -m qtwebengine qtwebchannel qtpositioning qtshadertools qtimageformats
-          echo "QT_ROOT=$RUNNER_TEMP/qt/6.10.2/gcc_64" >> "$GITHUB_ENV"
-      - name: Build on the oldest supported glibc baseline
-        run: |
-          export PKG_CONFIG_PATH="$QT_ROOT/lib/pkgconfig"
-          export LD_LIBRARY_PATH="$QT_ROOT/lib"
-          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui
-          helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
-            jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
-          mkdir -p build/hanni
-          cp target/release/hanni-{desktop,convert,document,kindle-book,pdf} \
-            "$helpers"/hanni-{layout,print,comic,mtp,gvfs} LICENSE build/hanni/
-          python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
-      - name: Package and smoke test
-        run: bash .github/scripts/appimage.sh
-      - name: Upload Linux AppImage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: github.event_name != 'pull_request'
-        with:
-          path: build/hanni-linux-x86_64.AppImage
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-  dmg:
-    needs: changes
-    if: needs.changes.outputs.docs != 'true'
-    name: macOS disk image (Apple silicon and Intel)
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      # The same as LSMinimumSystemVersion in apps/desktop/macos.py.
-      MACOSX_DEPLOYMENT_TARGET: '13.0'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up stable Rust
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup override set stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Build for both processors
-        run: |
-          cargo build --release --locked --workspace --bins \
-            --target aarch64-apple-darwin --target x86_64-apple-darwin
-      - name: Package
-        run: |
-          mkdir -p build/licenses
-          cp LICENSE build/licenses/
-          python3 .github/scripts/notices.py aarch64-apple-darwin x86_64-apple-darwin build/licenses
-          python3 apps/desktop/macos.py target/{aarch64,x86_64}-apple-darwin/release \
-            --notices build/licenses --dmg build/hanni-macos-universal.dmg
-          shasum -a 256 build/hanni-macos-universal.dmg
-      - name: Install from the image and test
-        run: |
-          softwareupdate --install-rosetta --agree-to-license || true
-          apps/desktop/tests/macos.sh build/hanni-macos-universal.dmg "$RUNNER_TEMP/installed"
-          .github/scripts/macos-screens.sh "$RUNNER_TEMP/installed/Hanni.app" "$RUNNER_TEMP/screens"
-      - name: Upload macOS disk image
-        if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: build/hanni-macos-universal.dmg
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
   changes:
-    name: Identify documentation-only changes
-    runs-on: ubuntu-latest
+    name: Find what changed
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     outputs:
       docs: ${{ steps.diff.outputs.docs }}
+      packaging: ${{ steps.diff.outputs.packaging }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-
       - id: diff
-        # Re-running a main push explicitly requests artifacts for that SHA.
-        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.run_attempt == 1)
+        # Re-running a push to main asks for the packages of that commit.
+        if: github.event_name == 'pull_request' || github.run_attempt == 1
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          # Compare the PR merge result or the entire push. A rename out of
+          # Compare the result of merging the PR, or the entire push. A rename out of the
           # source code must still count as a deletion of its original path.
           if git diff --quiet --no-renames "$BASE" HEAD -- \
             ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md' \
             ':(exclude,glob)reports/**/*.md' ':(exclude,glob)docs/images/**' \
             ':(exclude)apps/desktop/assets/README.md' ':(exclude).github/PULL_REQUEST_TEMPLATE.md'
           then
-            echo 'docs=true' >> "$GITHUB_OUTPUT"
+            echo 'docs=true' | tee -a "$GITHUB_OUTPUT"
+          fi
+          if ! git diff --quiet --no-renames "$BASE" HEAD -- \
+            .github/actions .github/scripts .github/workflows/ci.yml .github/workflows/packages.yml \
+            ':(glob)apps/desktop/*' ':(exclude)apps/desktop/Cargo.toml' \
+            apps/desktop/tests/{appimage.sh,installer.ps1,macos.sh}
+          then
+            echo 'packaging=true' | tee -a "$GITHUB_OUTPUT"
           fi
 
-  # The only check that main requires, so jobs can change their names. It always runs, since
-  # GitHub takes a required check that was skipped as passed.
-  passed:
-    name: CI passed
-    needs: [changes, desktop, appimage]
-    if: always()
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
-    steps:
-      - name: Check the result of every job
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          # Only changes in documentation may skip a job.
-          jq -e '.changes.result == "success" and (.changes.outputs.docs == "true") as $docs
-            | all(.[]; .result == "success" or ($docs and .result == "skipped"))' <<< "$NEEDS"
-
-  desktop:
+  linux:
+    name: Linux
     needs: changes
-    if: ${{ !cancelled() }}
-    env:
-      DOCS_ONLY: ${{ needs.changes.outputs.docs }}
-    name: Desktop (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-2025, macos-15]
-    runs-on: ${{ needs.changes.outputs.docs == 'true' && 'ubuntu-slim' || matrix.os }}
-    timeout-minutes: ${{ needs.changes.outputs.docs == 'true' && 5 || 90 }}
+    if: needs.changes.outputs.docs != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Check change detection
-        if: needs.changes.result != 'success'
-        run: exit 1
-
-      - name: Documentation only
-        if: env.DOCS_ONLY == 'true'
-        run: echo "Documentation only — no desktop build required."
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.DOCS_ONLY != 'true'
         with:
           persist-credentials: false
-
-      - name: Set up stable Rust
-        if: env.DOCS_ONLY != 'true'
-        run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup override set stable
-          rustc -vV
-
-      - name: Check formatting
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
-        run: cargo fmt --all -- --check
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: env.DOCS_ONLY != 'true'
+      - uses: ./.github/actions/setup-rust
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Install Linux desktop and renderer dependencies
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
+          cache: desktop
+          components: rustfmt,clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Check the licenses of the dependencies
+        run: |
+          for targets in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc \
+            "aarch64-apple-darwin x86_64-apple-darwin"; do
+            # Two targets go in one package on macOS.
+            python3 .github/scripts/notices.py $targets "$(mktemp -d)"
+          done
+      - name: Install the libraries of the system
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -214,15 +86,11 @@ jobs:
             libqt6webenginecore6-bin libarchive-dev \
             fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
           pkg-config --modversion Qt6WebEngineWidgets Qt6Gui libarchive libmtp glib-2.0
-
-      - name: Check examples and lint all targets
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
+      - name: Build the examples and lint
         run: |
           cargo build --workspace --examples --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
-
-      - name: Test workspace and native helpers
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
+      - name: Test
         env:
           HANNI_REQUIRE_PRINT: '1'
           QT_QPA_PLATFORM: offscreen
@@ -232,94 +100,20 @@ jobs:
           python3 apps/desktop/tests/publisher.py
           python3 apps/desktop/tests/kindle.py
 
-      - name: Build and stage Linux binaries
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux'
-        shell: bash
-        run: |
-          # Select this build's OUT_DIR, even when Cargo restored older builds.
-          helpers=$(cargo build --release --workspace --bins --locked --message-format=json-render-diagnostics |
-            jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
-          mkdir -p build/hanni
-          cp target/release/hanni-{desktop,convert,document,kindle-book,pdf} \
-            "$helpers"/hanni-{layout,print,comic,mtp,gvfs} LICENSE build/hanni/
-          id=$(cat apps/desktop/app-id)
-          cp "apps/desktop/assets/$id.desktop" apps/desktop/assets/hanni.svg build/hanni/
-          build/hanni/hanni-convert --help
-          python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
-          tar -C build -czf hanni-linux-x86_64.tar.gz hanni
-
-      - name: Test core
-        if: env.DOCS_ONLY != 'true' && runner.os != 'Linux'
+  windows:
+    name: Windows
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/build-windows
+      - name: Test the core
         run: cargo test --locked -p hanni-core
-
-      - name: Build and verify the macOS app bundle
-        if: env.DOCS_ONLY != 'true' && runner.os == 'macOS'
-        run: |
-          cargo build --locked --workspace --bins
-          cargo test --locked -p hanni-desktop --test pdf
-          python3 apps/desktop/macos.py target/debug
-          app=target/debug/Hanni.app
-          plutil -lint "$app/Contents/Info.plist"
-          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(cat apps/desktop/app-id)"
-          codesign --verify --strict "$app"
-
-      - name: Open the macOS app and take screenshots
-        if: env.DOCS_ONLY != 'true' && runner.os == 'macOS'
-        timeout-minutes: 5
-        run: .github/scripts/macos-screens.sh target/debug/Hanni.app "$RUNNER_TEMP/screens"
-
-      - name: Upload macOS screenshots
-        if: ${{ !cancelled() && env.DOCS_ONLY != 'true' && runner.os == 'macOS' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: macos-screens
-          path: ${{ runner.temp }}/screens
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Start Windows MSVC build alongside MSYS2 setup
-        id: msvc
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
-        env:
-          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
-        run: |
-          # Redirect inside cmd so the worker owns its log after this step exits.
-          $argLine = '/d /c .github\scripts\build-msvc.cmd >"%RUNNER_TEMP%\msvc.log" 2>&1'
-          $worker = Start-Process cmd.exe -ArgumentList $argLine -WindowStyle Hidden -PassThru
-          "MSVC_PID=$($worker.Id)" >> $env:GITHUB_ENV
-
-      - name: Install Windows helper toolchain
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
-        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
-        with:
-          msystem: UCRT64
-          update: true
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-binutils
-            mingw-w64-ucrt-x86_64-python
-            mingw-w64-ucrt-x86_64-qt6-base
-            mingw-w64-ucrt-x86_64-qt6-imageformats
-            mingw-w64-ucrt-x86_64-qt6-webengine
-            mingw-w64-ucrt-x86_64-libarchive
-
-      - name: Verify Windows MSVC build before staging renderers
-        if: ${{ !cancelled() && env.DOCS_ONLY != 'true' && runner.os == 'Windows' && steps.msvc.outcome == 'success' }}
-        run: |
-          $worker = Get-Process -Id $env:MSVC_PID -ErrorAction SilentlyContinue
-          if ($worker -and $worker.ProcessName -eq 'cmd') { $worker.WaitForExit() }
-          Get-Content "$env:RUNNER_TEMP/msvc.log"
-          if (!(Test-Path "$env:RUNNER_TEMP/msvc.ok")) { throw 'MSVC build failed' }
-          Copy-Item target/x86_64-pc-windows-msvc/release/hanni-*.exe build/win
-          Copy-Item LICENSE build/win
-
-      - name: Build and stage Windows renderers, plugins and DLLs
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
-        shell: msys2 {0}
-        run: python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
-
-      - name: Test Windows integrations beside the packaged helpers
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
+      - name: Test beside the helpers
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -Ctarget-feature=+crt-static
         run: |
@@ -330,63 +124,67 @@ jobs:
           cargo test --release --locked --target x86_64-pc-windows-msvc -p hanni-desktop `
             --test catalog --test conversion --test export --test library_view --test organizer --test pdf
 
-      - name: Collect Windows distribution notices
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
-        shell: msys2 {0}
+  macos:
+    name: macOS
+    needs: changes
+    if: needs.changes.outputs.docs != 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: desktop
+      - name: Test the core
+        run: cargo test --locked -p hanni-core
+      - name: Build the app and test
         run: |
-          set -eo pipefail
-          pacman -Q | grep '^mingw-w64-ucrt-x86_64-' > build/win/msys2-packages.txt
-          cp -R /ucrt64/share/licenses build/win/msys2-licenses
-          test -s build/win/msys2-licenses/qt6-webengine/LGPL-3.0-only.txt
+          cargo build --locked --workspace --bins
+          cargo test --locked -p hanni-desktop --test pdf
+          python3 apps/desktop/macos.py target/debug
+          app=target/debug/Hanni.app
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(cat apps/desktop/app-id)"
+          codesign --verify --strict "$app"
+      - name: Open the app and take screenshots
+        timeout-minutes: 5
+        run: .github/scripts/macos-screens.sh target/debug/Hanni.app "$RUNNER_TEMP/screens"
+      - name: Upload the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-screens
+          path: ${{ runner.temp }}/screens
+          if-no-files-found: ignore
+          retention-days: 7
 
-      - name: Collect Rust notices for Windows
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
-        run: python .github/scripts/notices.py x86_64-pc-windows-msvc build/win
+  packages:
+    name: Packages
+    needs: changes
+    if: >-
+      needs.changes.outputs.docs != 'true' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true')
+    uses: ./.github/workflows/packages.yml
 
-      - name: Build and test the per-user Windows installer
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows'
+  # The only check that main requires, so jobs can change their names. It always runs, since
+  # GitHub takes a required check that was skipped as passed.
+  passed:
+    name: CI passed
+    needs: [changes, linux, windows, macos, packages]
+    if: always()
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Check the result of every job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          PACKAGES: ${{ github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true' }}
         run: |
-          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe'
-          $bootstrap = "$env:RUNNER_TEMP\innosetup.exe"
-          Invoke-WebRequest $url -OutFile $bootstrap
-          if ((Get-FileHash $bootstrap).Hash -ne 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c') {
-            throw 'Inno Setup checksum mismatch'
-          }
-          $dest = "$env:RUNNER_TEMP\Inno"
-          $process = Start-Process $bootstrap -ArgumentList "/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -Wait -PassThru
-          if ($process.ExitCode) { throw "Inno Setup installation failed: $($process.ExitCode)" }
-          $compiler = "$dest\ISCC.exe"
-          $version = python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['workspace']['package']['version'])"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & $compiler /Qp "/DAppVersion=$version" "/DPayload=$PWD\build\win" "/O$PWD\build" apps\desktop\hanni.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $setup = "$PWD\build\hanni-$version-windows-x86_64-setup.exe"
-          ./apps/desktop/tests/installer.ps1 -Installer $setup -Payload build/win
-          Move-Item $setup build/hanni-windows-x86_64-setup.exe
-
-      - name: Upload Windows installer
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: build/hanni-windows-x86_64-setup.exe
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload Linux test bundle
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Linux' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: hanni-linux-x86_64.tar.gz
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Upload Windows test bundle
-        if: env.DOCS_ONLY != 'true' && runner.os == 'Windows' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: hanni-windows-x86_64
-          path: build/win/
-          if-no-files-found: error
-          retention-days: 7
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          # Changes in documentation skip every job, and most PRs skip the packages.
+          jq -e --argjson packages "$PACKAGES" '
+            .changes.result == "success" and (.changes.outputs.docs == "true") as $docs
+            | to_entries | all(.[]; .value.result == "success" or (.value.result == "skipped"
+                and ($docs or (.key == "packages" and ($packages | not)))))' <<< "$NEEDS"
