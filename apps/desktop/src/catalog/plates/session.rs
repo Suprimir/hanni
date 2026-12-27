@@ -135,9 +135,17 @@ impl Pdf {
 
     /// Positioned words in PDF points plus the page height.
     pub fn words(&mut self, page: usize) -> Result<(f64, Vec<Word>)> {
+        self.page(page).map(|([_, height], words)| (height, words))
+    }
+
+    /// Positioned words in PDF points plus the page width and height.
+    pub fn page(&mut self, page: usize) -> Result<([f64; 2], Vec<Word>)> {
         self.helper.command(&format!("words {page}"))?;
         let info = self.helper.frame()?;
-        let height = info["h"].as_f64().ok_or(Error::Pdf)?;
+        let size = ["w", "h"].map(|key| info[key].as_f64().filter(|v| v.is_finite() && *v > 0.));
+        let [Some(width), Some(height)] = size else {
+            return Err(Error::Pdf);
+        };
         let mut words = Vec::new();
         for w in info["words"].as_array().ok_or(Error::Pdf)? {
             let f = |i: usize| w[i].as_f64().filter(|v| v.is_finite());
@@ -153,7 +161,7 @@ impl Pdf {
                 });
             }
         }
-        Ok((height, words))
+        Ok(([width, height], words))
     }
 
     /// Render fitted to the box; `split` doubles the box of landscape pages.

@@ -6,6 +6,12 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Changed
+
+- PDF highlights also keep their place on the page, so they stay on the same words if a later
+  version reads the text of the PDF differently. Highlights made before get it the next time you
+  open the book; none is removed.
+
 ### Fixed
 
 - On macOS, keep the window buttons clear of the wordmark and the back buttons, and move the
