@@ -125,6 +125,10 @@ Changes that only touch documentation skip these jobs: Markdown in the repositor
 root, `docs/` and `reports/`, images in `docs/images/`, the desktop asset README and
 the PR template.
 
+Builds start from a cache that only `main` saves. After each push, **Remove old
+caches** deletes the replaced ones and any left by PRs, since GitHub keeps 10 GB.
+Without a cache, the macOS disk image takes about 30 minutes instead of 4.
+
 To try the packages of a branch, open **Actions → Packages → Run workflow** and
 select it. The files stay for seven days. Extract the entire Windows ZIP before
 starting Hanni. No package includes OCR models or WordNet.

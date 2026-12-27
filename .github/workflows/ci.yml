@@ -66,7 +66,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache: desktop
+          cache: tests
           components: rustfmt,clippy
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -167,6 +167,31 @@ jobs:
       needs.changes.outputs.docs != 'true' &&
       (github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true')
     uses: ./.github/workflows/packages.yml
+
+  # GitHub keeps 10 GB of caches. Leave room by removing those of PRs, which main cannot use,
+  # and those that a newer one replaced.
+  caches:
+    name: Remove old caches
+    needs: [linux, windows, macos, packages]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Keep the newest of each kind
+        run: |
+          gh cache list --limit 100 --json id,key,ref,createdAt --jq '
+            group_by(.ref != "refs/heads/main", (.key | sub("(-[0-9a-f]{8}){2}$|-conf:.*"; "")))[]
+            | sort_by(.createdAt) | if last.ref == "refs/heads/main" then .[:-1] else . end
+            | .[] | "\(.id) \(.ref) \(.key)"' |
+            while read -r id name; do
+              echo "Removing $name"
+              gh cache delete "$id"
+            done
 
   # The only check that main requires, so jobs can change their names. It always runs, since
   # GitHub takes a required check that was skipped as passed.
