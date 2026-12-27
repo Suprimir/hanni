@@ -527,6 +527,15 @@ impl Document {
     }
 }
 
+/// A line of the contents of a PDF.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Heading {
+    pub title: String,
+    pub level: usize,
+    /// A page and a point in fractions of it, if the heading goes anywhere.
+    pub place: Option<(usize, f32, f32)>,
+}
+
 /// The reader's viewport of a PDF. A page can still take the helper down, for example when it asks
 /// for too much memory. The next request starts another one where the last good page was.
 pub struct PdfView {
@@ -589,7 +598,7 @@ impl PdfView {
         };
         let (info, pixels) = helper.ask(msg)?;
         self.helper = Some(helper);
-        if msg["op"] != "preview" && msg["op"] != "select" {
+        if !matches!(msg["op"].as_str(), Some("preview" | "select" | "contents")) {
             let mut good = msg.clone();
             good["op"] = "layout".into();
             good["section"] = info["section"].clone();

@@ -483,6 +483,7 @@ impl State {
         };
         l.target = place.filter(|_| !l.comic);
         l.tools.flash = hit.then(|| mark.clone());
+        l.chosen = None;
         l.request("layout", 0);
         if self.reader.as_ref().is_some_and(|r| r.side.get()) {
             tx.instant();

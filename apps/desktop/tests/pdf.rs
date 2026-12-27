@@ -239,6 +239,50 @@ fn a_page_that_cannot_be_drawn_is_blank_and_a_lost_helper_starts_again() {
 }
 
 #[test]
+fn pdf_contents_have_their_place() {
+    let contents = |view: &mut fixed::PdfView| {
+        let (info, pixels) = view.frame(&json!({"op":"contents"})).unwrap();
+        assert!(pixels.is_empty());
+        serde_json::from_value::<Vec<fixed::Heading>>(info["headings"].clone()).unwrap()
+    };
+    let doc = fixed::Document::open(fixture().into_bytes()).unwrap();
+    assert!(contents(&mut fixed::PdfView::new(doc)).is_empty());
+
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>".into(),
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> >>".into(),
+        "<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count 1 >>".into(),
+        "<< /Title (Part one) /Parent 5 0 R /First 8 0 R /Last 8 0 R >>".into(),
+        "<< /Title (Currents) >>".into(),
+        "<< /Title (Rivers) /Parent 6 0 R /Dest [4 0 R /XYZ 30 200 0] >>".into(),
+    ];
+    let doc = fixed::Document::open(document(&objects).into_bytes()).unwrap();
+    let mut view = fixed::PdfView::new(doc);
+    let mut q = json!({"op":"layout","w":320,"h":360,"section":0,"style":[1,0,300,0],"anchor":1_000_000_000,"marks":[]});
+    assert_eq!(
+        view.frame(&q).unwrap().0["at"].as_f64().unwrap().floor(),
+        0.
+    );
+    let headings = contents(&mut view);
+    let titles: Vec<_> = headings.iter().map(|h| (&*h.title, h.level)).collect();
+    assert_eq!(titles, [("Part one", 0), ("Rivers", 1)]);
+    assert_eq!(headings[0].place, None);
+    let (page, x, y) = headings[1].place.unwrap();
+    assert_eq!(page, 1);
+    assert!(
+        (x - 0.1).abs() < 0.001 && (y - 0.5).abs() < 0.001,
+        "{x} {y}"
+    );
+    // Once there, it is the one being read.
+    q["section"] = json!(page);
+    q["target"] = json!([x, y, 0, 0]);
+    let at = view.frame(&q).unwrap().0["at"].as_f64().unwrap();
+    assert!((1.5..1.52).contains(&at), "{at}");
+}
+
+#[test]
 fn pdf_layout_goes_to_the_place_of_a_highlight() {
     let doc = fixed::Document::open(fixture().into_bytes()).unwrap();
     let mut view = fixed::PdfView::new(doc);
