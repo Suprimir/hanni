@@ -6,6 +6,7 @@ mod flow;
 mod home;
 #[cfg(any(target_os = "linux", windows))]
 mod kindle;
+mod links;
 mod motion;
 mod organize;
 mod publisher;

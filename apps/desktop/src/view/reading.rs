@@ -704,7 +704,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             {
                 let hover = l.hit(e.x, e.y);
                 let text = l.comic && l.lettering.at(e.x, e.y);
-                if hover != l.tools.hover || text != l.lettering.over_text {
+                let link = l.link_at(e.x, e.y).filter(|_| hover.is_none() && !writing);
+                if hover != l.tools.hover || text != l.lettering.over_text || link != l.over_link {
+                    l.over_link = link;
                     l.tools.hover = hover;
                     l.lettering.over_text = text;
                     tx.instant();
@@ -714,6 +716,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
         .on_hover_change(|s: &mut State, inside, tx| {
             if !inside && let Some(l) = s.layout_mut() {
                 l.tools.hover = None;
+                l.over_link = None;
                 l.edge = None;
                 tx.animated()
             }
@@ -758,6 +761,10 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                 && let Some(at) = tx.press_point()
                 && let Some(l) = s.layout_mut()
             {
+                if l.address.is_some() {
+                    s.close_page_menu(tx);
+                    return;
+                }
                 let text = l.comic && !tx.mods().cmd && l.lettering.at(at.x, at.y);
                 let selected =
                     l.tools.preview.iter().any(|&[x, y, w, h]| {
@@ -769,6 +776,8 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                     tx.instant();
                 } else if let Some(i) = l.hit(at.x, at.y) {
                     l.open_visible(i, tx)
+                } else if let Some(i) = l.link_at(at.x, at.y) {
+                    s.press_link(i, tx)
                 } else if text {
                     l.tools.area = false;
                     l.select([at.x, at.y, at.x, at.y])
@@ -836,6 +845,9 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                 }),
         );
     }
+    if l.over_link.is_some() && !l.tools.popup && !l.tools.dragging {
+        surface = surface.cursor(rune::Cursor::Pointer);
+    }
     if l.lettering.over_text && !l.tools.popup {
         surface = surface.cursor(rune::Cursor::Text);
     }
@@ -855,12 +867,26 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
         }
     }
     if !writing {
-        surface = surface.children(super::reader_bar::arrow(l, p));
+        surface = surface
+            .children(super::links::marks(l, p))
+            .children(super::links::destination(l, p))
+            .children(super::reader_bar::arrow(l, p));
     }
     surface = surface.children(super::reader_bar::hint(l, p));
     if l.tools.popup {
         surface = surface.child(super::tools::popup(l, p));
     }
+    if let Some(address) = &l.address {
+        surface = surface.child(super::links::question(l, address, p));
+    }
+    let surface = col()
+        .key("page-layers")
+        .frame_motion(rune::Anim::INSTANT)
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .children(super::links::targets(l).filter(|_| !writing))
+        .child(surface);
     if l.full {
         return surface;
     }

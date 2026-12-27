@@ -4,6 +4,7 @@ mod collections;
 mod device;
 mod fixed;
 mod home;
+mod links;
 mod options;
 mod organize;
 mod reader_bar;

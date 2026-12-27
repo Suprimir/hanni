@@ -4,7 +4,7 @@ use super::{
     page::{Words, draw, size},
     send,
 };
-use minji::{Area, Pdf};
+use minji::{Area, Pdf, Target};
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -13,6 +13,9 @@ use std::rc::Rc;
 const POSITION: i64 = 1_000_000_000;
 /// The most JSON for the contents. The desktop does not read answers over 1 MiB.
 const MAX_CONTENTS: usize = 1_000_000;
+/// The most links of a page, and the most JSON for those on a frame.
+const MAX_LINKS: usize = 1000;
+const MAX_LINK_DATA: usize = 256 << 10;
 /// Around the pages. The desktop fills the window with the same color.
 const BACKDROP: [u8; 4] = [0xe4, 0xe2, 0xdd, 0xff];
 const GAP: f64 = 12.;
@@ -64,9 +67,17 @@ impl Bounds {
     }
 }
 
+/// A part of a page that goes to another place of the document or to an address.
+struct Link {
+    areas: Vec<minji::Rect>,
+    text: String,
+    target: Value,
+}
+
 struct Cached {
     page: usize,
     words: Rc<Words>,
+    links: Rc<Vec<Link>>,
     /// The whole page at one zoom, or None if it could not be drawn.
     image: Option<(f64, Option<minji::Image>)>,
 }
@@ -78,6 +89,7 @@ struct Layer {
     zoom: f64,
     bounds: Bounds,
     words: Rc<Words>,
+    links: Rc<Vec<Link>>,
 }
 
 impl Layer {
@@ -185,10 +197,7 @@ impl<'a> View<'a> {
         let headings = self.pdf.contents().unwrap_or_default().into_iter();
         headings
             .map(|heading| {
-                let place = heading.place.and_then(|place| {
-                    let (w, h) = size(self.pdf, place.page)?;
-                    Some((place.page, f64::from(place.x) / w, f64::from(place.y) / h))
-                });
+                let place = heading.place.and_then(|place| self.place(place));
                 let title: String = heading.title.chars().take(300).collect();
                 json!([title, heading.level, place])
             })
@@ -329,12 +338,51 @@ impl<'a> View<'a> {
     fn cached(&mut self, page: usize) -> Cached {
         match self.cache.iter().position(|c| c.page == page) {
             Some(at) => self.cache.remove(at),
-            None => Cached {
-                page,
-                words: Rc::new(Words::read(self.pdf, page).unwrap_or_default()),
-                image: None,
-            },
+            None => {
+                let words = Words::read(self.pdf, page).unwrap_or_default();
+                Cached {
+                    page,
+                    links: Rc::new(self.links(page, &words)),
+                    words: Rc::new(words),
+                    image: None,
+                }
+            }
         }
+    }
+
+    fn links(&self, page: usize, words: &Words) -> Vec<Link> {
+        let links = self.pdf.links(page).unwrap_or_default().into_iter();
+        links
+            .take(MAX_LINKS)
+            .filter_map(|link| {
+                let target = match link.target {
+                    Target::Place(place) => json!(self.place(place)?),
+                    Target::Address(address) => json!(address),
+                    _ => return None,
+                };
+                let inside = |r: minji::Rect| {
+                    let (x, y) = (
+                        f32::midpoint(r.left, r.right),
+                        f32::midpoint(r.top, r.bottom),
+                    );
+                    let mut areas = link.areas.iter();
+                    areas.any(|a| (a.left..a.right).contains(&x) && (a.top..a.bottom).contains(&y))
+                };
+                let covered = words.iter().filter(|(_, word, _)| inside(word.bounds));
+                let covered: Vec<_> = covered.map(|(.., text)| text).take(20).collect();
+                Some(Link {
+                    text: covered.join(" ").chars().take(120).collect(),
+                    areas: link.areas,
+                    target,
+                })
+            })
+            .collect()
+    }
+
+    /// A page with fractions of it.
+    fn place(&self, place: minji::Place) -> Option<(usize, f64, f64)> {
+        let (w, h) = size(self.pdf, place.page)?;
+        Some((place.page, f64::from(place.x) / w, f64::from(place.y) / h))
     }
 
     fn paint(&mut self, op: &str, q: &Value) -> Option<()> {
@@ -442,6 +490,7 @@ impl<'a> View<'a> {
                 zoom: z,
                 bounds,
                 words: cached.words.clone(),
+                links: cached.links.clone(),
             };
             for (_, word, part) in layer.words.iter() {
                 if text.len() > 48_000 {
@@ -465,6 +514,26 @@ impl<'a> View<'a> {
                 self.cache.remove(0);
             }
             y += ph + GAP;
+        }
+        let mut links = vec![];
+        let mut room = MAX_LINK_DATA;
+        for layer in &self.layers {
+            for link in layer.links.iter() {
+                let boxes = link.areas.iter();
+                let boxes: Vec<_> = boxes
+                    .filter_map(|r| layer.place(*r).cut(self.window()))
+                    .map(Bounds::json)
+                    .collect();
+                if boxes.is_empty() {
+                    continue;
+                }
+                let link = json!({"boxes": boxes, "text": link.text, "target": link.target});
+                let len = link.to_string().len();
+                if len <= room {
+                    room -= len;
+                    links.push(link)
+                }
+            }
         }
         let page_width = self.layers[0].bounds.right - self.layers[0].bounds.left;
         let placed: Vec<_> = self
@@ -496,6 +565,7 @@ impl<'a> View<'a> {
             "count": count,
             "visible": visible,
             "blank": blank,
+            "links": links,
             "text": text.chars().take(12_000).collect::<String>(),
             "boxes": [],
         });

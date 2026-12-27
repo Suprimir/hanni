@@ -11,6 +11,8 @@ Notable changes to Hanni are recorded here. This file follows
 - Read, search and highlight PDFs on macOS, and convert them to other formats.
 - PDFs with a table of contents show it in the reading panel, beside the pages. It marks the
   chapter you are reading.
+- Links in PDFs work. Those to another page go there, and Back returns. Those to the web show
+  their address and ask before opening the browser.
 
 ### Changed
 

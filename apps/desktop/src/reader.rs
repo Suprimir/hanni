@@ -640,13 +640,8 @@ impl State {
         let Some((page, x, y)) = l.headings.get(index).and_then(|h| h.place) else {
             return;
         };
-        l.history.push([l.pos[0], l.pos[1], l.shift]);
-        l.tools.flash = None;
-        l.pos[0] = page as i32;
-        l.pos[1] = 1_000_000_000;
-        l.target = Some([x, y, 0., 0.]);
+        l.go_to(page, x, y);
         l.chosen = Some(index);
-        l.request("layout", 0);
         if self.reader.as_ref().is_some_and(|r| r.side.get()) {
             tx.instant();
         } else {
@@ -851,10 +846,8 @@ impl State {
                     || r.layout.as_ref().is_some_and(|l| l.tools.popup));
         if let Some(l) = self.layout_mut() {
             match key {
-                Key::Escape if l.tools.popup => {
-                    l.dismiss();
-                    tx.focus("book-page", true);
-                    tx.instant();
+                Key::Escape if l.tools.popup || l.address.is_some() => {
+                    self.close_page_menu(tx);
                 }
                 Key::Command('c') if on_page => self.copy_text(tx),
                 Key::Delete if l.tools.popup => self.delete_active(tx),

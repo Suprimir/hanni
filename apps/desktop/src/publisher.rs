@@ -117,6 +117,12 @@ pub struct Layout {
     /// The place in a PDF page to show next, in fractions of it.
     pub target: Option<[f32; 4]>,
     pub links: Vec<Value>,
+    /// The links of the PDF pages on screen.
+    pub page_links: Vec<crate::links::Link>,
+    /// The one under the pointer.
+    pub over_link: Option<usize>,
+    /// The web address that was pressed, until the reader opens it or not.
+    pub address: Option<crate::links::Address>,
     /// The contents of a PDF. They arrive after its first page, and many have none.
     pub headings: Vec<Heading>,
     /// Show the pages of a PDF in the panel, instead of its contents.
@@ -169,6 +175,9 @@ impl Layout {
             quote: std::mem::take(&mut book.quote),
             target: None,
             links: vec![],
+            page_links: vec![],
+            over_link: None,
+            address: None,
             headings: vec![],
             show_pages: false,
             chosen: None,
@@ -765,7 +774,13 @@ fn render_frames(
                     l.bottom = info["bottom"] == true;
                     l.page = info["page"].as_u64().unwrap_or(1) as usize;
                     l.count = info["count"].as_u64().unwrap_or(1) as usize;
-                    l.links = info["links"].as_array().cloned().unwrap_or_default();
+                    l.over_link = None;
+                    if l.fixed {
+                        l.page_links =
+                            serde_json::from_value(info["links"].clone()).unwrap_or_default();
+                    } else {
+                        l.links = info["links"].as_array().cloned().unwrap_or_default();
+                    }
                     l.at = info["at"].as_f64().unwrap_or(0.);
                     if l.fixed && !l.comic && l.pixels.is_none() {
                         let _ = l.send.send(json!({"op": "contents"}));
@@ -781,7 +796,9 @@ fn render_frames(
                         motion
                     });
                     l.displayed = l.pos;
-                    if r.error == Some(PAGE_ERROR) && msg["op"] != "layout" {
+                    if matches!(r.error, Some(PAGE_ERROR | crate::links::ADDRESS_ERROR))
+                        && msg["op"] != "layout"
+                    {
                         r.error = None;
                     }
                     if info["blank"].as_array().is_some_and(|v| !v.is_empty()) {
@@ -1188,6 +1205,137 @@ mod tests {
         // The first one goes nowhere.
         ui.update(|s, tx| s.go_heading(0, tx));
         assert!(frames.try_recv().is_err());
+    }
+
+    #[test]
+    fn pdf_links_go_to_their_place_and_ask_before_opening_an_address() {
+        use hanni_desktop::catalog::notebook::Mark;
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.fixed = true;
+        l.sections = (0..9)
+            .map(|i| (i.to_string(), String::new(), String::new()))
+            .collect();
+        l.pos = [2, 1_000_000_000, 1, 0, 100, 0, 0, 0, 0, 0];
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        l.page_links = serde_json::from_value(json!([
+            {"boxes": [[300, 100, 80, 20], [100, 130, 60, 20]], "text": "Chapter 5",
+                "target": [5, 0.1, 0.5]},
+            {"boxes": [[300, 200, 80, 20]], "text": "", "target": "https://example.org/a"},
+            {"boxes": [[300, 300, 80, 20]], "text": "Lost", "target": [99, 0.1, 0.5]},
+        ]))
+        .unwrap();
+        let state = State {
+            reader: Some(reader),
+            ..State::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (900., 700.),
+            Env::new(false, 1.),
+        );
+        ui.frame(0.);
+        ui.frame(0.);
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            (l.busy, l.pending, l.frame) = (false, None, l.size);
+        });
+        ui.frame(0.);
+        frames.try_iter().count();
+        let [left, top, ..] = ui.presented("book-page").unwrap().0;
+        let drag = |ui: &mut Runtime<State>, from: [f32; 2], to: [f32; 2]| {
+            ui.state.layout_mut().unwrap().busy = false;
+            ui.pointer_move(left + from[0], top + from[1]);
+            ui.frame(0.02);
+            ui.pointer_down(left + from[0], top + from[1]);
+            ui.frame(0.02);
+            ui.pointer_move(left + to[0], top + to[1]);
+            ui.frame(0.02);
+            ui.pointer_up(left + to[0], top + to[1]);
+            ui.frame(0.02);
+            ui.frame(0.02);
+            frames.try_iter().collect::<Vec<_>>()
+        };
+        // The second line of the link goes to the same place.
+        for at in [[310., 110.], [110., 140.]] {
+            let sent = drag(&mut ui, at, at);
+            assert_eq!(sent.last().unwrap()["section"], 5);
+            assert_eq!(sent.last().unwrap()["target"][1], 0.5);
+            ui.update(|s, _| {
+                let l = s.layout_mut().unwrap();
+                l.busy = false;
+                l.back();
+                assert_eq!(l.section(), 2);
+            });
+            frames.try_iter().count();
+        }
+        // Dragging from a link selects text instead.
+        let sent = drag(&mut ui, [310., 110.], [500., 160.]);
+        assert_eq!(sent[0]["op"], "preview");
+        assert_eq!(sent[0]["pick"], json!([310., 110., 500., 160.]));
+        assert_eq!(ui.state.layout_mut().unwrap().section(), 2);
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            l.clear_selection();
+            (l.busy, l.pending) = (false, None);
+        });
+        ui.frame(0.);
+        frames.try_iter().count();
+        // An address outside of the document is only opened after asking.
+        let ask = |ui: &mut Runtime<State>| {
+            assert!(drag(ui, [310., 210.], [310., 210.]).is_empty());
+            assert!(ui.take_url_requests().is_empty());
+            assert!(ui.find("address-question").is_some());
+        };
+        ask(&mut ui);
+        ui.click("keep-reading");
+        ui.frame(0.);
+        assert!(ui.find("address-question").is_none());
+        ask(&mut ui);
+        // A press on the page, even on another link, only closes the question.
+        assert!(drag(&mut ui, [310., 110.], [310., 110.]).is_empty());
+        assert!(ui.find("address-question").is_none());
+        ask(&mut ui);
+        ui.update(|s, tx| assert!(s.reading_key(&rune::Key::Escape, tx)));
+        ui.frame(0.);
+        assert!(ui.find("address-question").is_none() && ui.state.reader.is_some());
+        assert!(ui.take_url_requests().is_empty());
+        // The keyboard follows links too.
+        ui.update(|_, tx| tx.focus("link-1", true));
+        ui.frame(0.);
+        ui.key(rune::KeyEvent::from(rune::Key::Enter));
+        ui.frame(0.);
+        ui.click("open-address");
+        ui.frame(0.);
+        assert_eq!(ui.take_url_requests(), ["https://example.org/a"]);
+        assert!(ui.find("address-question").is_none());
+        // A page that is not in the document.
+        assert!(drag(&mut ui, [310., 310.], [310., 310.]).is_empty());
+        // A highlight over a link opens first.
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            let area = vec![[0.25, 0.25, 0.5, 0.125]];
+            l.tools.book.marks = vec![Mark {
+                section: 2,
+                start: 1,
+                end: 4,
+                quote: "river".into(),
+                note: String::new(),
+                color: 1,
+                area: area.clone(),
+            }];
+            l.tools.visible = vec![crate::tools::Shown {
+                start: 1,
+                end: 4,
+                boxes: vec![[300., 100., 80., 20.]],
+                section: 2,
+                area,
+            }];
+        });
+        ui.frame(0.);
+        assert!(drag(&mut ui, [310., 110.], [310., 110.]).is_empty());
+        assert_eq!(ui.state.layout_mut().unwrap().tools.editing, Some(0));
     }
 
     #[test]
