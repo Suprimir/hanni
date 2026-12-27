@@ -16,6 +16,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Changed
 
+- Selecting text in a PDF starts and ends at any letter instead of taking whole words. Right-click
+  selects a word. Search results mark only what you searched for.
 - PDFs open with [Minji](https://github.com/Suprimir/minji) instead of Poppler. Pages usually
   appear sooner, and highlights no longer leave gaps between the words of some scans.
 - Highlights in a PDF that you did not open with 0.13.0-alpha.5 are found by their text the next

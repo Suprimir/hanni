@@ -1,6 +1,7 @@
 //! The words of a page and its drawing.
 use minji::{Area, Image, PageText, Pdf, Rect, Word};
 use std::ops::Range;
+use unicode_normalization::char::is_combining_mark;
 
 /// The most text of a page, in UTF-16 units.
 const MAX_TEXT: usize = 200_000;
@@ -49,23 +50,68 @@ impl Words {
         first..last.max(first)
     }
 
-    /// The whole words that a range of offsets touches.
-    pub fn text(&self, range: Range<usize>) -> String {
-        let words = &self.source.words()[self.touched(&range)];
-        let words: Vec<_> = words
-            .iter()
-            .map(|word| &self.source.text()[word.range.clone()])
-            .collect();
-        words.join(" ")
+    /// Where an offset of a word is in `source`.
+    fn byte(&self, word: usize, offset: usize) -> usize {
+        let range = self.source.words()[word].range.clone();
+        let mut left = offset.saturating_sub(self.offsets[word].start);
+        for (at, c) in self.source.text()[range.clone()].char_indices() {
+            if left == 0 {
+                return range.start + at;
+            }
+            left = left.saturating_sub(c.len_utf16());
+        }
+        range.end
     }
 
-    /// One box per line for the words that a range of offsets touches, in points.
+    /// The offset of a place in `source`. Between two words it is the start of the second.
+    fn offset(&self, byte: usize) -> usize {
+        let words = &self.source.words()[..self.offsets.len()];
+        let i = words.partition_point(|word| word.range.end < byte);
+        let (Some(word), Some(at)) = (words.get(i), self.offsets.get(i)) else {
+            return self.offsets.last().map_or(0, |at| at.end);
+        };
+        let before = &self.source.text()[word.range.start..byte.max(word.range.start)];
+        at.start + before.encode_utf16().count()
+    }
+
+    /// The letters between two points of the page, as when dragging from one to the other.
+    pub fn between(&self, from: (f32, f32), to: (f32, f32)) -> Option<Range<usize>> {
+        let found = self.source.select(from, to);
+        let text = self.source.text();
+        // A letter and the accents after it go together.
+        let accent = |at: &usize| text[*at..].chars().next().is_some_and(is_combining_mark);
+        let start = (0..=found.start)
+            .rev()
+            .filter(|&at| text.is_char_boundary(at))
+            .find(|at| !accent(at))?;
+        let end = (found.end..=text.len())
+            .filter(|&at| text.is_char_boundary(at))
+            .find(|at| !accent(at))?;
+        let range = self.offset(start)..self.offset(end);
+        // Without the spaces at both ends.
+        let touched = self.offsets.get(self.touched(&range))?;
+        let range = range.start.max(touched.first()?.start)..range.end.min(touched.last()?.end);
+        (!range.is_empty()).then_some(range)
+    }
+
+    /// The text of a range of offsets.
+    pub fn text(&self, range: Range<usize>) -> String {
+        let words = self.touched(&range).map(|word| {
+            let (start, end) = (self.byte(word, range.start), self.byte(word, range.end));
+            &self.source.text()[start..end]
+        });
+        words.collect::<Vec<_>>().join(" ")
+    }
+
+    /// One box per line for a range of offsets, in points.
     pub fn boxes(&self, range: Range<usize>) -> Vec<Rect> {
-        match &self.source.words()[self.touched(&range)] {
-            [] => vec![],
-            [first, .., last] => self.source.bounds(first.range.start..last.range.end),
-            [word] => self.source.bounds(word.range.clone()),
+        let words = self.touched(&range);
+        if words.is_empty() {
+            return vec![];
         }
+        let start = self.byte(words.start, range.start);
+        self.source
+            .bounds(start..self.byte(words.end - 1, range.end))
     }
 
     /// The same as fractions of the page: left, top, width and height. The notebook keeps these.
