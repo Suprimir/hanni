@@ -77,7 +77,22 @@ fn pdf_round_trip_and_verified_source() {
     drop(db);
     let db = Catalog::open(&root).unwrap();
     let restored = db.layout(&db.open_reader(&id, None).unwrap()).unwrap();
+    // Opening the book gives the old highlight its place on the page and saves it.
+    let area = &restored.notebook.marks[0].area;
+    assert_eq!(area.len(), 1);
+    let [x, y, w, h] = area[0];
+    // "Water transport" in 20 pt Helvetica at (40, 320) on a 300 x 400 page.
+    assert!((x - 40. / 300.).abs() < 0.01, "{x}");
+    assert!(y > 0.1 && y + h < 0.25 && h > 0.03, "{y} {h}");
+    assert!(w > 0.4 && w < 0.7, "{w}");
+    layout.notebook.marks[0].area = area.clone();
     assert_eq!(restored.notebook, layout.notebook);
+    assert_eq!(
+        db.layout(&db.open_reader(&id, None).unwrap())
+            .unwrap()
+            .notebook,
+        layout.notebook
+    );
     assert_eq!(restored.location, layout.location);
     let out = db
         .export_file(&id, None, temp.path(), "Copy", |_| true)
@@ -141,6 +156,27 @@ fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
     assert_eq!(preview["selection"], json!([0, 15, "Water transport"]));
     assert_eq!(selected["pickPage"], 1);
     assert_eq!(selected["selection"], preview["selection"]);
+    assert!(preview.get("area").is_none());
+    // The selection also gives its place as page fractions, and a mark with a place is
+    // drawn there whatever its offsets say.
+    let area = selected["area"].clone();
+    assert_eq!(area.as_array().unwrap().len(), 1);
+    let mut placed = q.clone();
+    placed["op"] = json!("refresh");
+    placed["marks"] = json!([[300, 400, 2, 1, area]]);
+    let (moved, _) = command(placed);
+    assert_eq!(moved["visible"][0][0], 300);
+    for (a, b) in moved["visible"][0][2][0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(boxes[0].as_array().unwrap())
+    {
+        assert!(
+            (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() < 0.5,
+            "{a} {b}"
+        );
+    }
     q["op"] = json!("layout");
     q["section"] = json!(1);
     q["style"] = json!([1, 0, 150, 0]);

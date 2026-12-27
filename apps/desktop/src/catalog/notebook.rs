@@ -13,7 +13,8 @@ pub struct Mark {
     pub quote: String,
     pub note: String,
     pub color: u8, // 0 bookmark, 1 amber, 2 green, 3 blue, 4 rose
-    /// Comic marks only: page fractions as left, top, width, height.
+    /// Page fractions as left, top, width, height, one box per line. Comic marks and PDF
+    /// highlights have them; PDF highlights draw from them before their offsets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub area: Vec<[f32; 4]>,
 }
@@ -54,6 +55,97 @@ impl Catalog {
         self.db.execute("INSERT INTO catalog_meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",rusqlite::params![format!("notes:v1:{key}"),data])?;
         Ok(())
     }
+}
+
+fn unplaced(mark: &Mark, pages: usize) -> bool {
+    mark.color != 0 && mark.area.is_empty() && mark.end > mark.start && mark.section < pages
+}
+
+/// Give PDF highlights saved without `area` their place on the page. Their offsets count the
+/// UTF-16 units of the helper's words joined by one space, as the reader does. Marks that cannot
+/// be placed keep their offsets; none is removed. Returns whether any mark changed.
+pub(super) fn place_pdf_marks(doc: &super::fixed::Document, marks: &mut [Mark]) -> bool {
+    if doc.comic {
+        return false;
+    }
+    let pages: std::collections::BTreeSet<usize> = marks
+        .iter()
+        .filter(|m| unplaced(m, doc.pages))
+        .map(|m| m.section)
+        .collect();
+    if pages.is_empty() {
+        return false;
+    }
+    let Ok(mut pdf) = doc.bytes().and_then(super::plates::PdfSession::open) else {
+        return false;
+    };
+    let mut changed = false;
+    for page in pages {
+        // A helper that failed once is closed; the rest stay for the next opening.
+        let Ok(([width, height], words)) = pdf.page(page) else {
+            break;
+        };
+        let mut placed = Vec::with_capacity(words.len());
+        let mut len = 0;
+        for word in words {
+            if !placed.is_empty() {
+                len += 1;
+            }
+            let start = len;
+            len += word.text.encode_utf16().count() as i32;
+            placed.push((start, len, [word.x, word.y, word.w, word.h]));
+            // The reader stops at the same length.
+            if len > 200_000 {
+                break;
+            }
+        }
+        for mark in marks
+            .iter_mut()
+            .filter(|m| m.section == page && unplaced(m, doc.pages))
+        {
+            mark.area = lines(&placed, mark.start, mark.end)
+                .into_iter()
+                .map(|[x, y, w, h]| {
+                    [x / width, y / height, w / width, h / height].map(|v| v as f32)
+                })
+                .filter(|a| a.iter().all(|v| v.is_finite()))
+                .collect();
+            changed |= !mark.area.is_empty();
+        }
+    }
+    changed
+}
+
+/// One box per line for the words in `lo..hi`, joined as the PDF reader joins them: across
+/// normal spaces, never across columns or lines.
+fn lines(words: &[(i32, i32, [f64; 4])], lo: i32, hi: i32) -> Vec<[f64; 4]> {
+    let mut boxes = Vec::new();
+    let mut line: Option<[f64; 4]> = None;
+    for &(start, end, r) in words {
+        if end <= lo || start >= hi || r[2] <= 0. || r[3] <= 0. {
+            continue;
+        }
+        line = Some(match line {
+            Some(l) => {
+                let gap = (r[0] - (l[0] + l[2])).max(l[0] - (r[0] + r[2]));
+                let centers = (l[1] + l[3] / 2. - (r[1] + r[3] / 2.)).abs();
+                if gap < r[3] * 0.6 && centers < r[3] * 0.3 {
+                    let [x0, y0] = [l[0].min(r[0]), l[1].min(r[1])];
+                    let [x1, y1] = [
+                        (l[0] + l[2]).max(r[0] + r[2]),
+                        (l[1] + l[3]).max(r[1] + r[3]),
+                    ];
+                    [x0, y0, x1 - x0, y1 - y0]
+                } else {
+                    boxes.push(l);
+                    r
+                }
+            }
+            None => r,
+        });
+    }
+    boxes.extend(line);
+    boxes
 }
 
 #[derive(Default)]
@@ -264,5 +356,24 @@ mod tests {
         assert_eq!((first.start, first.end, first.section), (3, 14, 0));
         assert_eq!(m.hits[1].section, 1);
         assert_eq!(first.quote, "Café   noir");
+    }
+    #[test]
+    fn pdf_lines_join_words_but_not_lines_or_columns() {
+        let words = [
+            (0, 3, [10., 10., 30., 10.]),
+            (4, 8, [43., 10., 40., 10.]),
+            (9, 12, [300., 10., 30., 10.]), // another column
+            (13, 16, [10., 30., 30., 10.]), // next line
+        ];
+        assert_eq!(
+            lines(&words, 0, 16),
+            [
+                [10., 10., 73., 10.],
+                [300., 10., 30., 10.],
+                [10., 30., 30., 10.]
+            ]
+        );
+        assert_eq!(lines(&words, 4, 9), [[43., 10., 40., 10.]]);
+        assert!(lines(&words, 100, 120).is_empty());
     }
 }

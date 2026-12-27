@@ -76,8 +76,14 @@ impl Catalog {
             location[5] = location[5].clamp(if doc.comic { -12288 } else { 0 }, 12288);
             location[6] = location[6].clamp(0, 1);
             location[7] = location[7].clamp(0, 1);
+            let mut notebook = self.notebook(&key)?;
+            // Older PDF highlights only have character offsets. Keep their place as page
+            // fractions too, so they stay on the same words if the text engine changes.
+            if super::notebook::place_pdf_marks(doc, &mut notebook.marks) {
+                let _ = self.save_notebook(&key, &notebook);
+            }
             return Ok(Publisher {
-                notebook: self.notebook(&key)?,
+                notebook,
                 key,
                 book,
                 sections,

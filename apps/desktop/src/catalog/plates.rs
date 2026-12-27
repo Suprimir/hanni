@@ -28,6 +28,7 @@ use writer::Meta;
 pub(super) use bubbles::{Block, read as lettering};
 pub use options::Options;
 pub(super) use raster::Raster;
+pub(super) use session::Pdf as PdfSession;
 
 const MAX_FILES: usize = 10000;
 const MAX_IMAGE: u64 = 64 << 20;

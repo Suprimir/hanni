@@ -442,7 +442,8 @@ impl State {
         l.history.push([l.pos[0], l.pos[1], l.shift]);
         l.shift = 0;
         l.pos[0] = l.spread_start(mark.section) as i32;
-        l.pos[1] = if mark.area.is_empty() {
+        // PDF highlights also have an area, but their offsets still find the words and the pan.
+        l.pos[1] = if mark.area.is_empty() || !l.comic {
             mark.start
         } else {
             // In a continuous strip, leave room above so the rest of the bubble shows.

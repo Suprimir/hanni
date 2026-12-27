@@ -51,6 +51,32 @@ struct Words {
     }
   }
 };
+// One box per line for the words in [lo, hi). Bridge normal inter-word spaces
+// but never join columns or lines. An empty clip keeps the whole words.
+static QList<QRectF> lines(const QList<Word> &words, int lo, int hi,
+                           const QRectF &clip) {
+  QList<QRectF> boxes;
+  QRectF line;
+  for (const auto &word : words) {
+    if (word.end <= lo || word.start >= hi)
+      continue;
+    auto r = clip.isEmpty() ? word.rect : word.rect.intersected(clip);
+    if (r.isEmpty())
+      continue;
+    auto gap = std::max(r.left() - line.right(), line.left() - r.right());
+    if (!line.isEmpty() && gap < r.height() * .6 &&
+        std::abs(line.center().y() - r.center().y()) < r.height() * .3)
+      line = line.united(r);
+    else {
+      if (!line.isEmpty())
+        boxes.append(line);
+      line = r;
+    }
+  }
+  if (!line.isEmpty())
+    boxes.append(line);
+  return boxes;
+}
 static QSizeF dimensions(Page &p) {
   auto size = p.pageSizeF();
   if (!(size.width() >= 1 && size.height() >= 1 && size.width() <= 100000 &&
@@ -81,12 +107,16 @@ struct View {
     QRectF bounds;
     QString text;
     QList<Word> words;
+    // Every word of the page in points, for highlight places that do not
+    // depend on the viewport.
+    QList<Word> all;
+    QSizeF size;
   };
   QList<Layer> layers;
   QImage frame;
   Object report;
   bool pick(const Array &points, bool preview) {
-    Array boxes, selection;
+    Array boxes, selection, area;
     int page = index;
     if (points.size() == 4) {
       QPointF a(points[0].toDouble(), points[1].toDouble()),
@@ -119,42 +149,54 @@ struct View {
         selection = {lo, hi, l.text.mid(lo, hi - lo)};
         page = l.page;
         boxes = rects(l, lo, hi);
+        // Page fractions keep the place of the highlight if another text
+        // engine counts the characters differently.
+        for (const auto &r : lines(l.all, lo, hi, {}))
+          area.append(Array{r.x() / l.size.width(), r.y() / l.size.height(),
+                            r.width() / l.size.width(),
+                            r.height() / l.size.height()});
         break;
       }
     }
     if (preview)
       return send({{"boxes", boxes}, {"selection", selection}});
     Object info = report;
-    if (!selection.empty())
+    if (!selection.empty()) {
       info["selection"] = selection;
+      info["area"] = area;
+    }
     info["pickPage"] = page;
     info["boxes"] = boxes;
     return send(info, frame);
   }
   Array rects(const Layer &l, int lo, int hi) {
     Array boxes;
-    QRectF line;
-    auto flush = [&] {
-      if (!line.isEmpty())
-        boxes.append(Array{line.x(), line.y(), line.width(), line.height()});
-    };
-    for (const auto &word : l.words) {
-      if (word.end <= lo || word.start >= hi)
+    for (const auto &r : lines(l.words, lo, hi, QRectF(frame.rect())))
+      boxes.append(Array{r.x(), r.y(), r.width(), r.height()});
+    return boxes;
+  }
+  // Frame boxes for a highlight saved as page fractions.
+  Array fromArea(const Layer &l, const Array &area) {
+    Array boxes;
+    for (auto value : area) {
+      auto f = value.toArray();
+      if (f.size() != 4 || boxes.size() >= 256)
         continue;
-      auto r = word.rect.intersected(QRectF(frame.rect()));
-      if (r.isEmpty())
-        continue;
-      // Bridge normal inter-word spaces but never join columns or lines.
-      auto gap = std::max(r.left() - line.right(), line.left() - r.right());
-      if (!line.isEmpty() && gap < r.height() * .6 &&
-          std::abs(line.center().y() - r.center().y()) < r.height() * .3)
-        line = line.united(r);
-      else {
-        flush();
-        line = r;
+      double v[4];
+      bool ok = true;
+      for (int k = 0; k < 4; k++) {
+        v[k] = f[k].toDouble(NAN);
+        ok = ok && std::isfinite(v[k]) && std::abs(v[k]) <= 4;
       }
+      if (!ok)
+        continue;
+      auto &b = l.bounds;
+      auto r = QRectF(b.x() + v[0] * b.width(), b.y() + v[1] * b.height(),
+                      v[2] * b.width(), v[3] * b.height())
+                   .intersected(QRectF(frame.rect()));
+      if (!r.isEmpty())
+        boxes.append(Array{r.x(), r.y(), r.width(), r.height()});
     }
-    flush();
     return boxes;
   }
   bool paint(const Object &q) {
@@ -268,7 +310,7 @@ struct View {
           return false;
         painter.drawImage(clip.topLeft(), img);
       }
-      Layer layer{i, bounds, words.text, {}};
+      Layer layer{i, bounds, words.text, {}, words.words, size};
       for (auto word : words.words) {
         auto r = word.rect;
         word.rect =
@@ -280,12 +322,14 @@ struct View {
       }
       for (auto value : q["marks"].toArray()) {
         auto m = value.toArray();
-        if (m[3].toInt() != i)
+        if (m.size() < 4 || m[3].toInt() != i)
           continue;
         int a = m[0].toInt(), b = m[1].toInt(), color = m[2].toInt();
         if (color < 1 || color > 5)
           continue;
-        auto boxes = rects(layer, a, b);
+        // Saved page fractions win; character offsets are the fallback.
+        auto area = m.size() > 4 ? m.at(4).toArray() : Array{};
+        auto boxes = area.empty() ? rects(layer, a, b) : fromArea(layer, area);
         if (boxes.empty())
           continue;
         if (color != 5)
