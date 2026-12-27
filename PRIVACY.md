@@ -29,7 +29,8 @@ or evaluate field instructions. Only explicit conversion saves an EPUB.
 
 The PDF helper reads document bytes through private pipes. It renders
 pages and extracts text locally with Minji. Hanni never executes
-PDF actions, submits forms or follows embedded links. Page thumbnails
+PDF actions or submits forms. A web or mail address in a PDF opens in your
+browser or mail app only after Hanni shows it and you accept. Page thumbnails
 and extracted search text are held in memory.
 
 On Linux, the comic helper receives archive bytes through private pipes.

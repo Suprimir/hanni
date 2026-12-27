@@ -283,6 +283,57 @@ fn pdf_contents_have_their_place() {
 }
 
 #[test]
+fn pdf_links_have_their_words_and_only_go_to_places_and_addresses() {
+    let stream = "BT /F 20 Tf 40 320 Td (Water transport) Tj ET";
+    let link =
+        |rect: &str, to: &str| format!("<< /Type /Annot /Subtype /Link /Rect [{rect}] {to} >>");
+    let annotations = [
+        link("38 315 92 340", "/Dest [3 0 R /XYZ 30 200 0]"),
+        link(
+            "94 315 180 340",
+            "/A << /S /URI /URI (https://example.org/) >>",
+        ),
+        link("38 200 92 220", "/A << /S /Launch /F (program) >>"),
+        link(
+            "38 100 92 120",
+            "/A << /S /URI /URI (file:///etc/passwd) >>",
+        ),
+    ];
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 300 400] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> >>".into(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 5 0 R >> >> /Contents 6 0 R \
+             /Annots [{}] >>",
+            annotations.join(" ")
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ),
+        "<< /Title (Links) >>".into(),
+    ];
+    let doc = fixed::Document::open(document(&objects).into_bytes()).unwrap();
+    let mut view = fixed::PdfView::new(doc);
+    let q = json!({"op":"layout","w":320,"h":420,"section":1,"style":[1,0,100,0],"anchor":1_000_000_000,"marks":[]});
+    let (info, _) = view.frame(&q).unwrap();
+    let links = info["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert_eq!(links[0]["text"], "Water");
+    assert_eq!(links[0]["target"][0], 0);
+    assert!((links[0]["target"][2].as_f64().unwrap() - 0.5).abs() < 0.001);
+    // The page is as wide as the window without its margins, one pixel for each point.
+    let place: [f64; 4] = serde_json::from_value(links[0]["boxes"][0].clone()).unwrap();
+    for (a, b) in place.iter().zip([48., 66., 54., 25.]) {
+        assert!((a - b).abs() < 0.5, "{place:?}");
+    }
+    assert_eq!(links[1]["text"], "transport");
+    assert_eq!(links[1]["target"], "https://example.org/");
+}
+
+#[test]
 fn pdf_layout_goes_to_the_place_of_a_highlight() {
     let doc = fixed::Document::open(fixture().into_bytes()).unwrap();
     let mut view = fixed::PdfView::new(doc);

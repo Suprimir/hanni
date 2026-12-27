@@ -302,6 +302,9 @@ to use the same window, notebook and reading tools as EPUB.
 
 - **Contents** (Ctrl+T) lists the chapters of a PDF that has them and marks
   the one you are reading. Select one to go there; Backspace returns.
+- Press a link to go to another part of the PDF; Backspace returns. A link to
+  the web shows where it goes and asks before opening your browser. Shift+Tab
+  from the page reaches its links.
 - **Pages**, in the same panel, shows six thumbnails at a time and a page number field.
   Use Page Up / Down to move between pages, or F11 for full screen.
 - **View** (Ctrl+J) offers Fit page (Ctrl+0) and Fit width with continuous

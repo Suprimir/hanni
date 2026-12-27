@@ -107,6 +107,7 @@ impl Tools {
 }
 impl Layout {
     pub fn dismiss(&mut self) {
+        self.address = None;
         self.tools.hover = None;
         if self.tools.popup {
             self.tools.popup = false;
