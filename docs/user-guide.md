@@ -311,9 +311,10 @@ to use the same window, notebook and reading tools as EPUB.
   scrolling. Ctrl+P switches modes. Zoom with Ctrl++ / Ctrl+− or the toolbar.
   100% means page width. Use the wheel or Up / Down to scroll and Left /
   Right to pan when zoomed past the viewport width.
-- Ctrl+F searches extracted words. Drag to select words within one page.
-  Pick a color, attach a note, copy it with Ctrl+C or open the dictionary. Ctrl+B bookmarks
-  a page. Search, selection and spoken text depend on a usable text layer.
+- Ctrl+F searches extracted words. Drag to select text within one page, or
+  right-click a word to select it. Pick a color, attach a note, copy it with
+  Ctrl+C or open the dictionary. Ctrl+B bookmarks a page. Search, selection
+  and spoken text depend on a usable text layer.
   Image-only scans can be viewed and bookmarked; use the conversion center for offline OCR.
 - Positions and annotations live in the local database. Folder export
   copies the original PDF, without flattening notes into it.

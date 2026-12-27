@@ -219,7 +219,7 @@ impl<'a> View<'a> {
         }
     }
 
-    /// The words between two points of the frame, if they start on a page with text.
+    /// The letters between two points of the frame, or the word at one, if there is text there.
     fn select(&self, points: &Value) -> Option<Selection> {
         let [ax, ay, bx, by] = serde_json::from_value::<[f64; 4]>(points.clone()).ok()?;
         let (a, b) = ((ax, ay), (bx, by));
@@ -227,27 +227,32 @@ impl<'a> View<'a> {
             .layers
             .iter()
             .find(|layer| layer.bounds.distance(a) == (0., 0.))?;
-        let near = |point| {
-            layer
+        let range = if a == b {
+            let (range, bounds) = layer
                 .words
                 .iter()
                 .map(|(range, word, _)| (range, layer.place(word.bounds)))
                 .filter(|(_, bounds)| bounds.cut(self.window()).is_some())
-                .min_by(|a, b| {
+                .min_by(|one, other| {
                     // Being in the same line matters more than being close.
                     let far = |bounds: Bounds| {
-                        let (x, y) = bounds.distance(point);
+                        let (x, y) = bounds.distance(a);
                         x * x + y * y * 9.
                     };
-                    far(a.1).total_cmp(&far(b.1))
-                })
+                    far(one.1).total_cmp(&far(other.1))
+                })?;
+            let (x, y) = bounds.distance(a);
+            if x.max(y) > 3. {
+                return None;
+            }
+            range.clone()
+        } else {
+            let on_page = |(x, y): (f64, f64)| {
+                let at = |v: f64| (v / layer.zoom) as f32;
+                (at(x - layer.bounds.left), at(y - layer.bounds.top))
+            };
+            layer.words.between(on_page(a), on_page(b))?
         };
-        let ((first, bounds), (last, _)) = (near(a)?, near(b)?);
-        let (x, y) = bounds.distance(a);
-        if a == b && x.max(y) > 3. {
-            return None;
-        }
-        let range = first.start.min(last.start)..first.end.max(last.end);
         if range.len() > 4096 {
             return None;
         }

@@ -334,6 +334,65 @@ fn pdf_links_have_their_words_and_only_go_to_places_and_addresses() {
 }
 
 #[test]
+fn pdf_selection_starts_and_ends_at_any_letter() {
+    // In the font of the second line, "x" is a letter with an accent that has no joined form.
+    let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+        1 begincodespacerange <00> <FF> endcodespacerange\n\
+        3 beginbfchar <61> <0061> <62> <0062> <78> <00710301> endbfchar\n\
+        endcmap end end";
+    let stream = "BT /F 20 Tf 40 320 Td (Water transport) Tj /G 20 Tf 0 -40 Td (axb) Tj ET";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 300 400] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 4 0 R /G 5 0 R >> >> \
+         /Contents 6 0 R >>"
+            .into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 8 0 R >>".into(),
+        format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ),
+        "<< /Title (Letters) >>".into(),
+        format!("<< /Length {} >>\nstream\n{map}\nendstream", map.len()),
+    ];
+    let doc = fixed::Document::open(document(&objects).into_bytes()).unwrap();
+    let mut view = fixed::PdfView::new(doc);
+    // One pixel for each point, and the page starts at (10, 6).
+    let q = json!({"op":"layout","w":320,"h":420,"section":0,"style":[1,0,100,0],"anchor":1_000_000_000,"marks":[]});
+    view.frame(&q).unwrap();
+    let mut select = |pick: [f64; 4]| {
+        let (info, _) = view
+            .frame(&json!({"op":"select","w":320,"h":420,"pick":pick}))
+            .unwrap();
+        (
+            info["selection"].clone(),
+            serde_json::from_value::<Vec<[f64; 4]>>(info["area"].clone()).unwrap_or_default(),
+        )
+    };
+    // Helvetica: W is 18.9 points wide at this size, a 11.1, t 5.6, e 11.1 and r 6.7.
+    let (inside, area) = select([70., 80., 93., 80.]);
+    assert_eq!(inside, json!([1, 4, "ate"]));
+    assert!((area[0][2] - 27.8 / 300.).abs() < 0.005, "{area:?}");
+    // The same backwards, and across a space without taking it alone.
+    assert_eq!(select([93., 80., 70., 80.]).0, inside);
+    assert_eq!(select([93., 80., 125., 80.]).0, json!([4, 8, "r tr"]));
+    assert_eq!(select([108., 80., 125., 80.]).0, json!([6, 8, "tr"]));
+    // Too short to reach the middle of a letter.
+    assert_eq!(select([51., 80., 56., 80.]).0, Value::Null);
+    // Without dragging, the whole word.
+    assert_eq!(select([80., 80., 80., 80.]).0, json!([0, 5, "Water"]));
+    // An accent stays with its letter from both sides.
+    let accented = json!([16, 19, "aq\u{301}"]);
+    let (left, middle, right) = (51., 67., 82.);
+    assert_eq!(select([left, 120., middle, 120.]).0, accented);
+    assert_eq!(
+        select([middle, 120., right, 120.]).0,
+        json!([17, 20, "q\u{301}b"])
+    );
+}
+
+#[test]
 fn pdf_layout_goes_to_the_place_of_a_highlight() {
     let doc = fixed::Document::open(fixture().into_bytes()).unwrap();
     let mut view = fixed::PdfView::new(doc);
