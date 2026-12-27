@@ -14,5 +14,11 @@ for target in epub pdf; do
     "${cli[@]}" convert "$book" --target "$target"
     test -s "$(find "$lib/books" -name "*.$target" -print -quit)"
 done
+# Read the new PDF back in another library, where it is not a duplicate.
+cp "$(find "$lib/books" -name '*.pdf' -print -quit)" "$tmp/story.pdf"
+cli=("$bin/hanni-convert" --library "$tmp/PDF Library")
+book=$("${cli[@]}" import "$tmp/story.pdf")
+"${cli[@]}" convert "$book" --target txt
+grep -rq --include='*.txt' 'Hanni conversion test' "$tmp/PDF Library/books"
 cmp "$tmp/original" "$tmp/story.txt"
 cmp "$tmp/original" "$(find "$lib/books" -name '*.txt' -print -quit)"

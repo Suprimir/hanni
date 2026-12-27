@@ -27,8 +27,8 @@ bytes, a fallback title and modification time through a pipe. It creates
 a reading copy in memory. It does not request linked files, run macros
 or evaluate field instructions. Only explicit conversion saves an EPUB.
 
-On Linux, the PDF helper reads document bytes through private pipes.
-Poppler renders pages and extracts text locally. Hanni never executes
+The PDF helper reads document bytes through private pipes. It renders
+pages and extracts text locally with Minji. Hanni never executes
 PDF actions, submits forms or follows embedded links. Page thumbnails
 and extracted search text are held in memory.
 

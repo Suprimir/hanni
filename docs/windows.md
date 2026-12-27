@@ -38,7 +38,7 @@ executables, platform plugins, codecs and Qt WebEngine data.
 2. In an MSYS2 UCRT64 shell, install the matching toolchain and libraries:
 
    ```sh
-   pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,python,qt6-base,qt6-imageformats,qt6-webengine,poppler-qt6,libarchive}
+   pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,python,qt6-base,qt6-imageformats,qt6-webengine,libarchive}
    python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
    ```
 
