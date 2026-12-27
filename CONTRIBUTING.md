@@ -113,8 +113,9 @@ from the repository root.
   Another job builds the [disk image](docs/macos.md) for both processors and installs
   Hanni from it. This does not validate VoiceOver.
 
-All three desktop checks are required to merge into `main`. Documentation-only
-PRs and pushes report the three checks without compiling or uploading artifacts.
+**CI passed** is the only check required to merge into `main`. It passes when the
+desktop and AppImage jobs do. Documentation-only PRs and pushes do not compile or
+upload artifacts.
 This applies to Markdown in the repository root, `docs/` and `reports/`, images
 in `docs/images/`, the desktop asset README and the PR template. Mixed changes,
 workflows, release templates and scripts still run the full matrix.
