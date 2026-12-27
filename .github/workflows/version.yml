@@ -86,7 +86,7 @@ jobs:
           {
             echo "Review the date, migration notes and changes for **$VERSION**."
             echo "Approve the CI workflows on this PR, then merge after all checks pass."
-            echo "Once main is green, run **Prepare release** with version \`$VERSION\`."
+            echo "CI on main then drafts the release. Nothing is published until you do it."
             echo
             echo "## What's changed"
             echo

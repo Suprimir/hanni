@@ -104,10 +104,9 @@ from the repository root.
 
 | Workflow | What it does | When it runs |
 | --- | --- | --- |
-| [CI](.github/workflows/ci.yml) | Checks and tests on Linux, Windows and macOS | PRs and pushes to `main` |
-| [Packages](.github/workflows/packages.yml) | Builds and tests the AppImage, the Windows installer and ZIP, and the macOS disk image | Called by CI on `main`, and in PRs that change how they are made. By hand on any branch |
+| [CI](.github/workflows/ci.yml) | Checks and tests on Linux, Windows and macOS. Drafts the release of a new version | PRs and pushes to `main` |
+| [Packages](.github/workflows/packages.yml) | Builds and tests the AppImage, the Windows installer and ZIP, and the macOS disk image | Called by CI on `main`, and in PRs that change how they are made or prepare a version. By hand on any branch |
 | [Prepare version](.github/workflows/version.yml) | Opens the PR of a new version | By hand |
-| [Prepare release](.github/workflows/release.yml) | Drafts a release with the packages of `main` | By hand |
 
 CI has one job for each system:
 
@@ -187,8 +186,8 @@ Coordinate sensitive disclosures according to the [security policy](SECURITY.md)
 
 Release timing is a maintainer decision. Review the [release checklist](docs/releases.md)
 and use **Actions → Prepare version** to open a version PR.
-After the merge, **Actions → Prepare release** verifies
-the successful `main` build and renders the [notes template](.github/RELEASE_TEMPLATE.md).
+After the merge, CI on `main` drafts the release with its packages and the
+[notes template](.github/RELEASE_TEMPLATE.md).
 Only a maintainer publishes the draft. Never move a published tag or replace its assets.
 
 ## Contribution license

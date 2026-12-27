@@ -1,4 +1,5 @@
-# Check every change. Packages are built on main, and in a PR that changes how they are made.
+# Check every change. Packages are built on main, and in a PR that changes how they are made
+# or prepares a version. Merging a version also drafts its release.
 name: CI
 
 on:
@@ -25,12 +26,20 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs: ${{ steps.diff.outputs.docs }}
-      packaging: ${{ steps.diff.outputs.packaging }}
+      packaging: ${{ steps.diff.outputs.packaging || steps.version.outputs.unreleased }}
+      unreleased: ${{ steps.version.outputs.unreleased }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
+          # Publishing creates the tag.
+          if ! git rev-parse --quiet --verify "refs/tags/v$version" > /dev/null; then
+            echo "unreleased=$version" | tee -a "$GITHUB_OUTPUT"
+          fi
       - id: diff
         # Re-running a push to main asks for the packages of that commit.
         if: github.event_name == 'pull_request' || github.run_attempt == 1
@@ -165,7 +174,7 @@ jobs:
     needs: changes
     if: >-
       needs.changes.outputs.docs != 'true' &&
-      (github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true')
+      (github.event_name != 'pull_request' || needs.changes.outputs.packaging)
     uses: ./.github/workflows/packages.yml
 
   # GitHub keeps 10 GB of caches. Leave room by removing those of PRs, which main cannot use,
@@ -205,7 +214,7 @@ jobs:
       - name: Check the result of every job
         env:
           NEEDS: ${{ toJSON(needs) }}
-          PACKAGES: ${{ github.event_name != 'pull_request' || needs.changes.outputs.packaging == 'true' }}
+          PACKAGES: ${{ github.event_name != 'pull_request' || needs.changes.outputs.packaging != '' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
           # Changes in documentation skip every job, and most PRs skip the packages.
@@ -213,3 +222,23 @@ jobs:
             .changes.result == "success" and (.changes.outputs.docs == "true") as $docs
             | to_entries | all(.[]; .value.result == "success" or (.value.result == "skipped"
                 and ($docs or (.key == "packages" and ($packages | not)))))' <<< "$NEEDS"
+
+  draft:
+    name: Draft the release
+    needs: [changes, packages, passed]
+    if: github.event_name == 'push' && needs.changes.outputs.unreleased
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create a draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.changes.outputs.unreleased }}
+        run: bash .github/scripts/draft.sh "$VERSION"

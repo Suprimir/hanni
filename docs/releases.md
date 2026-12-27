@@ -74,25 +74,19 @@ the final version. These are examples, not scheduled releases. Use the
    `README.md` and `CHANGELOG.md`. Review the UTC date, migration notes and
    known limitations. Adjust the date in the PR if publication is delayed.
 4. Select **Approve workflows to run** on the bot PR when prompted. Merge
-   after all required checks pass, then wait for CI on `main`. This step
-   does not create a tag or a release.
+   after all required checks pass. The PR also builds and tests the packages.
 
-## 3. Verify, draft and publish
+## 3. Review and publish
 
-1. Open **Actions → Prepare release → Run workflow**, select `main`, enter the
-   exact version **without** `v` and leave the draft box unchecked for a preview.
-   The summary shows the [rendered template](../.github/RELEASE_TEMPLATE.md),
-   non-merge commit count, history link and checksums.
-2. The workflow reuses the successful **CI** push run for that exact
-   commit. If the push changed only documentation, it skipped compilation.
-   Select **Re-run all jobs** on the original `main` push run to build that SHA.
-   Use the same procedure for artifacts that expired after seven days.
-   A different commit or a separate manual test build cannot substitute.
-3. Run again with **Create an unpublished GitHub release** checked. This stages
+1. Wait for CI on `main`. When everything passes, **Draft the release** creates
+   an unpublished draft with the [rendered template](../.github/RELEASE_TEMPLATE.md),
    the Linux AppImage, Windows installer, portable ZIP, macOS disk image and
-   `SHA256SUMS`. All packages are checked against GitHub's artifact digests
-   before upload.
-4. Check the verified draft ID, tag and commit in the workflow summary.
+   `SHA256SUMS`. They are the packages of that same run, checked against GitHub's
+   artifact digests.
+2. Merging something else before publishing keeps the first draft. To draft the
+   newer commit, delete the draft and run **Draft the release** again in its CI run.
+   If its packages expired after seven days, select **Re-run all jobs**.
+3. Check the verified draft ID, tag and commit in the workflow summary.
    A draft URL may contain `untagged-…`. Check the **tag field** in the
    release editor: it must be `v` followed by the exact workspace version.
    If verification fails, do not publish. Review the existing draft first.
@@ -101,12 +95,12 @@ the final version. These are examples, not scheduled releases. Use the
    pre-releases. Test the downloads. On Linux, put all four packages and
    `SHA256SUMS` in one directory and
    run `sha256sum -c SHA256SUMS`.
-5. Check all packages against the [distribution notices](../THIRD_PARTY.md).
+4. Check all packages against the [distribution notices](../THIRD_PARTY.md).
    Verify the shipped library versions, Qt WebEngine/Chromium attributions
    and availability of the corresponding sources, including downstream patches
    and build scripts. Supply missing notices or sources before publishing.
-6. Click **Publish release** to publish the tag (for example `v0.11.0-alpha.2`)
+5. Click **Publish release** to publish the tag (for example `v0.11.0-alpha.2`)
    and files together. Confirm that the published release points to the
    verified tag and commit. Do not push a tag first. If a draft is incomplete,
-   delete the unpublished draft and prepare it again. Once published, use a
+   delete the unpublished draft and run **Draft the release** again. Once published, use a
    new version for corrections.
