@@ -21,5 +21,10 @@ book=$("${cli[@]}" import "$tmp/story.pdf")
 "${cli[@]}" convert "$book" --target txt
 grep -rq --include='*.txt' 'Hanni conversion test' "$tmp/PDF Library/books"
 python3 "$(dirname "$0")/publisher.py" "$bin/hanni-layout"
+# A comic made and read by the packaged helpers.
+mkdir "$tmp/pages"
+base64 -d > "$tmp/pages/1.png" <<< iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==
+"${cli[@]}" cbz "$tmp/pages" --out "$tmp/comic.cbz"
+"${cli[@]}" import "$tmp/comic.cbz"
 cmp "$tmp/original" "$tmp/story.txt"
 cmp "$tmp/original" "$(find "$lib/books" -name '*.txt' -print -quit)"

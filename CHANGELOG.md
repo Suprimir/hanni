@@ -6,6 +6,17 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Changed
+
+- Comics open with [Minji](https://github.com/Suprimir/minji) instead of Qt and libarchive.
+  Turning pages is faster, and the dots of a manga no longer draw squares when a page is made
+  smaller.
+- Adding a CBR that is already in the library does not read its pages again, as with CBZ.
+
+### Fixed
+
+- Many CBR files that did not open, and pictures with the wrong extension.
+
 ## [0.13.0-alpha.7] - 2026-12-28
 
 ### Added

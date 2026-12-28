@@ -31,12 +31,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            libarchive-dev libxkbcommon-x11-dev libxcb-xkb1 libegl-dev libgl-dev \
+            libxkbcommon-x11-dev libxcb-xkb1 libegl-dev libgl-dev \
             libfontconfig1-dev libdbus-1-dev
           python3 -m venv "$RUNNER_TEMP/aqt"
           "$RUNNER_TEMP/aqt/bin/pip" install aqtinstall==3.3.0
           "$RUNNER_TEMP/aqt/bin/aqt" install-qt linux desktop 6.10.2 linux_gcc_64 \
-            -O "$RUNNER_TEMP/qt" -m qtimageformats
+            -O "$RUNNER_TEMP/qt"
           echo "QT_ROOT=$RUNNER_TEMP/qt/6.10.2/gcc_64" >> "$GITHUB_ENV"
       - name: Build
         run: |
@@ -46,8 +46,8 @@ jobs:
           helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
-          cp target/release/hanni-{desktop,convert,document,kindle-book,layout,pdf} \
-            "$helpers"/hanni-{print,comic,mtp,gvfs} LICENSE build/hanni/
+          cp target/release/hanni-{desktop,comic,convert,document,kindle-book,layout,pdf} \
+            "$helpers"/hanni-{print,mtp,gvfs} LICENSE build/hanni/
           python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
       - name: Package and test
         run: bash .github/scripts/appimage.sh

@@ -12,10 +12,6 @@ use std::{
 };
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-fn ready() -> bool {
-    option_env!("HANNI_COMIC_BUILD").is_some()
-}
-
 fn run(data: &[u8], from: &str, to: &str, options: Value) -> Result<Vec<u8>, Error> {
     plates::convert(data, from, to, &options, &AtomicBool::new(false))
 }
@@ -164,9 +160,6 @@ fn pdf_preview_renders_the_requested_page_and_reports_the_total() {
 
 #[test]
 fn pdf_text_reads_columns_and_removes_repeated_headers() {
-    if !ready() {
-        return;
-    }
     let text = String::from_utf8(run(&articles(), "pdf", "txt", Value::Null).unwrap()).unwrap();
     assert!(
         !text.contains("Journal of Tests") && !text.contains("Page 2"),
@@ -189,9 +182,6 @@ fn pdf_text_reads_columns_and_removes_repeated_headers() {
 
 #[test]
 fn scanned_pdf_needs_ocr_and_reports_missing_engine() {
-    if !ready() {
-        return;
-    }
     let scan = run(
         &cbz(&[("1.png", png(300, 400, [255; 3]))]),
         "cbz",
@@ -216,9 +206,6 @@ fn scanned_pdf_needs_ocr_and_reports_missing_engine() {
 
 #[test]
 fn scanned_pdf_is_recognized_when_tesseract_is_installed() {
-    if !ready() {
-        return;
-    }
     let langs = Command::new("tesseract").arg("--list-langs").output();
     let Some(lang) = langs.ok().and_then(|o| {
         let out = String::from_utf8_lossy(&o.stdout).into_owned();
@@ -270,9 +257,6 @@ fn comic_text_is_selected_highlighted_and_kept_outside_the_archive() {
     else {
         return;
     };
-    if !ready() {
-        return;
-    }
     let pictures = run(
         &articles(),
         "pdf",
@@ -407,9 +391,6 @@ fn comic_text_is_selected_highlighted_and_kept_outside_the_archive() {
 
 #[test]
 fn comic_to_comic_keeps_originals_and_direction() {
-    if !ready() {
-        return;
-    }
     let (a, b, c) = (
         png(40, 60, [255, 0, 0]),
         png(40, 60, [0, 255, 0]),
@@ -453,9 +434,6 @@ fn comic_to_comic_keeps_originals_and_direction() {
 
 #[test]
 fn adaptation_options_change_pixels() {
-    if !ready() {
-        return;
-    }
     let photo = png_with(400, 600, |x, y| {
         [(x * 255 / 400) as u8, (y * 255 / 600) as u8, 90]
     });
@@ -504,9 +482,6 @@ fn adaptation_options_change_pixels() {
 
 #[test]
 fn crop_split_and_webtoon() {
-    if !ready() {
-        return;
-    }
     let framed = png_with(300, 400, |x, y| {
         if (100..200).contains(&x) && (150..250).contains(&y) {
             [0; 3]
@@ -578,9 +553,6 @@ fn crop_split_and_webtoon() {
 
 #[test]
 fn comic_to_pdf_and_epub_are_valid_fixed_layout() {
-    if !ready() {
-        return;
-    }
     let src = cbz(&[
         ("1.png", png(120, 160, [200, 30, 30])),
         ("2.png", png_with(120, 160, |x, _| [x as u8 * 2, 40, 200])),
@@ -645,9 +617,6 @@ fn comic_to_pdf_and_epub_are_valid_fixed_layout() {
 
 #[test]
 fn pdf_pages_convert_to_comic_and_split() {
-    if !ready() {
-        return;
-    }
     let out = run(
         &articles(),
         "pdf",
@@ -676,9 +645,6 @@ const GIF: [u8; 43] = [
 
 #[test]
 fn folder_builds_cbz_in_natural_order() {
-    if !ready() {
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("My Book");
     fs::create_dir_all(root.join("extra")).unwrap();
@@ -769,9 +735,6 @@ fn rejects_unsupported_wrong_and_cancelled_requests() {
         plates::convert(&src, "cbz", "cbz", &Value::Null, &AtomicBool::new(true)),
         Err(Error::Cancelled)
     ));
-    if !ready() {
-        return;
-    }
     assert!(matches!(
         run(&src, "pdf", "cbz", Value::Null),
         Err(Error::Pdf)
@@ -794,7 +757,6 @@ fn rejects_unsupported_wrong_and_cancelled_requests() {
 #[ignore = "downloads official Spanish and English models; requires Tesseract and PDF helpers"]
 fn downloaded_ocr_models() {
     use hanni_desktop::addons::{Inventory, MODELS};
-    assert!(ready());
     // Keep real user models and system data out of the test, even on failure.
     if std::env::var_os("HANNI_OCR_TEST_ROOT").is_none() {
         let root = tempfile::tempdir().unwrap();

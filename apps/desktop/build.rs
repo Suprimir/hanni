@@ -18,36 +18,8 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").unwrap() != "linux" {
         return;
     }
-    // SAFETY: Cargo passes the jobserver descriptors to this build script.
-    // Connect before opening files or starting any child processes.
-    let jobs = unsafe { jobserver::Client::from_env() };
     println!("cargo:rerun-if-env-changed=CXX");
-    println!("cargo:rerun-if-changed=src/print.cpp");
-    let renderers = [
-        ("print", "Qt6Gui", "hanni-print", "HANNI_PRINT_BUILD"),
-        ("comic", "libarchive", "hanni-comic", "HANNI_COMIC_BUILD"),
-    ];
-    std::thread::scope(|scope| {
-        let mut pending = renderers.into_iter().peekable();
-        while let Some((source, package, binary, key)) = pending.next() {
-            if source == "print" && !std::path::Path::new("src/print.cpp").is_file() {
-                continue;
-            }
-            // The build script owns one slot. Never wait for an extra one:
-            // -j1 and unavailable jobservers must still make progress.
-            let compile = move || renderer(source, package, binary, key);
-            if pending.peek().is_some()
-                && let Some(token) = jobs.as_ref().and_then(|j| j.try_acquire().ok().flatten())
-            {
-                scope.spawn(move || {
-                    let _slot = token;
-                    compile();
-                });
-            } else {
-                compile();
-            }
-        }
-    });
+    print_helper();
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-mtp");
     let flags = Command::new("pkg-config")
         .args(["--cflags", "--libs", "libmtp", "gio-unix-2.0"])
@@ -89,26 +61,19 @@ fn main() {
     println!("cargo:rustc-env=HANNI_MTP_BUILD={}", out.display());
 }
 
-fn renderer(source: &str, package: &str, binary: &str, key: &str) {
-    println!("cargo:rerun-if-changed=src/{source}.cpp");
+fn print_helper() {
+    println!("cargo:rerun-if-changed=src/print.cpp");
     let flags = Command::new("pkg-config")
-        .args(["--cflags", "--libs", package, "Qt6Gui"])
+        .args(["--cflags", "--libs", "Qt6Gui"])
         .output();
     if env::var("TARGET") != env::var("HOST") || !matches!(&flags,Ok(f) if f.status.success()) {
-        println!("cargo:warning={binary} unavailable: {package} development files required");
+        println!("cargo:warning=hanni-print unavailable: Qt6Gui development files required");
         return;
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join(binary);
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("hanni-print");
     let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
-        .args([
-            "-std=c++20",
-            "-O2",
-            "-fPIC",
-            "-Wall",
-            "-Wextra",
-            &format!("src/{source}.cpp"),
-            "-o",
-        ])
+        .args(["-std=c++20", "-O2", "-fPIC", "-Wall", "-Wextra"])
+        .args(["src/print.cpp", "-o"])
         .arg(&out)
         .args(
             String::from_utf8(flags.unwrap().stdout)
@@ -116,7 +81,7 @@ fn renderer(source: &str, package: &str, binary: &str, key: &str) {
                 .split_whitespace(),
         )
         .status()
-        .expect("compile native helper");
-    assert!(status.success(), "failed to build native helper");
-    println!("cargo:rustc-env={key}={}", out.display());
+        .expect("compile print helper");
+    assert!(status.success(), "failed to build print helper");
+    println!("cargo:rustc-env=HANNI_PRINT_BUILD={}", out.display());
 }

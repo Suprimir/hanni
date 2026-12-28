@@ -95,7 +95,7 @@ pub enum Error {
     #[cfg_attr(target_os = "macos", error("Hanni cannot open comics on macOS yet."))]
     #[cfg_attr(
         not(target_os = "macos"),
-        error("Comics require hanni-comic, Qt 6 image codecs and libarchive.")
+        error("Comic support requires hanni-comic beside hanni-desktop.")
     )]
     ComicEngine,
     #[error(

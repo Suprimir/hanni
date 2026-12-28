@@ -87,9 +87,14 @@ impl Catalog {
             .optional()?)
     }
 
-    // Only reuse metadata from a validated CBZ. Renaming another ZIP-based
-    // format must not bypass archive validation.
-    fn known_cbz(&self, hash: &str, size: u64) -> Result<Option<hanni_core::Preview>> {
+    // Only reuse metadata from a validated comic of the same format. Renaming another file
+    // must not bypass archive validation.
+    fn known_comic(
+        &self,
+        hash: &str,
+        size: u64,
+        format: &str,
+    ) -> Result<Option<hanni_core::Preview>> {
         Ok(self
             .db
             .query_row(
@@ -97,8 +102,8 @@ impl Catalog {
                     JOIN contributor p ON p.id=c.contributor_id
                     WHERE c.book_id=b.id AND c.role='author' ORDER BY c.position LIMIT 1)
                  FROM asset a JOIN book b ON a.book_id=b.id
-                 WHERE a.sha256=?1 AND a.size_bytes=?2 AND a.format='cbz' LIMIT 1",
-                params![hash, size],
+                 WHERE a.sha256=?1 AND a.size_bytes=?2 AND a.format=?3 LIMIT 1",
+                params![hash, size, format],
                 |row| {
                     Ok(hanni_core::Preview {
                         title: row.get(0)?,
@@ -152,21 +157,21 @@ impl Catalog {
         let name = path.file_name().ok_or(Error::Invalid)?.to_string_lossy();
         let mut checked = None;
         let mut cover = None;
-        let mut book = if matches!(format, BookFormat::Cbz) {
+        let mut book = if matches!(format, BookFormat::Cbz | BookFormat::Cbr) {
             let size = source.metadata()?.len();
-            if size > super::fixed::MAX_CBZ {
+            if size > super::fixed::limit(&path) {
                 return Err(Error::Comic);
             }
             let (actual, hash) = fingerprint(&mut source)?;
             if actual != size {
                 return Err(Error::Conflict);
             }
-            let existing = self.known_cbz(&hash, size)?;
+            let existing = self.known_comic(&hash, size, format.extension())?;
             checked = Some((size, hash));
             if let Some(book) = existing {
                 book
             } else {
-                let (book, image) = super::fixed::cbz_preview(&mut source, size)?;
+                let (book, image) = super::fixed::comic_preview(&mut source, &path)?;
                 cover = Some(image);
                 book
             }
@@ -183,8 +188,8 @@ impl Catalog {
             self.literature_preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Mobi | BookFormat::Azw3) {
             super::mobipocket::preview(&mut source, &path)?
-        } else if matches!(format, BookFormat::Pdf | BookFormat::Cbr) {
-            super::fixed::preview(&mut source, &path)?
+        } else if matches!(format, BookFormat::Pdf) {
+            super::fixed::pdf_preview(&mut source, &path)?
         } else if matches!(format, BookFormat::Txt) {
             match super::conversion::read_text(&mut source) {
                 Ok(_) => {}
