@@ -13,6 +13,7 @@ use std::{
     process::exit,
 };
 
+const MEMORY: usize = 1536 << 20;
 const MAX_FILE: u32 = 256 << 20;
 const MAX_PAGES: usize = 10_000;
 
@@ -188,7 +189,7 @@ fn main() {
     // A page that Minji gives up on is reported by this program, not by a panic message.
     std::panic::set_hook(Box::new(|_| {}));
     // Damaged files can nest deeply, and the main thread of Windows only has 1 MiB of stack.
-    let result = limits::start().ok_or(1).and_then(|()| {
+    let result = limits::start(MEMORY).ok_or(1).and_then(|()| {
         std::thread::Builder::new()
             .stack_size(16 << 20)
             .spawn(run)

@@ -17,10 +17,10 @@ Read in Hanni processes the managed book locally. The catalog stores the
 reading position and display preferences per edition and file
 hash. These settings are included in library backups, not in book files.
 The reader does not request remote resources or send reading progress.
-On Linux, a private pipe sends verified EPUB entries to an offscreen
-Qt WebEngine process with an in-memory profile. Hanni's own isolated
-layout code returns the visible pixels, text for accessibility, link
-locations and a content offset. The book's own scripts are disabled.
+A private pipe sends the verified files of a book to a separate local
+helper, which lays it out with Minji and keeps it in memory. It returns the
+visible pixels, text for accessibility, link locations and a content offset.
+The book's own scripts never run.
 
 For HTML, HTM, RTF and DOCX, a separate local helper receives the file
 bytes, a fallback title and modification time through a pipe. It creates

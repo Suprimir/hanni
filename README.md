@@ -41,11 +41,10 @@ See [platform validation](reports/platform-validation.md) for the tested configu
 
 ### Build on Linux
 
-Use stable Rust, a C/C++20 toolchain, `pkg-config` and a desktop session with a file chooser portal. Reading PDFs needs nothing else. For other features, install their development packages before building:
+Use stable Rust, a C/C++20 toolchain, `pkg-config` and a desktop session with a file chooser portal. Reading ebooks and PDFs needs nothing else. For other features, install their development packages before building:
 
 | Feature | Native dependencies |
 | --- | --- |
-| EPUB layout and illustrated documents | Qt 6 WebEngine Widgets |
 | PDF creation | Qt 6 GUI |
 | Comics | libarchive, Qt 6 GUI and image codecs |
 | Kindle USB transfer | libmtp and GLib |

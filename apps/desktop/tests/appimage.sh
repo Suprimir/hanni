@@ -20,5 +20,6 @@ cli=("$bin/hanni-convert" --library "$tmp/PDF Library")
 book=$("${cli[@]}" import "$tmp/story.pdf")
 "${cli[@]}" convert "$book" --target txt
 grep -rq --include='*.txt' 'Hanni conversion test' "$tmp/PDF Library/books"
+python3 "$(dirname "$0")/publisher.py" "$bin/hanni-layout"
 cmp "$tmp/original" "$tmp/story.txt"
 cmp "$tmp/original" "$(find "$lib/books" -name '*.txt' -print -quit)"

@@ -1,4 +1,4 @@
-//! One layout worker per open book. Qt never creates a desktop window.
+//! One layout worker per open book.
 // Only one viewport is in flight; resize and trackpad events are coalesced.
 use crate::{
     Job, State,
@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 const PAGE_ERROR: &str = "Could not display that page. Try again or jump to another page.";
 const BLANK_PAGE: &str = "Hanni could not draw a page of this PDF, so it is blank.";
+const BLANK_CHAPTER: &str = "Hanni could not open this chapter, so it is blank.";
 
 /// A recognition of the whole comic, running while the user reads.
 pub struct Volume {
@@ -439,7 +440,7 @@ impl Layout {
             })
             .map(|m| {
                 if m.area.is_empty() {
-                    json!([m.start, m.end, m.color, m.section])
+                    json!([m.start, m.end, m.color, m.section, m.quote])
                 } else {
                     json!([m.start, m.end, m.color, m.section, m.area])
                 }
@@ -447,7 +448,7 @@ impl Layout {
             .collect();
         if let Some(m) = &self.tools.flash {
             marks.push(if m.area.is_empty() {
-                json!([m.start, m.end, 5, self.section()])
+                json!([m.start, m.end, 5, self.section(), m.quote])
             } else {
                 json!([m.start, m.end, 5, m.section, m.area])
             })
@@ -627,20 +628,16 @@ fn render(
         let mut view = hanni_desktop::catalog::fixed::PdfView::new(doc.clone());
         return render_frames(receive, id, ui, [true, false], |msg| Ok(view.frame(msg)?));
     };
-    let mut child=hanni_desktop::helper_command(path).env("QT_QPA_PLATFORM","offscreen")
-        .env("QT_SCALE_FACTOR","1").env_remove("QT_SCREEN_SCALE_FACTORS")
-        .env_remove("QTWEBENGINE_REMOTE_DEBUGGING").env_remove("QTWEBENGINE_DISABLE_SANDBOX")
-        .env("QTWEBENGINE_CHROMIUM_FLAGS","--disable-gpu --disable-checker-imaging --disable-background-networking --disable-component-update --disable-breakpad")
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    let mut child = hanni_desktop::helper_command(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
     let result = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut input = child.stdin.take().unwrap();
         let mut output = child.stdout.take().unwrap();
         book.stream(&mut input)?;
         let mut flow = crate::flow::Flow::new(&book.sections);
         drop(book);
-        let js = include_bytes!("layout.js");
-        input.write_all(&(js.len() as u32).to_be_bytes())?;
-        input.write_all(js)?;
         render_frames(receive, id, ui, [false, false], |msg| {
             let mut ask = |msg: &Value| -> RenderResult<(Value, Vec<u8>)> {
                 writeln!(input, "{msg}")?;
@@ -801,13 +798,22 @@ fn render_frames(
                     {
                         r.error = None;
                     }
+                    let blank = if l.fixed { BLANK_PAGE } else { BLANK_CHAPTER };
                     if info["blank"].as_array().is_some_and(|v| !v.is_empty()) {
                         if r.error.is_none() {
-                            r.error = Some(BLANK_PAGE);
-                            tx.announce(BLANK_PAGE, LiveRegion::Assertive);
+                            r.error = Some(blank);
+                            tx.announce(blank, LiveRegion::Assertive);
                         }
-                    } else if r.error == Some(BLANK_PAGE) {
+                    } else if r.error == Some(blank) {
                         r.error = None;
+                    }
+                    if l.tools.follow(&info["moved"])
+                        && let Some(jobs) = &s.jobs
+                    {
+                        let _ = jobs.send(Job::Read(Request::Notebook(
+                            l.key.clone(),
+                            l.tools.book.clone(),
+                        )));
                     }
                     l.tools.visible = info["visible"]
                         .as_array()

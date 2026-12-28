@@ -20,7 +20,6 @@ def build(prefix, out, compiler):
         )),
     ]
     for source, name, libraries in [
-        ("publisher", "layout", ["Qt6WebEngineWidgets", "Qt6WebEngineCore", "Qt6Widgets", "Qt6Network"]),
         ("comic", "comic", ["archive"]),
         ("print", "print", []),
     ]:

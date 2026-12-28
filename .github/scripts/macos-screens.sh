@@ -63,5 +63,7 @@ shot 2-conversion
 press 'key code 53'
 wait_for "+ Add books"
 press 'keystroke "r" using command down'
-wait_for "Chapter one"
+# The basic view, which opens if the layout fails, has no pages.
+wait_for "Chapter one · Page 1 of 1"
+wait_for "A short text that opens in the reader."
 shot 3-reader

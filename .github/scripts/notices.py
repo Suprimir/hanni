@@ -45,11 +45,12 @@ def collect(targets, out):
             texts = [p for p in sorted(folder.iterdir()) if p.is_file() and
                      p.name.lower().startswith(("license", "licence", "copying", "notice", "unlicense", "copyright"))]
             if not texts:
-                if (name, version) in (("taffy", "0.15.1"), ("alloc-stdlib", "0.2.4")):
-                    texts = [Path(f"licenses/{name}-{version}.txt")]
+                own = Path(f"licenses/{name}-{version}.txt")
+                if own.is_file():
+                    texts = [own]
                 elif package["repository"] == "https://github.com/madsmtm/objc2":
                     texts = [Path("licenses/objc2.txt")]
-                elif license_id in ("Apache-2.0", "MIT OR Apache-2.0"):
+                elif license_id in ("Apache-2.0", "MIT OR Apache-2.0", "MIT OR Apache-2.0 OR MPL-2.0"):
                     # Some published crates omit their repository's license file.
                     texts = [Path("licenses/Apache-2.0.txt")]
                 elif license_id == "MPL-2.0":

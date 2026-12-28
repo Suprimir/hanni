@@ -258,7 +258,8 @@ impl Publisher {
             Images::Fixed(_) => return Err(Error::Invalid),
         };
         let files = book.list_assets();
-        let header = serde_json::json!({"sections":self.sections,"count":files.len()});
+        let header = serde_json::json!({"sections":self.sections,"count":files.len(),
+            "language":book.metadata().language});
         frame(out, header.to_string().as_bytes(), 16 << 20)?;
         let mut remaining = 256 << 20;
         for path in files {

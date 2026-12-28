@@ -39,5 +39,5 @@ pub(super) fn executable(name: &str, built: Option<&str>) -> Option<PathBuf> {
 }
 
 pub fn layout() -> Option<PathBuf> {
-    executable("hanni-layout", option_env!("HANNI_PUBLISHER_BUILD"))
+    executable("hanni-layout", None)
 }

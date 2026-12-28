@@ -50,6 +50,8 @@ if ($Payload) {
     }
     Write-Host "PASS: matched $($files.Count) staged files by SHA-256"
 }
+python (Join-Path $PSScriptRoot 'publisher.py') (Join-Path $dir 'hanni-layout.exe')
+if ($LASTEXITCODE) { throw 'The installed helper did not show a book' }
 Write-Host 'PASS: reinstalled with helpers, Qt resources and library intact'
 Run-Setup (Join-Path $dir 'unins000.exe') ''
 foreach ($file in @($link, $desktop, $key, $cli)) {
