@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.9] - 2026-12-28
+
 ### Added
 
 - Creating PDFs on macOS.
