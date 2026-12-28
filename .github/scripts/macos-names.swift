@@ -1,4 +1,4 @@
-// Print every name, description and value an app's windows give to assistive technology.
+// Print every name, description, value and help an app's windows give to assistive technology.
 // Usage: macos-names PID
 import ApplicationServices
 
@@ -9,7 +9,7 @@ func read(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
 }
 
 func walk(_ element: AXUIElement) {
-    for attribute in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute] {
+    for attribute in [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute, kAXHelpAttribute] {
         if let text = read(element, attribute) as? String, !text.isEmpty {
             print(text)
         }
