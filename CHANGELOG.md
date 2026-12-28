@@ -6,6 +6,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+## [0.13.0-alpha.7] - 2026-12-28
+
 ### Added
 
 - Books on macOS show with their own design, in pages or continuous, with highlights,
