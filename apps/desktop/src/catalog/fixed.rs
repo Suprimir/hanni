@@ -124,7 +124,7 @@ pub struct Document {
 }
 pub fn helper(comic: bool) -> Option<PathBuf> {
     if comic {
-        super::helpers::executable("hanni-comic", option_env!("HANNI_COMIC_BUILD"))
+        super::helpers::executable("hanni-comic", None)
     } else {
         super::helpers::executable("hanni-pdf", None)
     }
@@ -155,13 +155,8 @@ fn validate(header: &[u8], size: u64, path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
-// Import and cover scans only need the helper's reply, not a retained copy.
-fn file_request<T>(
-    file: &mut std::fs::File,
-    path: &std::path::Path,
-    mode: &str,
-    read: impl FnOnce(&mut dyn Read) -> Result<T>,
-) -> Result<T> {
+/// Check the size and the first bytes of a file, and leave it at the start. Returns its size.
+fn check(file: &mut std::fs::File, path: &std::path::Path) -> Result<u64> {
     file.rewind()?;
     let size = file.metadata()?.len();
     let mut header = [0; 6];
@@ -170,34 +165,27 @@ fn file_request<T>(
         file.rewind()?;
     }
     validate(&header, size, path)?;
-    send(comic(path), mode, 0, file, size, read)
+    Ok(size)
 }
 
 pub fn file_cover(path: &std::path::Path) -> Result<image::RgbaImage> {
     let mut file = std::fs::File::open(path)?;
-    if path
-        .extension()
-        .is_some_and(|s| s.eq_ignore_ascii_case("cbz"))
-    {
-        let size = file.metadata()?.len();
-        return cbz_preview(&mut file, size).map(|(_, image)| image);
+    if comic(path) {
+        return comic_preview(&mut file, path).map(|(_, image)| image);
     }
-    file_request(&mut file, path, "cover", image)
+    let size = check(&mut file, path)?;
+    send(false, "cover", 0, file, size, image)
 }
 
-// For a one-shot CBZ scan, inherit the read-only handle, never the path.
+// For a one-shot scan of a comic, inherit the read-only handle, never the path.
 // The interactive reader still receives the verified snapshot over its pipe.
-pub(super) fn cbz_preview(
+pub(super) fn comic_preview(
     file: &mut std::fs::File,
-    size: u64,
+    path: &std::path::Path,
 ) -> Result<(hanni_core::Preview, image::RgbaImage)> {
-    if !(4..=MAX_CBZ).contains(&size) {
-        return Err(Error::Comic);
-    }
-    file.rewind()?;
+    check(file, path)?;
     let mut child = crate::helper_command(helper(true).ok_or(Error::ComicEngine)?)
         .arg("import")
-        .arg(size.to_string())
         .stdin(Stdio::from(file.try_clone()?))
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -217,11 +205,12 @@ pub(super) fn cbz_preview(
     result
 }
 
-pub(super) fn preview(
+pub(super) fn pdf_preview(
     file: &mut std::fs::File,
     path: &std::path::Path,
 ) -> Result<hanni_core::Preview> {
-    let info = file_request(file, path, "info", report)?;
+    let size = check(file, path)?;
+    let info = send(false, "info", 0, file, size, report)?;
     Ok(metadata(&info))
 }
 

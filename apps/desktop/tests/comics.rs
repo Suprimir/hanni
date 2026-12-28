@@ -1,7 +1,7 @@
-//! Exercise both native archive decoders without installed books or RAR tools.
-#![cfg(target_os = "linux")]
+//! Exercise both comic formats without installed books or RAR tools.
 use hanni_desktop::catalog::{Catalog, Error, ImportOutcome, fixed, reading::Images};
 use image::{ImageFormat, Rgba, RgbaImage};
+use rars::{ArchiveVersion, Builder};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -33,48 +33,32 @@ fn cbz(files: Vec<(&str, Vec<u8>)>) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
-// RAR 4 store-only fixture. Every block has a truncated CRC32 header checksum.
-fn cbr() -> Vec<u8> {
-    fn header(out: &mut Vec<u8>, kind: u8, flags: u16, fields: &[u8]) {
-        let mut h = vec![kind];
-        h.extend(flags.to_le_bytes());
-        h.extend(((7 + fields.len()) as u16).to_le_bytes());
-        h.extend(fields);
-        out.extend((crc32fast::hash(&h) as u16).to_le_bytes());
-        out.extend(h);
+/// Solid archives need every file before the one that is read.
+fn cbr(version: ArchiveVersion, is_solid: bool, files: Vec<(&str, Vec<u8>)>) -> Vec<u8> {
+    let mut rar = Builder::new(version).solid(is_solid).store(!is_solid);
+    for (name, bytes) in files {
+        rar.add_bytes(name.as_bytes().to_vec(), bytes, None, None)
+            .unwrap();
     }
-    let mut out = b"Rar!\x1a\x07\0".to_vec();
-    header(&mut out, 0x73, 0, &[0; 6]);
-    for (name, bytes) in pages() {
-        let mut fields = (bytes.len() as u32).to_le_bytes().repeat(2);
-        fields.push(3);
-        fields.extend(crc32fast::hash(&bytes).to_le_bytes());
-        fields.extend([0, 0, 0, 0, 20, 0x30]);
-        fields.extend((name.len() as u16).to_le_bytes());
-        fields.extend(0o100644u32.to_le_bytes());
-        fields.extend(name.as_bytes());
-        header(&mut out, 0x74, 0x8000, &fields);
-        out.extend(bytes);
-    }
-    header(&mut out, 0x7b, 0x4000, &[]);
-    out
+    rar.to_bytes().unwrap()
 }
 #[test]
 fn archives_keep_natural_order_metadata_and_originals() {
-    if option_env!("HANNI_COMIC_BUILD").is_none() {
-        return;
-    }
-    for (ext, bytes) in [("cbz", cbz(pages())), ("cbr", cbr())] {
+    for (ext, bytes) in [
+        ("cbz", cbz(pages())),
+        ("cbr", cbr(ArchiveVersion::Rar29, false, pages())),
+        ("cbr", cbr(ArchiveVersion::Rar29, true, pages())),
+        ("cbr", cbr(ArchiveVersion::Rar50, false, pages())),
+        ("cbr", cbr(ArchiveVersion::Rar50, true, pages())),
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let src = dir.path().join(format!("issue.{}", ext.to_uppercase()));
         fs::write(&src, &bytes).unwrap();
         let root = dir.path().join("library");
         let mut db = Catalog::open(&root).unwrap();
         let mut plan = db.plan_import(&src).unwrap();
-        if ext == "cbz" {
-            let cached = plan.take_cover().unwrap();
-            assert_eq!(cached.get_pixel(20, 20)[0], 255);
-        }
+        let cached = plan.take_cover().unwrap();
+        assert_eq!(cached.get_pixel(20, 20)[0], 255);
         assert_eq!(plan.metadata().title, "The Crossing");
         assert_eq!(plan.metadata().author.as_deref(), Some("R. Hill"));
         let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
@@ -141,9 +125,6 @@ fn archives_keep_natural_order_metadata_and_originals() {
 }
 #[test]
 fn cover_spreads_and_vertical_seams() {
-    if option_env!("HANNI_COMIC_BUILD").is_none() {
-        return;
-    }
     let mut child = Command::new(fixed::helper(true).unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -195,9 +176,6 @@ fn cover_spreads_and_vertical_seams() {
 }
 #[test]
 fn cbz_hash_distinguishes_same_size_changes_during_and_after_review() {
-    if option_env!("HANNI_COMIC_BUILD").is_none() {
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("book.cbz");
     let mut db = Catalog::open(&dir.path().join("library")).unwrap();
@@ -224,9 +202,6 @@ fn cbz_hash_distinguishes_same_size_changes_during_and_after_review() {
 
 #[test]
 fn a_broken_page_does_not_prevent_the_next_page_from_rendering() {
-    if option_env!("HANNI_COMIC_BUILD").is_none() {
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("broken-page.cbz");
     let mut files = pages();
@@ -286,6 +261,34 @@ fn oversized_archives_are_rejected_before_reading_the_payload() {
 }
 
 #[test]
+fn pages_open_by_their_content_and_convert_with_it() {
+    let mut files = pages();
+    // Photographs saved with the wrong extension are common.
+    files[0].0 = "issue/10.jpg";
+    files[1].0 = "issue/2.webp";
+    for (ext, bytes) in [
+        ("cbz", cbz(files.clone())),
+        ("cbr", cbr(ArchiveVersion::Rar50, true, files)),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!("mixed.{ext}"));
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(fixed::file_cover(&path).unwrap().get_pixel(20, 20)[0], 255);
+        let (pixels, count) =
+            hanni_desktop::catalog::proof::page(&bytes, ext, 1, 320, 240).unwrap();
+        assert_eq!(count, 3);
+        assert_eq!(pixels[(120 * 320 + 160) * 4 + 1], 255);
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let copy = hanni_desktop::catalog::plates::convert(&bytes, ext, "cbz", &json!({}), &never)
+            .unwrap();
+        let (pixels, count) =
+            hanni_desktop::catalog::proof::page(&copy, "cbz", 2, 320, 240).unwrap();
+        assert_eq!(count, 3);
+        assert_eq!(pixels[(120 * 320 + 160) * 4 + 2], 255);
+    }
+}
+
+#[test]
 #[ignore = "set HANNI_LARGE_CBZ to a local CBZ larger than 256 MiB"]
 fn large_cbz_round_trip() {
     let src = std::path::PathBuf::from(std::env::var_os("HANNI_LARGE_CBZ").unwrap());
@@ -334,9 +337,6 @@ fn large_cbz_round_trip() {
 
 #[test]
 fn reject_empty_corrupt_wrong_container_and_traversal() {
-    if option_env!("HANNI_COMIC_BUILD").is_none() {
-        return;
-    }
     let dir = tempfile::tempdir().unwrap();
     let db = Catalog::open(&dir.path().join("library")).unwrap();
     for (name, bytes) in [

@@ -11,7 +11,7 @@ id=$(cat apps/desktop/app-id)
 mkdir "$dir"
 : > "$here/dependencies.txt"
 mkdir -p "$bin" "$lib/hanni" "$qt/plugins" "$dir/usr/share/doc/hanni"
-cp build/hanni/hanni-{desktop,convert,document,kindle-book,layout,pdf,gvfs} "$bin/"
+cp build/hanni/hanni-{desktop,comic,convert,document,kindle-book,layout,pdf,gvfs} "$bin/"
 cp build/hanni/{LICENSE,THIRD_PARTY.md,rust-notices.zip} "$dir/usr/share/doc/hanni/"
 cp "apps/desktop/assets/$id.desktop" "$dir/"
 cp apps/desktop/assets/hanni.svg "$dir/$id.svg"
@@ -20,12 +20,12 @@ cp apps/desktop/AppRun "$dir/"
 chmod +x "$dir/AppRun"
 mkdir "$lib/keyboard"
 cp -L /usr/lib/x86_64-linux-gnu/{libxkbcommon.so.0,libxkbcommon-x11.so.0,libxcb-xkb.so.1} "$lib/keyboard/"
-# PNG is built in. Limit optional plugins to the formats that the helpers use.
+# PNG is built in. Limit optional plugins to the formats that hanni-print uses.
 mkdir "$qt/plugins/imageformats"
-cp "$QT_ROOT/plugins/imageformats"/libq{jpeg,webp,gif,svg}.so "$qt/plugins/imageformats/"
+cp "$QT_ROOT/plugins/imageformats"/libq{jpeg,gif}.so "$qt/plugins/imageformats/"
 mkdir "$qt/plugins/platforms"
 cp "$QT_ROOT/plugins/platforms/libqoffscreen.so" "$qt/plugins/platforms/"
-for helper in print comic mtp; do
+for helper in print mtp; do
     cp "build/hanni/hanni-$helper" "$lib/hanni/"
     cp apps/desktop/appimage-helper.sh "$bin/hanni-$helper"
 done

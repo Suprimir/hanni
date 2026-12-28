@@ -19,12 +19,14 @@ checksum in `Cargo.lock`.
 - [Boko](https://crates.io/crates/boko) handles ebook formats under
   GPL-3.0-or-later. Hanni uses the [bundled SQLite](https://sqlite.org/copyright.html)
   library through rusqlite.
-- [Minji](https://github.com/Suprimir/minji) reads PDF and EPUB books under MPL-2.0, with
-  [hayro](https://github.com/LaurenzV/hayro) and [Blitz](https://github.com/DioxusLabs/blitz).
+- [Minji](https://github.com/Suprimir/minji) reads PDF and EPUB books and comics under MPL-2.0, with
+  [hayro](https://github.com/LaurenzV/hayro), [Blitz](https://github.com/DioxusLabs/blitz) and
+  [rars](https://crates.io/crates/rars).
   The archive includes the notices of the Foxit fonts, Adobe character maps and color
   profiles inside hayro.
 - The alloc-stdlib 0.2.4 notice comes from alloc-no-stdlib, published from the
   [same repository](https://github.com/dropbox/rust-alloc-no-stdlib).
+- The blake2s_simd 1.0.5 notice comes from its [upstream source revision](https://github.com/oconnor663/blake2_simd/blob/47714dc3c424e82213d7f2eb4a833e3843017be5/LICENSE).
 - The [objc2](https://github.com/madsmtm/objc2) crates, only on macOS, use the MIT
   notice of their repository.
 - The Taffy 0.15.1 notice comes from its [upstream source revision](https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE).
@@ -38,13 +40,13 @@ checksum in `Cargo.lock`.
 
 The AppImage bundles Qt 6.10.2
 and native libraries from Ubuntu 24.04, including
-libarchive, libmtp and XKB. It uses the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
+libmtp and XKB. It uses the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
 
 The macOS app only uses libraries of the system. Its notices are in
 `Hanni.app/Contents/Resources/licenses`.
 
 The Windows build uses MSYS2 UCRT64 packages
-for Qt, libarchive, codecs and runtime libraries.
+for Qt, codecs and runtime libraries.
 `msys2-packages.txt` records the installed build environment, including
 tools. `msys2-licenses/` contains license files supplied by those packages.
 Keep these files with the binaries. The shared libraries are separate from
@@ -52,7 +54,6 @@ Hanni's executables and may be replaced with compatible builds.
 
 - [MSYS2 packages](https://packages.msys2.org/) and [build recipes and patches](https://github.com/msys2/MINGW-packages)
 - [Qt source archives](https://download.qt.io/archive/qt/)
-- [libarchive sources](https://www.libarchive.org/)
 
 ## Documentation and optional data
 

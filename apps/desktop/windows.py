@@ -1,4 +1,4 @@
-"""Stage Windows Qt helpers from an MSYS2 UCRT64 tree beside the Rust executables."""
+"""Stage the Windows Qt helper from an MSYS2 UCRT64 tree beside the Rust executables."""
 
 import argparse
 from pathlib import Path
@@ -16,14 +16,10 @@ def build(prefix, out, compiler):
         f"-I{qt}",
         *(f"-I{qt / ('Qt' + module)}" for module in ("Core", "Gui")),
     ]
-    for source, name, libraries in [
-        ("comic", "comic", ["archive"]),
-        ("print", "print", []),
-    ]:
-        subprocess.run([
-            compiler, *flags, src / f"{source}.cpp", "-o", out / f"hanni-{name}.exe",
-            f"-L{prefix / 'lib'}", *(f"-l{lib}" for lib in libraries), "-lQt6Gui", "-lQt6Core",
-        ], check=True)
+    subprocess.run([
+        compiler, *flags, src / "print.cpp", "-o", out / "hanni-print.exe",
+        f"-L{prefix / 'lib'}", "-lQt6Gui", "-lQt6Core",
+    ], check=True)
 
 
 def stage(prefix, out):
@@ -32,8 +28,8 @@ def stage(prefix, out):
     for folder in ("plugins/platforms", "plugins/imageformats"):
         shutil.copytree(qt / folder, out / folder, dirs_exist_ok=True)
 
-    # Follow PE imports including transitive dependencies of image
-    # codecs and libarchive. Never copy system DLLs from the Windows directory.
+    # Follow PE imports including transitive dependencies of the image
+    # codecs. Never copy system DLLs from the Windows directory.
     available = {p.name.lower(): p for p in (prefix / "bin").glob("*.dll")}
     todo = list(out.glob("*.exe")) + list((out / "plugins").rglob("*.dll"))
     copied = set()
@@ -53,7 +49,7 @@ if __name__ == "__main__":
     parser.add_argument("prefix", type=Path, help="MSYS2 ucrt64 directory")
     parser.add_argument("out", type=Path, help="fresh staging directory with Hanni binaries")
     parser.add_argument("--compiler", default="g++")
-    parser.add_argument("--stage-only", action="store_true", help="use prebuilt C++ helpers")
+    parser.add_argument("--stage-only", action="store_true", help="use a prebuilt C++ helper")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if not args.stage_only:

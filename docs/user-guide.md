@@ -54,7 +54,7 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    On macOS, Hanni cannot open CBZ or CBR files yet.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
    a duplicate out. **Esc** cancels remaining reviews, keeping completed ones.
-   For CBZ files, Hanni checks the size and SHA-256 before opening the archive.
+   For comics, Hanni checks the size and SHA-256 before opening the archive.
    An exact match skips page processing. For a new comic, the library reuses
    the cover decoded during review.
 2. Search by title or author with **Ctrl+F**. Press **Enter** to focus the
@@ -213,8 +213,8 @@ when available. The original archive is preserved and exported unchanged.
 
 Opening a comic verifies the library copy once. Pages and thumbnails share
 that copy for the reading session. CBZ pages load on demand, so returning
-to a bookmark skips decoding earlier images. CBR may require a sequential
-scan of the archive.
+to a bookmark skips decoding earlier images. In some CBR files each page needs
+the ones before it, so the first jump to a late page can take a second.
 
 - **View** (Ctrl+J) sets left-to-right or right-to-left reading. Manga mode
   reverses the page order within spreads, clicks and left/right page turns.
@@ -253,15 +253,14 @@ archive. Highlights are tied to their place on the page, so reading a page again
 does not move them. Expect mistakes in stylized or hand-drawn lettering.
 Vertical Japanese is not supported yet.
 
-CBZ archives can be up to 1 GiB (2 GiB unpacked). CBR archives can be up
+CBZ archives can be up to 1 GiB. CBR archives can be up
 to 256 MiB (512 MiB unpacked). Both formats support up to 10,000 image pages.
 Each image may use up to 64 MiB, 40 megapixels and 32,000 pixels per side.
-Supported images: JPEG, PNG, WebP and GIF (first frame). RAR features depend
-on libarchive; some solid or multipart archives may not open.
+Supported images: JPEG, PNG, WebP and GIF (first frame). A picture with the
+wrong extension opens too. CBR archives with a password or in several parts do not.
 
-Building `hanni-comic` requires C++20, pkg-config, Qt6Gui and libarchive.
-Keep it next to `hanni-desktop` and install Qt image format plugins
-(`qt6-imageformats` on Arch). No external archive application is needed.
+Keep the matching `hanni-comic` executable next to `hanni-desktop`. Cargo builds
+both, and reading comics needs no other library or archive application.
 
 ### Read FictionBook and Kobo books
 
