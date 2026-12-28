@@ -2419,8 +2419,8 @@ dependencies = [
 
 [[package]]
 name = "minji"
-version = "0.0.0"
-source = "git+https://github.com/Suprimir/minji?rev=bb799a66f35210ed1665c0de27317115b93c9f31#bb799a66f35210ed1665c0de27317115b93c9f31"
+version = "0.1.0"
+source = "git+https://github.com/Suprimir/minji?rev=22fbd03dd00afc7a079303c95d20bb480cff7ed2#22fbd03dd00afc7a079303c95d20bb480cff7ed2"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",
@@ -2443,6 +2443,8 @@ dependencies = [
  "rars",
  "sha1",
  "skrifa 0.50.0",
+ "stylo",
+ "stylo_static_prefs",
  "unicode-normalization",
  "usvg",
  "zip",
