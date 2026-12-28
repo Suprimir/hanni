@@ -282,8 +282,22 @@ impl<'a> View<'a> {
         };
         let (from, to) = (point(x, y), point(u, v));
         let mut range = chapter.select(from, to);
-        for word in [from, to]
+        // A drag can end beside the text, where there is no word: then the closest letter counts.
+        let letters = &chapter.text()[range.clone()];
+        let middle = |(at, c): (usize, char)| {
+            let at = range.start + at;
+            let r = *chapter.bounds(at..at + c.len_utf8()).first()?;
+            Some((
+                f32::midpoint(r.left, r.right),
+                f32::midpoint(r.top, r.bottom),
+            ))
+        };
+        let seen_letter = |(_, c): &(usize, char)| !c.is_whitespace();
+        let first = letters.char_indices().find(seen_letter).and_then(middle);
+        let last = letters.char_indices().rfind(seen_letter).and_then(middle);
+        for word in [Some(from), Some(to), first, last]
             .into_iter()
+            .flatten()
             .filter_map(|(x, y)| chapter.word_at(x, y))
         {
             // Only the words that the drag touches, not one that ends where it starts.

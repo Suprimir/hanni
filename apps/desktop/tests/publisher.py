@@ -1,5 +1,6 @@
 """Show a book through the framed transport of hanni-layout. Usage: publisher.py COMMAND..."""
 import json
+import re
 import signal
 import struct
 import subprocess
@@ -79,6 +80,16 @@ def check_layout(command):
         assert "Go to second half\n" in copied and "reflow.\n" in copied, copied
         saved, _ = viewport(proc, marks=[[raw[0], raw[1], 1]])
         assert shown(saved, raw) == copied
+        # Letting go between two paragraphs, or beside them, does not cut a word.
+        lines = sorted({(word[2], word[4]) for word in first["words"]})
+        gap = (lines[1][0] + lines[1][1] + lines[2][0]) / 2
+        for end in range(int(x) + 20, int(x) + 200, 7):
+            for y_end in (gap - 1, gap, gap + 1):
+                cut, _ = viewport(proc, "preview", pick=[x+1, y+4, end, y_end])
+                chosen = cut["selection"][2]
+                # The words of the first two paragraphs, which follow each other without a space.
+                assert re.fullmatch(r"Go to second half(Line\d{3}( another| line| of| text| for|"
+                                    r" reflow\.?(?=Line|$))*)*", chosen), chosen
         print("Drag preview: expanding, reverse, multiline and release ranges passed")
         a, b, quote = selected["selection"]
         assert quote == "Go to second half", selected
