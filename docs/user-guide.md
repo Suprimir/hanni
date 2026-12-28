@@ -51,7 +51,6 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
 1. Choose **Add books** and select one or more EPUB, PDF, CBZ, CBR, MOBI, AZW3, FB2, FB2.ZIP, KEPUB, HTML, HTM, RTF, DOCX or TXT files. Review the title,
    source, proposed destination and copy size. Hanni checks path length and
    available space before staging, with a 1 MiB allowance for metadata.
-   On macOS, Hanni cannot open CBZ or CBR files yet.
    **Add to library** copies the file and verifies the bytes. **Skip** leaves
    a duplicate out. **Esc** cancels remaining reviews, keeping completed ones.
    For comics, Hanni checks the size and SHA-256 before opening the archive.
@@ -233,6 +232,7 @@ the ones before it, so the first jump to a late page can take a second.
   highlight, annotate, copy (Ctrl+C) or look them up. Clicks elsewhere still turn the page.
   Choose the language of the comic in **Tools → OCR languages**; the default is
   used for every comic.
+  Recognizing text is not available on macOS yet.
 - Select misread words or a whole bubble and choose **Fix text** to correct them.
   Leave the field empty to remove text that is not on the page. For a bubble that
   recognition missed, hold **Ctrl**, drag over it and choose **Add text**. Search

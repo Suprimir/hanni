@@ -6,6 +6,10 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- CBZ and CBR comics on macOS. Recognizing their text is not available there yet.
+
 ### Changed
 
 - Comics open with [Minji](https://github.com/Suprimir/minji) instead of Qt and libarchive.

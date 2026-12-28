@@ -9,8 +9,8 @@ import sys
 import tempfile
 import time
 
-NAMES = ("hanni-desktop", "hanni-convert", "hanni-document", "hanni-kindle-book", "hanni-layout",
-         "hanni-pdf")
+NAMES = ("hanni-desktop", "hanni-comic", "hanni-convert", "hanni-document", "hanni-kindle-book",
+         "hanni-layout", "hanni-pdf")
 HELP = """Drag Hanni to Applications and open it from there.
 
 macOS will say that it could not verify Hanni, because this alpha is not

@@ -10,6 +10,9 @@ use std::{
 };
 use tempfile::{NamedTempFile, TempDir};
 
+/// Whether Hanni can install the add-ons, which are Tesseract and its languages.
+pub const SUPPORTED: bool = !cfg!(target_os = "macos");
+
 pub struct Model {
     pub code: &'static str,
     pub name: &'static str,

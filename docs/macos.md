@@ -28,9 +28,8 @@ library stays in place.
 
 ## What is missing
 
-- Opening CBZ and CBR comics.
 - Converting to PDF. Reading PDFs and converting them to other formats works.
-- OCR and direct transfers to a Kindle that connects by MTP.
+- Recognizing text (OCR), also in comics, and direct transfers to a Kindle that connects by MTP.
 
 ## Build it
 

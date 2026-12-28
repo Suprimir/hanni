@@ -43,9 +43,9 @@ use std::{
 };
 use uuid::Uuid;
 
-/// Whether this build has the helpers that open comics and create PDFs from books. They need Qt,
-/// which the macOS build does not include.
-pub const QT_HELPERS: bool = !cfg!(target_os = "macos");
+/// Whether this build can create PDFs from books. The helper needs Qt, which the macOS build does
+/// not include.
+pub const PDF_OUTPUT: bool = !cfg!(target_os = "macos");
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -92,11 +92,7 @@ pub enum Error {
         "Choose a readable, unencrypted CBZ (up to 1 GiB) or CBR (up to 256 MiB) with JPEG, PNG, WebP or GIF pages."
     )]
     Comic,
-    #[cfg_attr(target_os = "macos", error("Hanni cannot open comics on macOS yet."))]
-    #[cfg_attr(
-        not(target_os = "macos"),
-        error("Comic support requires hanni-comic beside hanni-desktop.")
-    )]
+    #[error("Comic support requires hanni-comic beside hanni-desktop.")]
     ComicEngine,
     #[error(
         "Choose non-empty text up to 8 MiB. For older encodings, use Convert books and select the encoding."

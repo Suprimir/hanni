@@ -14,7 +14,7 @@ mod selection;
 mod studio;
 mod tools;
 use crate::{Filter, Job, LibraryBook, Sort, State};
-use hanni_desktop::catalog::QT_HELPERS;
+use hanni_desktop::addons::SUPPORTED as OCR;
 use rune::{
     Color, Cx, El, Family, FileDialogOptions, ScrollSpec, SurfaceFit, TextEdit, TextStyle, Tx, col,
     el, row, text,
@@ -121,19 +121,17 @@ fn primary(
         .child(label(name, 15., p.on))
 }
 fn add(_: &mut State, tx: &mut Tx) {
-    let mut formats = vec![
+    let formats = [
         "epub", "pdf", "mobi", "azw3", "fb2", "fb2.zip", "kepub", "html", "htm", "rtf", "docx",
-        "txt",
+        "txt", "cbz", "cbr",
     ];
-    let mut name = "Books and documents";
-    if QT_HELPERS {
-        formats.extend(["cbz", "cbr"]);
-        name = "Books, comics and documents";
-    }
     tx.open_files(
         FileDialogOptions {
             title: "Add books".into(),
-            filters: vec![(name.into(), formats.into_iter().map(Into::into).collect())],
+            filters: vec![(
+                "Books, comics and documents".into(),
+                formats.into_iter().map(Into::into).collect(),
+            )],
             add_to_recent: false,
             ..Default::default()
         },
@@ -265,8 +263,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
                 .key("folder-cbz")
                 .on_select_tx(studio::folder),
         );
-    // The only add-on is Tesseract, which Hanni cannot install on macOS.
-    if QT_HELPERS {
+    if OCR {
         menu = menu.item(
             rune_kit::MenuItem::new("Add-ons…")
                 .key("addons")

@@ -165,7 +165,9 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                         if found.total > 200 {
                             message.push_str(" · Showing the first 200")
                         }
-                        if l.comic && found.skipped > 0 {
+                        if l.comic && !hanni_desktop::addons::SUPPORTED {
+                            message.push_str(" · Only finds text that you added")
+                        } else if l.comic && found.skipped > 0 {
                             message.push_str(&format!(
                                 " · {} {} not read yet",
                                 found.skipped,
@@ -873,7 +875,9 @@ impl State {
                 }
                 Key::Command('b') => self.bookmark(tx),
                 Key::Command('l') => self.reading_panel(Panel::Notebook, tx),
-                Key::Command('r') if l.comic => self.recognize_text(tx),
+                Key::Command('r') if l.comic && hanni_desktop::addons::SUPPORTED => {
+                    self.recognize_text(tx)
+                }
                 Key::Command('f') => self.reading_panel(Panel::Find, tx),
                 Key::Command('n') => self.edit_mark(None, tx),
                 Key::Command('k') => self.reading_panel(Panel::Dictionary, tx),

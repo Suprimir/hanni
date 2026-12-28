@@ -33,7 +33,7 @@ Hanni is in **alpha**. Try it with a separate library and a few DRM-free books f
 | --- | --- |
 | Linux x86-64 | Run the [AppImage](docs/appimage.md) with Qt included, or [build from source](#build-on-linux). |
 | Windows x86-64 | Use the per-user setup `.exe` when available, or extract the entire portable ZIP. [Windows instructions](docs/windows.md). |
-| macOS 13 or later | Experimental. Open the universal `.dmg` when available and drag Hanni to Applications. macOS blocks it the first time: [macOS instructions](docs/macos.md). Comics and PDF output are not supported yet. |
+| macOS 13 or later | Experimental. Open the universal `.dmg` when available and drag Hanni to Applications. macOS blocks it the first time: [macOS instructions](docs/macos.md). PDF output and OCR are not supported yet. |
 
 See [platform validation](reports/platform-validation.md) for the tested configurations. The Windows desktop was tested in a Windows 10 VM.
 
