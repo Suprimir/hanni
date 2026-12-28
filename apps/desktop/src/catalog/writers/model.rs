@@ -1,6 +1,6 @@
 //! EPUB to a small passive document model. Source styles, scripts, links and
 //! fonts are dropped; only structure, text and raster images survive.
-use super::{Error, MAX_INPUT, Result, check, line, valid};
+use super::{Block, Error, MAX_INPUT, Result, Run, check, line, valid};
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use std::{
@@ -18,30 +18,6 @@ const MAX_IMAGES_TOTAL: u64 = 160 << 20;
 const MAX_TEXT: usize = 64 << 20;
 const MAX_PIXELS: u64 = 100_000_000;
 const MAX_TRANSCODE_PIXELS: u64 = 40_000_000;
-
-#[derive(Clone, Default, Debug, PartialEq)]
-pub struct Run {
-    pub text: String,
-    pub bold: bool,
-    pub italic: bool,
-    pub mono: bool,
-}
-
-#[derive(Clone, Debug)]
-pub enum Block {
-    Heading(u8, Vec<Run>),
-    Para {
-        runs: Vec<Run>,
-        indent: u8,
-        quote: bool,
-    },
-    Pre(String),
-    Image {
-        id: usize,
-        alt: String,
-    },
-    Rule,
-}
 
 pub struct Image {
     pub data: Vec<u8>,
