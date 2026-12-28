@@ -13,13 +13,12 @@ opening it with a newer version. Removing Hanni from Windows Settings
 leaves the library in place.
 
 For portable use, extract the complete ZIP and run `hanni-desktop.exe`.
-Both packages contain the same binaries, DLLs and Qt plugins.
+Both packages contain the same files.
 
 ## Build the portable bundle
 
-This is a developer build for x86-64. Keep the bundle together. A Rust-only
-build is insufficient: the reader and conversion pipeline rely on sibling
-executables, platform plugins and codecs.
+This is a developer build for x86-64. Keep the bundle together: the reader and
+conversion pipeline rely on sibling executables.
 
 ### Assemble
 
@@ -35,19 +34,7 @@ executables, platform plugins and codecs.
    ./apps/desktop/build-wpd.cmd build/win
    ```
 
-2. In an MSYS2 UCRT64 shell, install the matching toolchain and libraries:
-
-   ```sh
-   pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,python,qt6-base}
-   python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
-   ```
-
-   Use one consistent prefix. The helpers communicate over binary pipes;
-   the Rust and C++ runtimes never share objects. To stage already compiled
-   helpers from another build host, add `--stage-only`. Use a fresh output
-   directory to avoid carrying stale DLLs from an earlier Qt installation.
-
-3. If using the offline dictionary, include `wordnet.zip` and its license
+2. If using the offline dictionary, include `wordnet.zip` and its license
    as described in the [user guide](user-guide.md#reading-tools-unified-layout). OCR separately needs a local
    Tesseract executable and the chosen trained data. Open **Convert → Add-ons**
    for [OCR setup](user-guide.md#optional-ocr-add-on). Direct libmtp access to
@@ -55,8 +42,7 @@ executables, platform plugins and codecs.
 
 ## Build the installer
 
-After staging, include `LICENSE`, the MSYS2 package list and license tree,
-and `rust-notices.zip` as in the Windows CI job. Use Inno Setup 6.7.4 and
+After staging, include `LICENSE` and `rust-notices.zip` as in the Windows CI job. Use Inno Setup 6.7.4 and
 PowerShell from the repository root:
 
 ```powershell

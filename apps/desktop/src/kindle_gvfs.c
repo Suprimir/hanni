@@ -1,4 +1,4 @@
-// Use the host's GIO and GVfs modules, never the AppImage's Qt library path.
+// Use the host's GIO and GVfs modules, never the libraries of the AppImage.
 // No shell, URI parsing, forced unmount, eject or USB reset.
 #include <gio/gio.h>
 #include <unistd.h>

@@ -29,14 +29,14 @@ $cli = Join-Path $dir 'hanni-convert.exe'
 if ($LASTEXITCODE) { throw 'Import failed' }
 $db = Join-Path $catalog 'library.db'
 $hash = (Get-FileHash $db).Hash
-$stale = @('libold.dll', 'QtWebEngineProcess.exe', 'resources\old.pak',
+$stale = @('libold.dll', 'QtWebEngineProcess.exe', 'qt.conf', 'msys2-packages.txt', 'resources\old.pak',
     'translations\qtwebengine_locales\old.pak', 'plugins\imageformats\old.dll', 'msys2-licenses\old\COPYING') | ForEach-Object { Join-Path $dir $_ }
 foreach ($file in $stale) { New-Item -ItemType File -Force $file | Out-Null }
 Run-Setup $Installer ''
 if ((Get-FileHash $db).Hash -ne $hash) { throw 'Reinstallation changed library' }
 foreach ($file in $stale) { if (Test-Path $file) { throw "Update kept $file" } }
 foreach ($file in 'hanni-desktop.exe','hanni-layout.exe','hanni-pdf.exe','hanni-print.exe',
-    'hanni-comic.exe','hanni-mtp.exe','plugins\platforms\qwindows.dll','LICENSE','rust-notices.zip') {
+    'hanni-comic.exe','hanni-mtp.exe','LICENSE','rust-notices.zip') {
     if (!(Test-Path (Join-Path $dir $file))) { throw "Missing $file" }
 }
 if ($Payload) {
@@ -52,7 +52,7 @@ if ($Payload) {
 }
 python (Join-Path $PSScriptRoot 'publisher.py') (Join-Path $dir 'hanni-layout.exe')
 if ($LASTEXITCODE) { throw 'The installed helper did not show a book' }
-Write-Host 'PASS: reinstalled with helpers, Qt plugins and library intact'
+Write-Host 'PASS: reinstalled with helpers and library intact'
 Run-Setup (Join-Path $dir 'unins000.exe') ''
 foreach ($file in @($link, $desktop, $key, $cli)) {
     if (Test-Path $file) { throw "Left behind: $file" }

@@ -1,9 +1,8 @@
 # Linux AppImage
 
 The x86-64 image is built on Ubuntu 24.04. It uses the host
-desktop, graphics drivers and fonts. The native helpers carry their own Qt
-and libmtp dependencies. OCR
-and the optional dictionary are separate. Use **Convert → Add-ons** for
+desktop, graphics drivers and fonts. It carries libmtp for
+Kindle transfers. OCR and the optional dictionary are separate. Use **Convert → Add-ons** for
 [OCR setup](user-guide.md#optional-ocr-add-on) on the host.
 
 ## Run

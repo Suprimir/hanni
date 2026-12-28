@@ -28,7 +28,6 @@ library stays in place.
 
 ## What is missing
 
-- Converting to PDF. Reading PDFs and converting them to other formats works.
 - Recognizing text (OCR), also in comics, and direct transfers to a Kindle that connects by MTP.
 
 ## Build it

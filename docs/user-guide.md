@@ -477,7 +477,7 @@ Linux or Windows, or remove a derivative. New conversions add copies to the edit
 
 For future imports of a given type, open **One book → Automatic conversions** and enable a rule.
 
-Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF (not on macOS yet).
+Prose outputs: EPUB, AZW3, TXT, HTML, KEPUB, DOCX, FB2, RTF, MOBI and PDF.
 EPUB is the working format. Export to a different format can simplify
 tables, fonts, links and CSS. Use **Convert → Images to CBZ** to assemble a comic
 from a folder. CBZ/CBR can produce CBZ volumes, PDF, fixed EPUB and
@@ -517,7 +517,7 @@ Downloaded models live in `$XDG_DATA_HOME/hanni/ocr/tessdata` (normally
 **Remove** deletes only a downloaded model. Use your system package manager
 to update or uninstall the engine and system languages.
 
-Keep the matching helpers beside Hanni, including `hanni-print` (Qt6Gui).
+Keep the matching helpers beside Hanni, including `hanni-print`, which creates PDFs with the fonts of your system.
 See the [CLI guide](conversion-cli.md) and [validation report](../reports/conversion-validation.md).
 
 ### Convert a text book to EPUB 3

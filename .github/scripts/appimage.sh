@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 # Run on Ubuntu 24.04 after staging the release binaries and their notices.
 set -euo pipefail
-: "${QT_ROOT:?Set QT_ROOT to the Qt GCC installation}"
 here="$PWD/build"
 dir="$here/Hanni.AppDir"
 bin="$dir/usr/bin"
 lib="$dir/usr/lib"
-qt="$dir/usr/lib/qt6"
 id=$(cat apps/desktop/app-id)
 mkdir "$dir"
-: > "$here/dependencies.txt"
-mkdir -p "$bin" "$lib/hanni" "$qt/plugins" "$dir/usr/share/doc/hanni"
-cp build/hanni/hanni-{desktop,comic,convert,document,kindle-book,layout,pdf,gvfs} "$bin/"
+mkdir -p "$bin" "$lib/hanni" "$dir/usr/share/doc/hanni"
+cp build/hanni/hanni-{desktop,comic,convert,document,kindle-book,layout,pdf,print,gvfs} "$bin/"
 cp build/hanni/{LICENSE,THIRD_PARTY.md,rust-notices.zip} "$dir/usr/share/doc/hanni/"
 cp "apps/desktop/assets/$id.desktop" "$dir/"
 cp apps/desktop/assets/hanni.svg "$dir/$id.svg"
@@ -20,29 +17,23 @@ cp apps/desktop/AppRun "$dir/"
 chmod +x "$dir/AppRun"
 mkdir "$lib/keyboard"
 cp -L /usr/lib/x86_64-linux-gnu/{libxkbcommon.so.0,libxkbcommon-x11.so.0,libxcb-xkb.so.1} "$lib/keyboard/"
-# PNG is built in. Limit optional plugins to the formats that hanni-print uses.
-mkdir "$qt/plugins/imageformats"
-cp "$QT_ROOT/plugins/imageformats"/libq{jpeg,gif}.so "$qt/plugins/imageformats/"
-mkdir "$qt/plugins/platforms"
-cp "$QT_ROOT/plugins/platforms/libqoffscreen.so" "$qt/plugins/platforms/"
-for helper in print mtp; do
-    cp "build/hanni/hanni-$helper" "$lib/hanni/"
-    cp apps/desktop/appimage-helper.sh "$bin/hanni-$helper"
-done
+# Only hanni-mtp sees the bundled libraries. Keep the desktop's Vulkan drivers, portals and
+# external tools on the host's system libraries.
+cp build/hanni/hanni-mtp "$lib/hanni/"
+cat > "$bin/hanni-mtp" <<'SH'
+#!/bin/sh
+set -eu
+lib=$(dirname "$(dirname "$0")")/lib
+export LD_LIBRARY_PATH="$lib"
+exec "$lib/hanni/hanni-mtp" "$@"
+SH
 chmod +x "$bin"/*
-# Only the native helpers see the bundled libraries. Keep the desktop's
-# Vulkan drivers, portals and external tools on the host's system libraries.
-export LD_LIBRARY_PATH="$QT_ROOT/lib"
-for file in "$lib"/hanni/* "$qt"/plugins/*/*.so; do
-    ldd "$file" >> "$here/dependencies.txt"
-done
-unset LD_LIBRARY_PATH
+ldd "$lib/hanni/hanni-mtp" > "$here/dependencies.txt"
 if grep 'not found' "$here/dependencies.txt"; then exit 1; fi
 awk '$2 == "=>" && $3 ~ /^\// {print $3}' "$here/dependencies.txt" | sort -u |
 while read -r path; do
     case "${path##*/}" in
         libc.so.*|libm.so.*|libdl.so.*|librt.so.*|libpthread.so.*|libresolv.so.*|libutil.so.*|libnss_*.so.*) continue ;;
-        libfontconfig.so.*|libGL*.so.*|libEGL*.so.*|libOpenGL*.so.*|libdrm*.so.*|libgbm.so.*|libwayland-*.so.*|libvulkan.so.*) continue ;;
     esac
     cp -L "$path" "$lib/"
 done

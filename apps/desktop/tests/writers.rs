@@ -485,54 +485,211 @@ fn mobi_is_a_readable_palmdb_with_exth_and_images() {
     assert!(!html.contains("<script"));
 }
 
+fn pdf(data: &[u8], options: Value) -> minji::Pdf {
+    let pdf = convert(data, "pdf", &options, &AtomicBool::new(false)).unwrap();
+    minji::Pdf::new(pdf).unwrap()
+}
+
+fn pdf_text(pdf: &minji::Pdf) -> String {
+    let pages = (0..pdf.page_count()).map(|i| pdf.text(i).unwrap());
+    pages.map(|t| t.text().to_owned() + "\n").collect()
+}
+
+/// Level, title and page.
+fn pdf_contents(pdf: &minji::Pdf) -> Vec<(usize, String, usize)> {
+    let entries = pdf.contents().unwrap().into_iter();
+    entries
+        .map(|h| (h.level, h.title, h.place.unwrap().page))
+        .collect()
+}
+
+/// A book with these files in `OEBPS`, and one chapter for each `c*.xhtml`.
+fn small(files: &[(&str, &[u8])], spine: &str) -> Vec<u8> {
+    let mut entries = vec![
+        ("mimetype", b"application/epub+zip".to_vec()),
+        ("META-INF/container.xml", CONTAINER.into()),
+    ];
+    let (mut items, mut refs) = (String::new(), String::new());
+    for (i, (name, _)) in files.iter().enumerate() {
+        let (properties, media) = match name.rsplit_once('.').unwrap() {
+            (n, _) if n.ends_with(".nav") => ("nav", "application/xhtml+xml"),
+            (_, "xhtml") => ("", "application/xhtml+xml"),
+            (_, "ncx") => ("", "application/x-dtbncx+xml"),
+            _ => ("", "image/png"),
+        };
+        items += &format!(
+            r#"<item id="i{i}" href="{name}" media-type="{media}" properties="{properties}"/>"#
+        );
+        if name.starts_with('c') {
+            refs += &format!(r#"<itemref idref="i{i}"/>"#);
+        }
+    }
+    let opf = opf("Libro", &items, &refs)
+        .replace(r#"<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>"#, "")
+        .replace("<spine>", &format!("<spine {spine}>"));
+    let names: Vec<_> = files.iter().map(|(n, _)| format!("OEBPS/{n}")).collect();
+    entries.push(("OEBPS/content.opf", opf.into()));
+    for (name, (_, data)) in names.iter().zip(files) {
+        entries.push((name, data.to_vec()));
+    }
+    archive(&entries)
+}
+
 #[test]
 fn pdf_is_laid_out_by_the_isolated_helper() {
-    let result = convert(
+    let pdf = pdf(
         &epub(),
-        "pdf",
-        &json!({"paper": "a5", "margins": 15, "font_size": 11, "title": "Título", "author": "Eva"}),
-        &AtomicBool::new(false),
+        json!({"paper": "a5", "margins": 15, "font_size": 11, "title": "Título", "author": "Eva"}),
     );
-    let pdf = match result {
-        Ok(p) => p,
-        Err(Error::Io(e))
-            if e.kind() == std::io::ErrorKind::NotFound
-                && std::env::var_os("HANNI_REQUIRE_PRINT").is_none() =>
-        {
-            eprintln!("hanni-print is not built; skipping");
-            return;
-        }
-        Err(e) => panic!("{e}"),
-    };
-    assert!(pdf.starts_with(b"%PDF-") && pdf.len() > 4000);
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("book.pdf");
-    std::fs::write(&file, &pdf).unwrap();
-    let Ok(text) = std::process::Command::new("pdftotext")
-        .arg("-layout")
-        .arg(&file)
-        .arg("-")
-        .output()
-    else {
-        return;
-    };
-    let text = String::from_utf8_lossy(&text.stdout);
+    assert_eq!(pdf.info().title.as_deref(), Some("Título"));
+    assert_eq!(pdf.info().author.as_deref(), Some("Eva"));
+    let (w, h) = pdf.page_size(0).unwrap();
+    assert!((w - 419.5).abs() < 0.1 && (h - 595.3).abs() < 0.1);
+    let text = pdf_text(&pdf);
     for needle in [
         "El puerto",
-        "Dentro",
+        "Una brújula y un mapa — ñandú",
         "Cita famosa.",
         "La isla",
         "Título",
         "Eva",
     ] {
-        if needle != "日本語" {
-            assert!(text.contains(needle), "{needle} missing from {text}");
-        }
+        assert!(text.contains(needle), "{needle} missing from {text}");
     }
     assert!(!text.contains("evil") && !text.contains("passwd"));
+    // The title has its own page, and so does each chapter. Without a table of contents, the
+    // outline has the headings.
+    let contents = pdf_contents(&pdf);
+    let titles: Vec<_> = contents.iter().map(|(l, t, _)| (*l, t.as_str())).collect();
+    assert_eq!(titles, [(0, "El puerto"), (1, "Dentro"), (0, "La isla")]);
+    assert_eq!(contents[0].2, 1);
+    assert!(contents[2].2 > 1);
+}
+
+#[test]
+fn pdf_respects_the_margins_and_keeps_headings_with_their_text() {
+    let mut body = format!(
+        "<pre>{}</pre><p>{}</p><p><img src=\"wide.png\"/></p>",
+        "código muy largo ".repeat(20),
+        "sinespacios".repeat(40)
+    );
+    for i in 0..60 {
+        let text = "Unas palabras que ocupan espacio. ".repeat(1 + i % 9);
+        body += &format!("<h2>Apartado {i}</h2><p>{text}</p>");
+    }
+    let image = image::RgbImage::from_pixel(3000, 300, image::Rgb([200, 0, 0]));
+    let mut wide = Cursor::new(Vec::new());
+    image.write_to(&mut wide, image::ImageFormat::Png).unwrap();
+    let book = small(
+        &[
+            (
+                "c1.xhtml",
+                format!("<html><body>{body}</body></html>").as_bytes(),
+            ),
+            ("wide.png", wide.get_ref()),
+        ],
+        "",
+    );
+    let pdf = pdf(&book, json!({"margins": 25}));
+    let margin = 25.0 / 25.4 * 72.0;
+    let mut red = false;
+    for i in 1..pdf.page_count() {
+        let page = pdf.page(i, 1.0).unwrap();
+        let width = page.width() as usize;
+        for (at, pixel) in page.rgba().as_chunks::<4>().0.iter().enumerate() {
+            let x = (at % width) as f32;
+            let inside = x > margin - 2.0 && x < width as f32 - margin + 2.0;
+            assert!(
+                inside || *pixel == [255; 4],
+                "page {i} has something at {x}"
+            );
+            red |= pixel[0] > 150 && pixel[1] < 50;
+        }
+        let text = pdf.text(i).unwrap();
+        let first = text.words().first().unwrap().bounds;
+        // Pages that start with the image have their first words below.
+        assert!(first.top > margin - 2.0);
+        // The last line is the number of the page.
+        let lines: Vec<_> = text.text().lines().collect();
+        assert_eq!(lines.last().unwrap().trim(), (i + 1).to_string());
+        assert!(!lines[lines.len() - 2].starts_with("Apartado"), "page {i}");
+    }
+    assert!(red, "the image is missing");
+}
+
+#[test]
+fn pdf_aligns_text_from_right_to_left() {
+    let book = "<html><body><p>שלום לכולם</p><p>مرحبا بالعالم</p><p>Hola</p></body></html>";
+    let pdf = pdf(&small(&[("c1.xhtml", book.as_bytes())], ""), Value::Null);
+    let text = pdf.text(1).unwrap();
+    let right = pdf.page_size(1).unwrap().0 - 20.0 / 25.4 * 72.0;
+    for word in ["שלום", "مرحبا"] {
+        let found = text
+            .words()
+            .iter()
+            .find(|w| &text.text()[w.range.clone()] == word);
+        let bounds = found
+            .unwrap_or_else(|| panic!("{word} in {}", text.text()))
+            .bounds;
+        assert!((bounds.right - right).abs() < 3.0, "{bounds:?}");
+    }
+}
+
+#[test]
+fn pdf_uses_the_table_of_contents_of_the_book() {
+    let long = "<p>Texto.</p>".repeat(60);
+    let first = format!(
+        "<html><body><h1 id=\"a\">Otro título</h1>{long}<p>Antes</p><p id=\"b\">Parte</p></body></html>"
+    );
+    let second = "<html><body><img src=\"title.png\"/><p>Fin</p></body></html>";
+    let nav = r##"<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+<nav epub:type="landmarks"><ol><li><a href="c1.xhtml">No</a></li></ol></nav>
+<nav epub:type="toc"><h1>Índice</h1><ol><li><span>Primera <b>parte</b></span><ol>
+<li><a href="c1.xhtml#a">Uno</a></li><li><a href="./c1.xhtml#b">Dos</a></li><li><a href="gone.xhtml">Perdido</a></li></ol></li>
+<li><a href="c2.xhtml#missing">Tres</a></li></ol></nav></body></html>"##;
+    let ncx = r##"<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>
+<navPoint id="p"><navLabel><text>Primera parte</text></navLabel>
+<navPoint id="u"><navLabel><text>Uno</text></navLabel><content src="c1.xhtml#a"/></navPoint>
+<navPoint id="d"><navLabel><text>Dos</text></navLabel><content src="c1.xhtml#b"/></navPoint></navPoint>
+<navPoint id="t"><navLabel><text>Tres</text></navLabel><content src="c2.xhtml"/></navPoint></navMap></ncx>"##;
+    let image = png();
+    for (name, file) in [("the.nav.xhtml", nav), ("toc.ncx", ncx)] {
+        let files: &[(&str, &[u8])] = &[
+            ("c1.xhtml", first.as_bytes()),
+            ("c2.xhtml", second.as_bytes()),
+            ("title.png", &image),
+            (name, file.as_bytes()),
+        ];
+        let pdf = pdf(&small(files, r#"toc="i3""#), Value::Null);
+        let last = pdf.page_count() - 1;
+        let expected = [
+            (0, "Primera parte", 1),
+            (1, "Uno", 1),
+            (1, "Dos", last - 1),
+            (0, "Tres", last),
+        ];
+        assert!(last > 2);
+        assert_eq!(
+            pdf_contents(&pdf),
+            expected.map(|(l, t, p)| (l, t.to_owned(), p)),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn pdf_leaves_out_damaged_images() {
+    let good = png();
+    let bad = &good[..good.len() / 2];
+    let html = b"<html><body><p>Antes</p><img src=\"bad.png\"/><p>Entre</p><img src=\"good.png\"/></body></html>";
+    let files: &[(&str, &[u8])] = &[("c1.xhtml", html), ("bad.png", bad), ("good.png", &good)];
+    let pdf = pdf(&small(files, ""), Value::Null);
+    let text = pdf_text(&pdf);
+    assert!(text.contains("Antes") && text.contains("Entre"));
+    let page = pdf.page(1, 1.0).unwrap();
     assert!(
-        text.matches('\u{c}').count() >= 3,
-        "title page and a page per chapter"
+        page.rgba().as_chunks::<4>().0.iter().any(|p| p[2] == 90),
+        "no image"
     );
 }
 

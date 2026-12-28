@@ -64,9 +64,16 @@ for arch in arm64 x86_64; do
     fi
     arch "-$arch" "$app/Contents/MacOS/hanni-desktop" --version
     cli=(arch "-$arch" "$app/Contents/MacOS/hanni-convert" --library "$tmp/Library $arch")
-    "${cli[@]}" convert "$("${cli[@]}" import "$tmp/story.txt")" --target epub
-    "${cli[@]}" convert "$("${cli[@]}" import "$tmp/page.pdf")" --target txt
+    book=$("${cli[@]}" import "$tmp/story.txt")
+    "${cli[@]}" convert "$book" --target epub
+    "${cli[@]}" convert "$book" --target pdf
     test -s "$(find "$tmp/Library $arch/books" -name '*.epub' -print -quit)"
+    # Read the new PDF back in another library, where it is not a duplicate.
+    cp "$(find "$tmp/Library $arch/books" -name '*.pdf' -print -quit)" "$tmp/story-$arch.pdf"
+    other=("${cli[@]:0:3}" --library "$tmp/PDF library $arch")
+    "${other[@]}" convert "$("${other[@]}" import "$tmp/story-$arch.pdf")" --target txt
+    grep -rq --include='*.txt' 'Hanni conversion test' "$tmp/PDF library $arch/books"
+    "${cli[@]}" convert "$("${cli[@]}" import "$tmp/page.pdf")" --target txt
     grep -rq --include='*.txt' 'Hanni reads this page' "$tmp/Library $arch/books"
     "${cli[@]}" cbz "$tmp/pages" --out "$tmp/comic-$arch.cbz"
     "${cli[@]}" import "$tmp/comic-$arch.cbz"

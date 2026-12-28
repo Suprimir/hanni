@@ -13,6 +13,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
+mod block;
 mod docx;
 mod epub;
 mod fb2;
@@ -23,7 +24,8 @@ mod pdf;
 mod rtf;
 mod text;
 
-use model::{Block, Book, Run};
+use block::{Block, Run};
+use model::Book;
 
 /// Largest accepted EPUB.
 pub const MAX_INPUT: usize = 64 << 20;
@@ -47,13 +49,6 @@ impl Paper {
             Self::A4 => (210.0, 297.0),
             Self::Letter => (215.9, 279.4),
             Self::A5 => (148.0, 210.0),
-        }
-    }
-    fn name(self) -> &'static str {
-        match self {
-            Self::A4 => "a4",
-            Self::Letter => "letter",
-            Self::A5 => "a5",
         }
     }
     fn twips(self, mm: f64) -> i64 {
@@ -115,11 +110,6 @@ impl Options {
             }
         }
         Ok(o)
-    }
-    /// Text area in millimetres.
-    fn text_mm(&self) -> (f64, f64) {
-        let (w, h) = self.paper.mm();
-        (w - 2.0 * self.margin, h - 2.0 * self.margin)
     }
 }
 

@@ -32,16 +32,18 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; Setup copies these again. Without this, an update keeps the ones that Hanni no longer uses.
+; Older versions had these and Hanni no longer uses them.
 Type: files; Name: "{app}\*.dll"
 Type: files; Name: "{app}\QtWebEngineProcess.exe"
+Type: files; Name: "{app}\qt.conf"
+Type: files; Name: "{app}\msys2-packages.txt"
 Type: filesandordirs; Name: "{app}\resources"
 Type: filesandordirs; Name: "{app}\translations"
 Type: filesandordirs; Name: "{app}\plugins"
 Type: filesandordirs; Name: "{app}\msys2-licenses"
 
 [Files]
-; Install the same staged files as the portable ZIP, including licenses and Qt plugins.
+; Install the same staged files as the portable ZIP, including licenses.
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
