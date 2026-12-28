@@ -91,17 +91,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            dbus-daemon python3-gi qt6-base-dev qt6-qpa-plugins \
+            dbus-daemon python3-gi \
             fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
-          pkg-config --modversion Qt6Gui libmtp glib-2.0
+          pkg-config --modversion libmtp glib-2.0
       - name: Build the examples and lint
         run: |
           cargo build --workspace --examples --locked
           cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
-        env:
-          HANNI_REQUIRE_PRINT: '1'
-          QT_QPA_PLATFORM: offscreen
         run: |
           cargo test --workspace --locked
           python3 apps/desktop/tests/publisher.py target/debug/hanni-layout
@@ -129,7 +126,7 @@ jobs:
           # Integration tests resolve the native helpers from the Cargo profile directory.
           Copy-Item build/win/* target/x86_64-pc-windows-msvc/release/ -Recurse -Force
           cargo test --release --locked --target x86_64-pc-windows-msvc -p hanni-desktop `
-            --test catalog --test comics --test conversion --test export --test library_view --test organizer --test pdf
+            --test catalog --test comics --test conversion --test export --test library_view --test organizer --test pdf --test writers
 
   macos:
     name: macOS
@@ -149,7 +146,7 @@ jobs:
       - name: Build the app and test
         run: |
           cargo build --locked --workspace --bins
-          cargo test --locked -p hanni-desktop --test comics --test pdf
+          cargo test --locked -p hanni-desktop --test comics --test pdf --test writers
           python3 apps/desktop/macos.py target/debug
           app=target/debug/Hanni.app
           plutil -lint "$app/Contents/Info.plist"

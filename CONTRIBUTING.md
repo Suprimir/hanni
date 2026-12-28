@@ -111,10 +111,10 @@ from the repository root.
 CI has one job for each system:
 
 - **Linux** checks formatting, licenses, examples and Clippy, runs the workspace tests
-  with PDF printing required, and exercises the EPUB layout and simulated Kindle transfers.
-- **Windows** builds the [MSVC and Qt bundle](docs/windows.md) and tests the core,
-  catalog, conversion, export, library view, organizer and PDF.
-- **macOS** builds the app, tests the core and PDFs, and opens the main screens.
+  and exercises the EPUB layout and simulated Kindle transfers.
+- **Windows** builds the [portable bundle](docs/windows.md) and tests the core,
+  catalog, conversion, export, library view, organizer, PDF and book writers.
+- **macOS** builds the app, tests the core, comics, PDFs and book writers, and opens the main screens.
   This does not validate VoiceOver.
 
 **CI passed** gathers their results and is the only check required to merge into

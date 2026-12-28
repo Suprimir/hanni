@@ -6,6 +6,22 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Creating PDFs on macOS.
+- The PDFs that Hanni creates have the table of contents of the book.
+
+### Changed
+
+- Hanni creates PDFs by itself instead of with Qt, about twice as fast. Qt is no longer part of
+  Hanni, so downloads are smaller.
+- Headings in a new PDF stay with the text that follows them, and long books use fewer pages.
+
+### Fixed
+
+- New PDFs added 2 cm to the margins that you chose, and cut wide pictures and long lines of code.
+- Arabic and Hebrew were aligned to the left in new PDFs, and Hindi and emojis could not be copied.
+
 ## [0.13.0-alpha.8] - 2026-12-28
 
 ### Added

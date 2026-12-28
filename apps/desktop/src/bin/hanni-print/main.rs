@@ -28,6 +28,8 @@ pub struct Request {
     authors: Vec<String>,
     language: String,
     chapters: Vec<Vec<block::Block>>,
+    /// Level, title, chapter and block.
+    outline: Vec<(u8, String, usize, usize)>,
     /// Number, width, height and length in bytes.
     images: Vec<(usize, u32, u32, u64)>,
 }

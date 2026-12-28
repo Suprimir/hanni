@@ -43,24 +43,13 @@ use std::{
 };
 use uuid::Uuid;
 
-/// Whether this build can create PDFs from books. The helper needs Qt, which the macOS build does
-/// not include.
-pub const PDF_OUTPUT: bool = !cfg!(target_os = "macos");
-
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("This source and output combination is not supported. Choose a compatible format.")]
     Route,
     #[error("OCR unavailable: {0}")]
     Ocr(String),
-    #[cfg_attr(
-        target_os = "macos",
-        error("Hanni cannot create PDFs on macOS yet. Choose another format.")
-    )]
-    #[cfg_attr(
-        not(target_os = "macos"),
-        error("PDF output requires hanni-print and Qt 6.")
-    )]
+    #[error("Creating PDFs requires hanni-print beside hanni-desktop.")]
     PrintEngine,
     #[error("This PDF has no readable text. Enable OCR or keep fixed pages.")]
     Scan,

@@ -44,8 +44,10 @@ struct Flow {
     before: f32,
     after: f32,
     items: Vec<Item>,
-    /// Its level and text.
-    heading: Option<(u8, String)>,
+    /// Whether it needs to share a page with what follows.
+    heading: bool,
+    /// The entries of the outline that start here.
+    marks: Vec<usize>,
 }
 impl Flow {
     /// The least that has to go together at the start: two lines, or three if there are no more.
@@ -53,13 +55,6 @@ impl Flow {
         let n = if self.items.len() <= 3 { 3 } else { 2 };
         self.items.iter().take(n).map(Item::height).sum()
     }
-}
-
-struct Entry {
-    level: u8,
-    title: String,
-    page: usize,
-    y: f32,
 }
 
 struct Press {
@@ -77,7 +72,8 @@ struct Press {
     gap: f32,
     /// Headings wait here to share a page with what follows.
     waiting: Vec<Flow>,
-    entries: Vec<Entry>,
+    /// The page and height of each entry of the outline.
+    places: Vec<Option<(usize, f32)>>,
 }
 
 impl Press {
@@ -145,7 +141,7 @@ impl Press {
     }
 
     fn add(&mut self, flow: Flow) {
-        if flow.heading.is_some() {
+        if flow.heading {
             self.waiting.push(flow);
             return;
         }
@@ -176,7 +172,7 @@ impl Press {
             self.used += flow.before.max(self.gap);
         }
         let mut items = flow.items.into_iter().peekable();
-        let mut heading = flow.heading;
+        let mut marks = flow.marks;
         let mut first = true;
         while items.peek().is_some() {
             // How many fit. No page ends with the first line of a block or starts with the last.
@@ -207,13 +203,8 @@ impl Press {
             }
             let back = now.split_off(keep);
             for item in now {
-                if let Some((level, title)) = heading.take() {
-                    self.entries.push(Entry {
-                        level,
-                        title,
-                        page: self.pages,
-                        y: self.used + self.margin,
-                    });
+                for mark in marks.drain(..) {
+                    self.places[mark] = Some((self.pages, self.used + self.margin));
                 }
                 let h = item.height();
                 self.page.push((self.used, item));
@@ -258,7 +249,8 @@ impl Press {
             before: em * 0.8,
             after: em * 0.8,
             items: Vec::new(),
-            heading: None,
+            heading: false,
+            marks: Vec::new(),
         };
         match block {
             Block::Heading(level, runs) => {
@@ -271,9 +263,7 @@ impl Press {
                     ..Style::default()
                 };
                 flow.items = self.text(runs, style);
-                let title: String = runs.iter().map(|r| r.text.as_str()).collect();
-                let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-                flow.heading = Some((*level, title));
+                flow.heading = true;
             }
             Block::Para {
                 runs,
@@ -342,7 +332,8 @@ impl Press {
                     before: 0.0,
                     after: self.font,
                     items,
-                    heading: None,
+                    heading: false,
+                    marks: Vec::new(),
                 });
             }
         }
@@ -361,8 +352,11 @@ fn tabs(line: &str) -> String {
     if out.is_empty() { " ".into() } else { out }
 }
 
-/// Each heading goes inside the last one before it that is more important.
-fn outline(entries: Vec<Entry>) -> Outline {
+/// Level, title, chapter and block.
+type Entry = (u8, String, usize, usize);
+
+/// Each entry goes inside the last one before it that is more important.
+fn outline(entries: &[Entry], places: &[Option<(usize, f32)>]) -> Outline {
     let mut open: Vec<(u8, OutlineNode)> = Vec::new();
     let mut out = Outline::new();
     let mut close = |open: &mut Vec<(u8, OutlineNode)>, level: u8| {
@@ -374,10 +368,11 @@ fn outline(entries: Vec<Entry>) -> Outline {
             }
         }
     };
-    for e in entries.into_iter().filter(|e| !e.title.is_empty()) {
-        close(&mut open, e.level);
-        let at = XyzDestination::new(e.page, Point::from_xy(0.0, e.y));
-        open.push((e.level, OutlineNode::new(e.title, at)));
+    for ((level, title, ..), place) in entries.iter().zip(places) {
+        let Some((page, y)) = *place else { continue };
+        close(&mut open, *level);
+        let at = XyzDestination::new(page, Point::from_xy(0.0, y));
+        open.push((*level, OutlineNode::new(title.clone(), at)));
     }
     close(&mut open, 0);
     out
@@ -425,18 +420,26 @@ fn set(book: &Request, images: &Images) -> Option<Vec<u8>> {
         height,
         margin: book.margin * MM,
         font: book.font,
-        setter: Setter::new(&book.language),
+        setter: Setter::new(&book.language)?,
         page: Vec::new(),
         pages: 0,
         used: 0.0,
         gap: 0.0,
         waiting: Vec::new(),
-        entries: Vec::new(),
+        places: vec![None; book.outline.len()],
     };
     press.title(book);
-    for chapter in &book.chapters {
-        for block in chapter {
-            if let Some(flow) = press.block(block, images) {
+    let mut starts: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (i, (_, _, chapter, block)) in book.outline.iter().enumerate() {
+        starts.entry((*chapter, *block)).or_default().push(i);
+    }
+    // Blocks that show nothing leave their entries to the next one.
+    let mut marks = Vec::new();
+    for (c, chapter) in book.chapters.iter().enumerate() {
+        for (b, block) in chapter.iter().enumerate() {
+            marks.extend(starts.remove(&(c, b)).unwrap_or_default());
+            if let Some(mut flow) = press.block(block, images) {
+                flow.marks = std::mem::take(&mut marks);
                 press.add(flow);
             }
         }
@@ -450,6 +453,8 @@ fn set(book: &Request, images: &Images) -> Option<Vec<u8>> {
         meta = meta.language(book.language.clone());
     }
     press.document.set_metadata(meta);
-    press.document.set_outline(outline(press.entries));
+    press
+        .document
+        .set_outline(outline(&book.outline, &press.places));
     press.document.finish().ok()
 }

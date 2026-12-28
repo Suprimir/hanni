@@ -1,7 +1,6 @@
-//! Printable PDF. The document is laid out by the isolated `hanni-print`
-//! helper (Qt6Gui QTextDocument and QPdfWriter). The helper receives generated,
-//! escaped rich text and raw images over a pipe; it cannot load files or URLs.
-use super::{Book, Error, Options, Result, check};
+//! Printable PDF. The document is laid out by the isolated `hanni-print` helper, which receives
+//! the text and the images over a pipe. It cannot load the files or URLs of a book.
+use super::{Block, Book, Error, Options, Result, check, line, plain};
 use std::{
     io::{Read, Write},
     path::PathBuf,
@@ -12,9 +11,30 @@ use std::{
 
 const TIMEOUT: Duration = Duration::from_secs(300);
 
-/// The helper beside the executable, or the one built by Cargo.
-pub fn helper() -> Option<PathBuf> {
-    crate::catalog::helpers::executable("hanni-print", option_env!("HANNI_PRINT_BUILD"))
+/// The helper beside the executable.
+fn helper() -> Option<PathBuf> {
+    crate::catalog::helpers::executable("hanni-print", None)
+}
+
+/// Level, title, chapter and block of each entry. Books without a real table of contents use
+/// their headings.
+fn outline(book: &Book) -> Vec<(u8, String, usize, usize)> {
+    if book.contents.len() > 1 {
+        let entries = book.contents.iter();
+        return entries
+            .map(|e| (e.level, e.title.clone(), e.chapter, e.block))
+            .collect();
+    }
+    let mut out = Vec::new();
+    for (chapter, blocks) in book.chapters.iter().enumerate() {
+        for (i, block) in blocks.iter().enumerate() {
+            if let Block::Heading(level, runs) = block {
+                out.push((*level, line(&plain(runs)), chapter, i));
+            }
+        }
+    }
+    out.retain(|(_, title, ..)| !title.is_empty());
+    out
 }
 
 pub(super) fn write(book: &Book, o: &Options, cancel: &AtomicBool) -> Result<Vec<u8>> {
@@ -33,6 +53,7 @@ pub(super) fn write(book: &Book, o: &Options, cancel: &AtomicBool) -> Result<Vec
         "authors": book.meta.authors,
         "language": book.meta.language,
         "chapters": book.chapters,
+        "outline": outline(book),
         "images": images.iter().map(|(id, i)| (id, i.w, i.h, i.data.len())).collect::<Vec<_>>(),
     }))
     .map_err(|_| Error::Invalid)?;

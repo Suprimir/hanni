@@ -151,13 +151,15 @@ fn family<'a>(
 }
 
 impl Setter {
-    pub fn new(language: &str) -> Self {
+    pub fn new(language: &str) -> Option<Self> {
         let mut fonts = FontContext::new();
+        // Without fonts the pages would be empty.
+        fonts.collection.family_names().next()?;
         let mut first = |generic| {
             let id = fonts.collection.generic_families(generic).next()?;
             fonts.collection.family_name(id).map(str::to_owned)
         };
-        Self {
+        Some(Self {
             serif: first(GenericFamily::Serif),
             mono: first(GenericFamily::Monospace),
             emoji: first(GenericFamily::Emoji),
@@ -170,7 +172,7 @@ impl Setter {
             locale: Language::parse(language.trim())
                 .ok()
                 .filter(|l| !["en", "es", "fr", "de", "it", "pt"].contains(&l.language())),
-        }
+        })
     }
 
     pub fn lines(&mut self, runs: &[Run], style: Style, width: f32) -> Vec<Line> {

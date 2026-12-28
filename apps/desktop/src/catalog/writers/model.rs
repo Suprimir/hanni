@@ -5,11 +5,13 @@ use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io::{Cursor, Read},
     sync::atomic::AtomicBool,
 };
 use zip::ZipArchive;
+
+mod contents;
 
 const MAX_ENTRY: u64 = 16 << 20;
 const MAX_IMAGE: u64 = 32 << 20;
@@ -68,11 +70,20 @@ pub struct Meta {
     pub description: String,
 }
 
+/// An entry of the table of contents and the block where it starts.
+pub struct Entry {
+    pub level: u8,
+    pub title: String,
+    pub chapter: usize,
+    pub block: usize,
+}
+
 pub struct Book {
     pub meta: Meta,
     pub chapters: Vec<Vec<Block>>,
     pub images: Vec<Image>,
     pub cover: Option<usize>,
+    pub contents: Vec<Entry>,
 }
 
 struct Pkg<'a> {
@@ -402,6 +413,29 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
         })
         .map(|i| i.href.clone());
 
+    let path = |item: &Item| resolve(&opf_dir, &item.href);
+    let nav = manifest
+        .values()
+        .find(|i| i.props.split_whitespace().any(|p| p == "nav"))
+        .and_then(path);
+    let ncx = opf
+        .descendants()
+        .find(|n| n.has_tag_name("spine"))
+        .and_then(|n| manifest.get(n.attribute("toc")?))
+        .or_else(|| {
+            manifest
+                .values()
+                .find(|i| i.media == "application/x-dtbncx+xml")
+        })
+        .and_then(path);
+    let links = contents::read(&mut pkg, nav.as_deref(), ncx.as_deref())?;
+    // Where each file starts, and the places in it that the contents need.
+    let mut files: HashMap<String, (usize, HashMap<String, usize>)> = HashMap::new();
+    let wanted: HashSet<&str> = links
+        .iter()
+        .filter_map(|l| l.target.as_ref()?.1.as_deref())
+        .collect();
+
     let mut chapters = Vec::new();
     let mut total_text = 0usize;
     for n in opf.descendants().filter(|n| n.has_tag_name("itemref")) {
@@ -440,11 +474,14 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
             marker: None,
             nodes: 0,
             text: total_text,
+            wanted: &wanted,
+            places: HashMap::new(),
         };
         walk.node(&dom.document, 0)?;
         walk.flush();
         total_text = walk.text;
-        let blocks = walk.blocks;
+        let (blocks, places) = (walk.blocks, walk.places);
+        files.entry(path).or_insert((chapters.len(), places));
         if !blocks.is_empty() {
             chapters.push(blocks);
         }
@@ -452,6 +489,29 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
     if chapters.is_empty() {
         return Err(Error::Reader);
     }
+    let mut entries: Vec<Entry> = Vec::new();
+    // Backwards, as an entry that only groups others starts where the next one does.
+    for link in links.into_iter().rev() {
+        let place = match &link.target {
+            Some((path, id)) => files.get(path).map(|(chapter, places)| {
+                let block = id.as_ref().and_then(|id| places.get(id));
+                (*chapter, block.copied().unwrap_or_default())
+            }),
+            None => entries.last().map(|e| (e.chapter, e.block)),
+        };
+        if let Some((chapter, block)) = place
+            && let Some(blocks) = chapters.get(chapter)
+            && !link.title.is_empty()
+        {
+            entries.push(Entry {
+                level: link.level,
+                title: link.title,
+                chapter,
+                block: block.min(Vec::len(blocks) - 1),
+            });
+        }
+    }
+    entries.reverse();
     let cover = match cover_item.and_then(|h| resolve(&opf_dir, &h)) {
         Some(p) => pkg.image(&p)?,
         None => None,
@@ -461,6 +521,7 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
         chapters,
         images: pkg.images,
         cover,
+        contents: entries,
     })
 }
 
@@ -477,6 +538,9 @@ struct Walk<'p, 'a> {
     marker: Option<String>,
     nodes: usize,
     text: usize,
+    wanted: &'p HashSet<&'p str>,
+    /// The block of each place that the contents need.
+    places: HashMap<String, usize>,
 }
 
 const BLOCKS: &[&str] = &[
@@ -523,6 +587,10 @@ const SKIPPED: &[&str] = &[
     "object", "embed", "canvas", "button", "input", "select", "textarea", "math", "rt", "rp",
     "link", "meta",
 ];
+
+fn heading(tag: &str) -> bool {
+    matches!(tag, "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+}
 
 fn attr(attrs: &[html5ever::Attribute], key: &str) -> Option<String> {
     attrs
@@ -680,6 +748,15 @@ impl Walk<'_, '_> {
         {
             return Ok(());
         }
+        if !self.wanted.is_empty()
+            && let Some(id) = attr(&attrs, "id").or_else(|| attr(&attrs, "name"))
+            && self.wanted.contains(id.as_str())
+        {
+            // A new block ends the paragraph before it.
+            let ends = BLOCKS.contains(&tag) || tag == "pre" || heading(tag);
+            let block = self.blocks.len() + usize::from(ends && !self.cur.is_empty());
+            self.places.entry(id).or_insert(block);
+        }
         let saved = (self.style, self.indent, self.quote);
         let style = &mut self.style;
         match tag {
@@ -714,7 +791,7 @@ impl Walk<'_, '_> {
                 drop(attrs);
                 self.image(&src, "")?;
             }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+            _ if heading(tag) => {
                 drop(attrs);
                 self.flush();
                 self.marker = None;

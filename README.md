@@ -31,9 +31,9 @@ Hanni is in **alpha**. Try it with a separate library and a few DRM-free books f
 
 | Platform | How to try Hanni |
 | --- | --- |
-| Linux x86-64 | Run the [AppImage](docs/appimage.md) with Qt included, or [build from source](#build-on-linux). |
+| Linux x86-64 | Run the [AppImage](docs/appimage.md), or [build from source](#build-on-linux). |
 | Windows x86-64 | Use the per-user setup `.exe` when available, or extract the entire portable ZIP. [Windows instructions](docs/windows.md). |
-| macOS 13 or later | Experimental. Open the universal `.dmg` when available and drag Hanni to Applications. macOS blocks it the first time: [macOS instructions](docs/macos.md). PDF output and OCR are not supported yet. |
+| macOS 13 or later | Experimental. Open the universal `.dmg` when available and drag Hanni to Applications. macOS blocks it the first time: [macOS instructions](docs/macos.md). OCR is not supported yet. |
 
 See [platform validation](reports/platform-validation.md) for the tested configurations. The Windows desktop was tested in a Windows 10 VM.
 
@@ -41,12 +41,7 @@ See [platform validation](reports/platform-validation.md) for the tested configu
 
 ### Build on Linux
 
-Use stable Rust, a C/C++20 toolchain, `pkg-config` and a desktop session with a file chooser portal. Reading ebooks, PDFs and comics needs nothing else. For other features, install their development packages before building:
-
-| Feature | Native dependencies |
-| --- | --- |
-| PDF creation | Qt 6 GUI |
-| Kindle USB transfer | libmtp and GLib |
+Use stable Rust, a C toolchain, `pkg-config` and a desktop session with a file chooser portal. To send books to a Kindle by USB, also install the development packages of libmtp and GLib before building.
 
 ```sh
 git clone https://github.com/Suprimir/hanni.git
@@ -78,7 +73,7 @@ python3 apps/desktop/macos.py target/release
 open target/release/Hanni.app
 ```
 
-Launch the bundle so Finder and the Dock use Hanni's identifier. This local build is ad-hoc signed and does not include the native Qt helpers.
+Launch the bundle so Finder and the Dock use Hanni's identifier. This local build is ad-hoc signed.
 
 ### Your first book
 

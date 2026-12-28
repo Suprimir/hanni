@@ -10,7 +10,7 @@ import tempfile
 import time
 
 NAMES = ("hanni-desktop", "hanni-comic", "hanni-convert", "hanni-document", "hanni-kindle-book",
-         "hanni-layout", "hanni-pdf")
+         "hanni-layout", "hanni-pdf", "hanni-print")
 HELP = """Drag Hanni to Applications and open it from there.
 
 macOS will say that it could not verify Hanni, because this alpha is not
