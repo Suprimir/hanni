@@ -44,6 +44,11 @@ const KOREAN: [&str; 4] = [
     "AppleMyungjo",
 ];
 
+/// Instead of Times and Courier, which place the accents of Vietnamese badly.
+const MACOS: [&str; 2] = ["Times New Roman", "Menlo"];
+/// For signs such as ✓, that the fonts for text may not have.
+const SYMBOLS: [&str; 3] = ["Apple Symbols", "Zapf Dingbats", "Segoe UI Symbol"];
+
 /// These languages share characters that each one draws in its own way. The letters that only one
 /// has decide, and then the language of the book.
 fn asian(text: &str, language: &str) -> &'static [&'static str] {
@@ -148,8 +153,9 @@ fn family<'a>(
 ) -> FontFamily<'a> {
     let first = first.into_iter().flatten().map(String::as_str);
     let names = first.chain(asian.iter().copied());
-    let rest = [rest.into()];
-    FontFamily::List(names.map(FontFamilyName::named).chain(rest).collect())
+    let names = names.map(FontFamilyName::named);
+    let symbols = SYMBOLS.map(FontFamilyName::named);
+    FontFamily::List(names.chain([rest.into()]).chain(symbols).collect())
 }
 
 impl Setter {
@@ -157,13 +163,17 @@ impl Setter {
         let mut fonts = FontContext::new();
         // Without fonts the pages would be empty.
         fonts.collection.family_names().next()?;
+        let [serif, mono] = MACOS.map(|name| {
+            let found = cfg!(target_os = "macos") && fonts.collection.family_id(name).is_some();
+            found.then(|| name.to_owned())
+        });
         let mut first = |generic| {
             let id = fonts.collection.generic_families(generic).next()?;
             fonts.collection.family_name(id).map(str::to_owned)
         };
         Some(Self {
-            serif: first(GenericFamily::Serif),
-            mono: first(GenericFamily::Monospace),
+            serif: serif.or_else(|| first(GenericFamily::Serif)),
+            mono: mono.or_else(|| first(GenericFamily::Monospace)),
             emoji: first(GenericFamily::Emoji),
             fonts,
             layouts: LayoutContext::new(),
