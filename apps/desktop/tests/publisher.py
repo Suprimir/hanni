@@ -1,49 +1,19 @@
-"""Render embedded EPUB resources through the production Qt archive handler."""
+"""Show a book through the framed transport of hanni-layout. Usage: publisher.py COMMAND..."""
 import json
-import os
-from pathlib import Path
-import shlex
+import signal
 import struct
 import subprocess
-from tempfile import TemporaryDirectory
+import sys
 
-files = {
-    "text/book.xhtml": b'''<html xmlns="http://www.w3.org/1999/xhtml">
-    <head><title>Original</title>
-    <link rel="stylesheet" href="../styles/main.css"/>
-    <script>document.title='Unexpected'</script></head>
-    <body><section><p style="font-weight:700">Test</p>
-    <img src="../art/figure%201.svg"/>
-    <img src="https://example.invalid/external.svg"/>
-    <img src="file:///etc/hostname"/></section></body></html>''',
-    "styles/main.css": b'''@import "base.css";
-    @font-face {font-family: Embedded; src:url("../fonts/sample.ttf")}
-    @media screen {section {display:grid} p {font-family:Embedded; font-style:italic}}
-    p::before{content:"A"}''',
-    "styles/base.css": b'p {color:#112233; text-indent:23px}',
-    "art/figure 1.svg": b'<svg xmlns="http://www.w3.org/2000/svg" width="19" height="15"/>',
-    "fonts/sample.ttf": Path(subprocess.check_output(
-        ["fc-match", "-f", "%{file}", "DejaVu Serif"], text=True)).read_bytes(),
-}
+
+def limit(seconds):
+    if hasattr(signal, "alarm"):  # Windows does not have it.
+        signal.alarm(seconds)
 
 
 def frame(data):
     return struct.pack(">I", len(data)) + data
 
-
-header = {"count": len(files), "sections": [["text/book.xhtml", "", "Fixture"]]}
-payload = frame(json.dumps(header).encode()) + b"".join(
-    frame(name.encode()) + frame(data) for name, data in files.items())
-with TemporaryDirectory() as tmp:
-    binary = str(Path(tmp) / "styles")
-    flags = subprocess.check_output(
-        ["pkg-config", "--cflags", "--libs", "Qt6WebEngineWidgets"], text=True)
-    subprocess.run(["c++", "-std=c++20", "-fPIC", "-Wall", "-Wextra", "-Werror",
-                    str(Path(__file__).with_suffix(".cpp")), "-o", binary,
-                    *shlex.split(flags)], check=True)
-    subprocess.run([binary], input=payload, check=True, timeout=25,
-                   env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
-                            QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu"))
 
 # Exercise the real framed transport, including a chapter with two TOC targets.
 def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
@@ -63,10 +33,8 @@ def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
     return report, image
 
 
-def check_layout(binary):
-    import signal
-    signal.alarm(30)
-    source = Path(__file__).parents[1] / "src"
+def check_layout(command):
+    limit(30)
     paragraphs = "".join(
         f'<p id="s{i}">Line{i:03} another line of text for reflow.</p>'
         for i in range(80))
@@ -75,11 +43,9 @@ def check_layout(binary):
            '<body><a href="#s40">Go to second half</a>' + paragraphs + '</body></html>')
     header = dict(count=1, sections=[["book.xhtml", "", "First"],
                                      ["book.xhtml", "s40", "Second"]])
-    with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
-                                   QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu")) as proc:
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
         proc.stdin.write(frame(json.dumps(header).encode()) + frame(b"book.xhtml") +
-                         frame(doc.encode()) + frame((source / "layout.js").read_bytes()))
+                         frame(doc.encode()))
         first, pixels = viewport(proc)
         assert pixels[:3] == bytes.fromhex("fffefa")
         for theme, rgb in [(2, "202522"), (1, "f6ead1"), (0, "fffefa")]:
@@ -126,6 +92,11 @@ def check_layout(binary):
             assert marked["visible"] == [[a, b, [box]]]
         transient, _ = viewport(proc, marks=[[a, b, 5]])
         assert not transient["visible"]
+        # A highlight whose offsets are off is found again by its text, and one that is not in the
+        # chapter stays where it was.
+        found, _ = viewport(proc, marks=[[a + 3, b + 3, 1, 0, quote], [a, b, 2, 0, "Elsewhere"]])
+        assert found["moved"] == [[0, a + 3, b + 3, a, b]]
+        assert [mark[:2] for mark in found["visible"]] == [[a, b], [a, b]]
         away, _ = viewport(proc, "turn", delta=1, marks=[[a, b, 1]])
         assert not away["visible"]
         _, clear = viewport(proc)
@@ -184,13 +155,12 @@ def check_layout(binary):
         proc.stdin.close()
         assert proc.wait(timeout=5) == 0
         print("Layout: links, page turns, anchors, resize, style, scroll and final page passed")
-    signal.alarm(0)
+    limit(0)
 
 
-def check_place(binary):
+def check_place(command):
     """Closing and opening a book shows the same screen, also on a picture without text."""
-    import signal
-    signal.alarm(60)
+    limit(60)
     art = (b'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="900">'
            b'<rect width="600" height="900" fill="teal"/>'
            b'<circle cx="300" cy="450" r="250" fill="#a0b0c0"/></svg>')
@@ -198,14 +168,11 @@ def check_place(binary):
     doc = ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Test</title></head><body>'
            f'{text}<div><img src="art.svg"/></div>{text}</body></html>')
     header = dict(count=2, sections=[["book.xhtml", "", "First"]])
-    script = (Path(__file__).parents[1] / "src/layout.js").read_bytes()
 
     def opened():
-        proc = subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                env=dict(os.environ, QT_QPA_PLATFORM="offscreen",
-                                         QTWEBENGINE_CHROMIUM_FLAGS="--disable-gpu"))
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         proc.stdin.write(frame(json.dumps(header).encode()) + frame(b"book.xhtml") +
-                         frame(doc.encode()) + frame(b"art.svg") + frame(art) + frame(script))
+                         frame(doc.encode()) + frame(b"art.svg") + frame(art))
         return proc
 
     def picture(report):
@@ -238,13 +205,8 @@ def check_place(binary):
         for proc in (reading, again):
             proc.stdin.close()
     print("Place: every screen of both ways to read comes back, with and without text")
-    signal.alarm(0)
+    limit(0)
 
 
-with TemporaryDirectory() as tmp:
-    renderer = str(Path(tmp) / "hanni-layout")
-    subprocess.run(["c++", "-std=c++20", "-fPIC", "-Wall", "-Wextra", "-Werror",
-                    str(Path(__file__).parents[1] / "src/publisher.cpp"), "-o", renderer,
-                    *shlex.split(flags)], check=True)
-    check_layout(renderer)
-    check_place(renderer)
+check_layout(sys.argv[1:])
+check_place(sys.argv[1:])

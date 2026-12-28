@@ -98,6 +98,23 @@ impl Tools {
         self.last = Instant::now();
         self.book.seconds = self.book.seconds.saturating_add(elapsed.min(120));
     }
+    /// Take the new offsets of the highlights whose quote is now in another place of the chapter:
+    /// section, start and end before, start and end now. Returns whether any mark changed.
+    pub fn follow(&mut self, moved: &serde_json::Value) -> bool {
+        let moved: Vec<(usize, i32, i32, i32, i32)> =
+            serde_json::from_value(moved.clone()).unwrap_or_default();
+        let mut changed = false;
+        for (section, start, end, new_start, new_end) in moved {
+            for mark in &mut self.book.marks {
+                if mark.color != 0 && (mark.section, mark.start, mark.end) == (section, start, end)
+                {
+                    (mark.start, mark.end) = (new_start, new_end);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
     pub fn edit(&mut self, mark: Mark, index: Option<usize>) {
         self.note = TextEdit::new(mark.note.clone());
         self.editing = index;

@@ -103,10 +103,9 @@ jobs:
         env:
           HANNI_REQUIRE_PRINT: '1'
           QT_QPA_PLATFORM: offscreen
-          QTWEBENGINE_CHROMIUM_FLAGS: --disable-gpu
         run: |
           cargo test --workspace --locked
-          python3 apps/desktop/tests/publisher.py
+          python3 apps/desktop/tests/publisher.py target/debug/hanni-layout
           python3 apps/desktop/tests/kindle.py
 
   windows:

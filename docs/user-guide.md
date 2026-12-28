@@ -377,20 +377,17 @@ file keeps its own reading position and notes.
   first, otherwise the adjustable reader's passage. An old pixel offset
   can be approximate after reflow. Both legacy records remain intact.
 
-On native Linux, Cargo builds the offscreen `hanni-layout` helper with
-C++20, pkg-config and Qt 6 WebEngine Widgets development files (tested
-with Qt 6.12). Keep the helper beside `hanni-desktop` for distribution and
-install the matching Qt WebEngine runtime including QtWebEngineProcess.
-The helper has no visible window. Without this engine Hanni falls back
-to the basic passage reader. Windows test builds use the bundled Qt helpers.
+Cargo builds the `hanni-layout` helper, which shows books with Minji. Keep it
+beside `hanni-desktop` for distribution. Without it Hanni falls back to the
+basic passage reader.
 
-The renderer targets reflowable EPUB screen styles, not print pagination
-or fixed spreads. Unsupported fonts and proprietary styles can differ.
-Scripts from books, frames, external navigation, downloads and network
-resources are blocked. The input limits are 64 MiB, 256 MiB unpacked and
-10,000 ZIP entries. To test the
-layout engine run `python3 apps/desktop/tests/publisher.py` with fontconfig
-and DejaVu Serif.
+A page with a fixed design shows whole, fitted and centered, but not in
+spreads. A chapter that cannot be opened is blank, with a notice, and the rest
+of the book can still be read. Continuous reading goes on to the next chapter.
+Unsupported fonts and proprietary styles can differ. Scripts, frames and
+anything outside of the book are ignored. The input limits are 64 MiB, 256 MiB
+unpacked and 10,000 ZIP entries. To test the layout engine run
+`python3 apps/desktop/tests/publisher.py target/debug/hanni-layout`.
 
 #### Reading tools (unified layout)
 

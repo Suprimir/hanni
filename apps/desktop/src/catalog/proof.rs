@@ -32,7 +32,7 @@ const MAX_SECTION_PAGES: usize = 2_000;
 const FIXED_SECS: u64 = 40;
 /// Wall-clock cap for one `page` call on the layout helper (including counting).
 const FLOW_SECS: u64 = 60;
-/// Bound the lifetime and expanded archive size of a parked Qt process.
+/// Bound the lifetime and expanded archive size of a parked helper.
 const IDLE_SECS: u64 = 12;
 const MAX_RETAINED_ASSETS: usize = 32 << 20;
 /// Stop counting sections after this long and estimate the remainder.
@@ -124,30 +124,19 @@ struct Session {
     timeout: mpsc::Sender<u64>,
 }
 impl Session {
-    fn start(path: PathBuf, args: &[&str], layout: bool, secs: u64) -> Option<Self> {
+    fn start(path: PathBuf, args: &[&str], secs: u64) -> Option<Self> {
         let mut cmd = crate::helper_command(path);
         cmd.args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        if layout {
-            cmd.env("QT_QPA_PLATFORM", "offscreen")
-                .env("QT_SCALE_FACTOR", "1")
-                .env_remove("QT_SCREEN_SCALE_FACTORS")
-                .env_remove("QTWEBENGINE_REMOTE_DEBUGGING")
-                .env_remove("QTWEBENGINE_DISABLE_SANDBOX")
-                .env(
-                    "QTWEBENGINE_CHROMIUM_FLAGS",
-                    "--disable-gpu --disable-checker-imaging --disable-background-networking --disable-component-update --disable-breakpad",
-                );
-        }
         let mut child = cmd.spawn().ok()?;
         let input = child.stdin.take()?;
         let output = child.stdout.take()?;
         #[cfg(test)]
         let pid = child.id();
         // The watchdog owns cleanup. Closing a preview drops the sender and
-        // must not wait for Qt or its child processes on the UI thread.
+        // must not wait for the helper on the UI thread.
         let (timeout, wait) = mpsc::channel::<u64>();
         std::thread::spawn(move || {
             let mut deadline = secs;
@@ -203,7 +192,7 @@ fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usi
     let path = fixed::helper(comic)?;
     if comic {
         // The comic view protocol paints one JSON request into one full RGBA frame.
-        let mut s = Session::start(path, &[], false, FIXED_SECS)?;
+        let mut s = Session::start(path, &[], FIXED_SECS)?;
         s.frame(data)?;
         // [original, fit, zoom, pan, reverse, spread]: fit the whole page, no spread.
         let msg = json!({"op":"layout","w":w,"h":h,"section":index,"anchor":0,
@@ -219,7 +208,7 @@ fn fixed_page(data: &[u8], index: usize, w: u32, h: u32) -> Option<(Vec<u8>, usi
         return Some((rgba, pages));
     }
     // PDF batch service: "render N W H SPLIT" returns a raster fitted inside the box.
-    let mut s = Session::start(path, &["batch"], false, FIXED_SECS)?;
+    let mut s = Session::start(path, &["batch"], FIXED_SECS)?;
     s.frame(data)?;
     // The batch helper sends document metadata before the first render response.
     s.input.flush().ok()?;
@@ -382,7 +371,7 @@ impl Layout {
     fn open(data: &[u8], key: LayoutKey) -> Option<Box<Self>> {
         let book = open_epub(data)?;
         let paths = spine_paths(&book)?;
-        let mut s = Session::start(super::helpers::layout()?, &[], true, FLOW_SECS)?;
+        let mut s = Session::start(super::helpers::layout()?, &[], FLOW_SECS)?;
         // The same stream the reader sends: header, then (name, bytes) for every asset.
         let files = book.list_assets();
         if files.len() > MAX_ASSETS {
@@ -393,7 +382,8 @@ impl Layout {
             .enumerate()
             .map(|(i, p)| json!([p, "", format!("Section {}", i + 1)]))
             .collect();
-        let header = json!({"sections":sections,"count":files.len()});
+        let header = json!({"sections":sections,"count":files.len(),
+            "language":book.metadata().language});
         s.frame(header.to_string().as_bytes())?;
         let mut left = MAX;
         for name in files {
@@ -406,7 +396,6 @@ impl Layout {
             s.frame(&bytes)?;
         }
         drop(book);
-        s.frame(include_bytes!("../layout.js"))?;
 
         Some(Box::new(Self {
             key,
@@ -421,8 +410,7 @@ impl Layout {
         let mut msg = json!({"marks":[],"pick":null,"targets":[],"w":w,"h":h,
             "path":self.paths[section],"fragment":"","style":STYLE,"anchor":0,"legacy":0,
             "quote":"","op":op,"delta":delta,"section":section});
-        // The preview envelope returns just JSON, without a compositor
-        // wait or pixel transfer. layout.js still measures the same CSS.
+        // The preview envelope returns just JSON, without pixels.
         if op == "count" {
             msg["op"] = json!("preview");
             msg["countOnly"] = json!(true);

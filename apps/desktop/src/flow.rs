@@ -337,7 +337,7 @@ impl Flow {
             }
         }
         let mut out = infos[main].clone();
-        for name in ["words", "links", "visible", "copies"] {
+        for name in ["words", "links", "visible", "copies", "moved"] {
             out[name] = infos
                 .iter_mut()
                 .flat_map(|i| {
@@ -461,12 +461,6 @@ mod tests {
         fn open() -> Option<Self> {
             let path = hanni_desktop::catalog::helpers::layout()?;
             let mut child = hanni_desktop::helper_command(path)
-                .env("QT_QPA_PLATFORM", "offscreen")
-                .env("QT_SCALE_FACTOR", "1")
-                .env(
-                    "QTWEBENGINE_CHROMIUM_FLAGS",
-                    "--disable-gpu --disable-checker-imaging",
-                )
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -508,7 +502,6 @@ mod tests {
                 put(name.as_bytes());
                 put(text.as_bytes());
             }
-            put(include_bytes!("layout.js"));
             Some(Self {
                 child,
                 input,
@@ -548,6 +541,13 @@ mod tests {
     fn text(info: &Value) -> &str {
         info["text"].as_str().unwrap()
     }
+    /// The same picture. Drawing a shape from another height can round its edge differently.
+    fn alike(a: &[u8], b: &[u8]) -> bool {
+        let other = a.iter().zip(b).filter(|(a, b)| a != b);
+        a.len() == b.len()
+            && other.clone().count() <= 16
+            && other.into_iter().all(|(a, b)| a.abs_diff(*b) <= 1)
+    }
 
     #[test]
     fn chapters_follow_each_other_without_a_seam() {
@@ -561,8 +561,8 @@ mod tests {
         while info["bottom"] != true {
             let before = rgba;
             (info, rgba) = book.ask("scroll", STEP as i64, json!({}));
-            // Exactly the same picture, higher up. The last step can be shorter.
-            let same = |n: usize| before[n * W * 4..] == rgba[..(H - n) * W * 4];
+            // The same picture, higher up. The last step can be shorter.
+            let same = |n: usize| alike(&before[n * W * 4..], &rgba[..(H - n) * W * 4]);
             let moved = if info["bottom"] == true {
                 (1..=STEP).find(|n| same(*n))
             } else {

@@ -6,6 +6,23 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Books on macOS show with their own design, in pages or continuous, with highlights,
+  search and links. Before, only a basic view was available.
+
+### Changed
+
+- Books open with [Minji](https://github.com/Suprimir/minji) instead of Qt WebEngine. Pages can
+  end in other places than before; your position, highlights and notes stay.
+- Pages with a fixed design show whole, fitted to the window and centered.
+- Copying Japanese text leaves out the small readings over the characters.
+
+### Fixed
+
+- A chapter that cannot be opened is blank, with a notice, and the rest of the book keeps its
+  design.
+
 ## [0.13.0-alpha.6] - 2026-12-27
 
 ### Added

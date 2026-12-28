@@ -24,12 +24,6 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CXX");
     println!("cargo:rerun-if-changed=src/print.cpp");
     let renderers = [
-        (
-            "publisher",
-            "Qt6WebEngineWidgets",
-            "hanni-layout",
-            "HANNI_PUBLISHER_BUILD",
-        ),
         ("print", "Qt6Gui", "hanni-print", "HANNI_PRINT_BUILD"),
         ("comic", "libarchive", "hanni-comic", "HANNI_COMIC_BUILD"),
     ];
@@ -122,7 +116,7 @@ fn renderer(source: &str, package: &str, binary: &str, key: &str) {
                 .split_whitespace(),
         )
         .status()
-        .expect("compile publisher helper");
-    assert!(status.success(), "failed to build publisher helper");
+        .expect("compile native helper");
+    assert!(status.success(), "failed to build native helper");
     println!("cargo:rustc-env={key}={}", out.display());
 }

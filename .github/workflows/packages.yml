@@ -49,8 +49,8 @@ jobs:
           helpers=$(cargo build --release --locked --workspace --bins --message-format=json-render-diagnostics |
             jq -er 'select(.reason == "build-script-executed" and (.package_id | contains("hanni-desktop"))) | .out_dir')
           mkdir -p build/hanni
-          cp target/release/hanni-{desktop,convert,document,kindle-book,pdf} \
-            "$helpers"/hanni-{layout,print,comic,mtp,gvfs} LICENSE build/hanni/
+          cp target/release/hanni-{desktop,convert,document,kindle-book,layout,pdf} \
+            "$helpers"/hanni-{print,comic,mtp,gvfs} LICENSE build/hanni/
           python3 .github/scripts/notices.py x86_64-unknown-linux-gnu build/hanni
       - name: Package and test
         run: bash .github/scripts/appimage.sh

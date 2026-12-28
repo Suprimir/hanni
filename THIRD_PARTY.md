@@ -19,14 +19,18 @@ checksum in `Cargo.lock`.
 - [Boko](https://crates.io/crates/boko) handles ebook formats under
   GPL-3.0-or-later. Hanni uses the [bundled SQLite](https://sqlite.org/copyright.html)
   library through rusqlite.
-- [Minji](https://github.com/Suprimir/minji) reads PDFs under MPL-2.0, with
-  [hayro](https://github.com/LaurenzV/hayro). The archive includes the notices of the Foxit
-  fonts, Adobe character maps and color profiles inside hayro.
+- [Minji](https://github.com/Suprimir/minji) reads PDF and EPUB books under MPL-2.0, with
+  [hayro](https://github.com/LaurenzV/hayro) and [Blitz](https://github.com/DioxusLabs/blitz).
+  The archive includes the notices of the Foxit fonts, Adobe character maps and color
+  profiles inside hayro.
 - The alloc-stdlib 0.2.4 notice comes from alloc-no-stdlib, published from the
   [same repository](https://github.com/dropbox/rust-alloc-no-stdlib).
 - The [objc2](https://github.com/madsmtm/objc2) crates, only on macOS, use the MIT
   notice of their repository.
 - The Taffy 0.15.1 notice comes from its [upstream source revision](https://github.com/DioxusLabs/taffy/blob/0064bd54cbe38bf1d8bcd6ec6ab0704d45fb048a/LICENSE).
+  Those of [Taffy 0.17.0](https://github.com/DioxusLabs/taffy/blob/v0.17.0/LICENSE),
+  [Wuff 0.2.10](https://github.com/nicoburns/wuff/blob/0bb77cb3448100b8f560abf796014c8b85d75e23/LICENSE) and
+  [Void 1.0.2](https://github.com/reem/rust-void/blob/master/LICENSE-MIT) come from their repositories too.
   For crates without a packaged notice, the collector also uses the standard
   Apache 2.0 or MPL 2.0 text where applicable.
 

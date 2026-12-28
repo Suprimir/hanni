@@ -66,5 +66,6 @@ for arch in arm64 x86_64; do
     "${cli[@]}" convert "$("${cli[@]}" import "$tmp/page.pdf")" --target txt
     test -s "$(find "$tmp/Library $arch/books" -name '*.epub' -print -quit)"
     grep -rq --include='*.txt' 'Hanni reads this page' "$tmp/Library $arch/books"
+    python3 "$(dirname "$0")/publisher.py" arch "-$arch" "$app/Contents/MacOS/hanni-layout"
     echo "PASS: $arch"
 done

@@ -111,7 +111,7 @@ from the repository root.
 CI has one job for each system:
 
 - **Linux** checks formatting, licenses, examples and Clippy, runs the workspace tests
-  with PDF printing required, and exercises Qt WebEngine and simulated Kindle transfers.
+  with PDF printing required, and exercises the EPUB layout and simulated Kindle transfers.
 - **Windows** builds the [MSVC and Qt bundle](docs/windows.md) and tests the core,
   catalog, conversion, export, library view, organizer and PDF.
 - **macOS** builds the app, tests the core and PDFs, and opens the main screens.
