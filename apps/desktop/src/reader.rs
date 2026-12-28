@@ -165,7 +165,9 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
                         if found.total > 200 {
                             message.push_str(" · Showing the first 200")
                         }
-                        if l.comic && found.skipped > 0 {
+                        if l.comic && !hanni_desktop::addons::SUPPORTED {
+                            message.push_str(" · Only finds text that you added")
+                        } else if l.comic && found.skipped > 0 {
                             message.push_str(&format!(
                                 " · {} {} not read yet",
                                 found.skipped,
