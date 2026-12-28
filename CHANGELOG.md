@@ -16,7 +16,7 @@ Notable changes to Hanni are recorded here. This file follows
 ### Changed
 
 - Hanni creates PDFs by itself instead of with Qt, about twice as fast. Qt is no longer part of
-  Hanni, so downloads are smaller.
+  Hanni, so the downloads for Linux and Windows are smaller.
 - Headings in a new PDF stay with the text that follows them, and long books use fewer pages.
 
 ### Fixed
