@@ -37,7 +37,6 @@ runs:
           mingw-w64-ucrt-x86_64-python
           mingw-w64-ucrt-x86_64-qt6-base
           mingw-w64-ucrt-x86_64-qt6-imageformats
-          mingw-w64-ucrt-x86_64-qt6-webengine
           mingw-w64-ucrt-x86_64-libarchive
 
     - name: Wait for the MSVC build

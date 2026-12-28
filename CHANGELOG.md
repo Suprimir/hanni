@@ -15,6 +15,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 - Books open with [Minji](https://github.com/Suprimir/minji) instead of Qt WebEngine. Pages can
   end in other places than before; your position, highlights and notes stay.
+- Downloads for Linux and Windows are smaller and no longer include Qt WebEngine. Updating on
+  Windows removes its files.
 - Pages with a fixed design show whole, fitted to the window and centered.
 - Copying Japanese text leaves out the small readings over the characters.
 

@@ -34,10 +34,14 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [InstallDelete]
 ; Setup copies these again. Without this, an update keeps the ones that Hanni no longer uses.
 Type: files; Name: "{app}\*.dll"
+Type: files; Name: "{app}\QtWebEngineProcess.exe"
+Type: filesandordirs; Name: "{app}\resources"
+Type: filesandordirs; Name: "{app}\translations"
+Type: filesandordirs; Name: "{app}\plugins"
 Type: filesandordirs; Name: "{app}\msys2-licenses"
 
 [Files]
-; Install the same staged files as the portable ZIP, including licenses and Qt data.
+; Install the same staged files as the portable ZIP, including licenses and Qt plugins.
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]

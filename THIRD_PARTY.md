@@ -37,21 +37,21 @@ checksum in `Cargo.lock`.
 ## Native components
 
 The AppImage bundles Qt 6.10.2
-with Qt WebEngine and native libraries from Ubuntu 24.04, including
+and native libraries from Ubuntu 24.04, including
 libarchive, libmtp and XKB. It uses the [AppImage type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
 
 The macOS app only uses libraries of the system. Its notices are in
 `Hanni.app/Contents/Resources/licenses`.
 
 The Windows build uses MSYS2 UCRT64 packages
-for Qt, Qt WebEngine, libarchive, codecs and runtime libraries.
+for Qt, libarchive, codecs and runtime libraries.
 `msys2-packages.txt` records the installed build environment, including
 tools. `msys2-licenses/` contains license files supplied by those packages.
 Keep these files with the binaries. The shared libraries are separate from
 Hanni's executables and may be replaced with compatible builds.
 
 - [MSYS2 packages](https://packages.msys2.org/) and [build recipes and patches](https://github.com/msys2/MINGW-packages)
-- [Qt source archives](https://download.qt.io/archive/qt/) and [Qt WebEngine and Chromium notices](https://doc.qt.io/qt-6/qtwebengine-licensing.html)
+- [Qt source archives](https://download.qt.io/archive/qt/)
 - [libarchive sources](https://www.libarchive.org/)
 
 ## Documentation and optional data

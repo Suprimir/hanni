@@ -10,7 +10,7 @@ qt="$dir/usr/lib/qt6"
 id=$(cat apps/desktop/app-id)
 mkdir "$dir"
 : > "$here/dependencies.txt"
-mkdir -p "$bin" "$lib/hanni" "$qt"/{libexec,plugins,translations} "$dir/usr/share/doc/hanni"
+mkdir -p "$bin" "$lib/hanni" "$qt/plugins" "$dir/usr/share/doc/hanni"
 cp build/hanni/hanni-{desktop,convert,document,kindle-book,layout,pdf,gvfs} "$bin/"
 cp build/hanni/{LICENSE,THIRD_PARTY.md,rust-notices.zip} "$dir/usr/share/doc/hanni/"
 cp "apps/desktop/assets/$id.desktop" "$dir/"
@@ -20,9 +20,6 @@ cp apps/desktop/AppRun "$dir/"
 chmod +x "$dir/AppRun"
 mkdir "$lib/keyboard"
 cp -L /usr/lib/x86_64-linux-gnu/{libxkbcommon.so.0,libxkbcommon-x11.so.0,libxcb-xkb.so.1} "$lib/keyboard/"
-cp "$QT_ROOT/libexec/QtWebEngineProcess" "$qt/libexec/"
-cp -r "$QT_ROOT/resources" "$qt/"
-cp -r "$QT_ROOT/translations/qtwebengine_locales" "$qt/translations/"
 # PNG is built in. Limit optional plugins to the formats that the helpers use.
 mkdir "$qt/plugins/imageformats"
 cp "$QT_ROOT/plugins/imageformats"/libq{jpeg,webp,gif,svg}.so "$qt/plugins/imageformats/"
@@ -36,7 +33,7 @@ chmod +x "$bin"/*
 # Only the native helpers see the bundled libraries. Keep the desktop's
 # Vulkan drivers, portals and external tools on the host's system libraries.
 export LD_LIBRARY_PATH="$QT_ROOT/lib"
-for file in "$lib"/hanni/* "$qt"/libexec/* "$qt"/plugins/*/*.so; do
+for file in "$lib"/hanni/* "$qt"/plugins/*/*.so; do
     ldd "$file" >> "$here/dependencies.txt"
 done
 unset LD_LIBRARY_PATH
