@@ -14,10 +14,7 @@ def build(prefix, out, compiler):
     flags = [
         "-std=c++20", "-O1", "-DNOMINMAX", "-D_WIN32_WINNT=0x0A00",
         f"-I{qt}",
-        *(f"-I{qt / ('Qt' + module)}" for module in (
-            "Core", "Gui", "Network", "Widgets", "WebEngineCore",
-            "WebEngineWidgets", "PrintSupport",
-        )),
+        *(f"-I{qt / ('Qt' + module)}" for module in ("Core", "Gui")),
     ]
     for source, name, libraries in [
         ("comic", "comic", ["archive"]),
@@ -31,12 +28,8 @@ def build(prefix, out, compiler):
 
 def stage(prefix, out):
     qt = prefix / "share" / "qt6"
-    shutil.copy2(qt / "bin" / "QtWebEngineProcess.exe", out)
-    (out / "qt.conf").write_text(
-        "[Paths]\nPrefix=.\nPlugins=plugins\nLibraryExecutables=.\n"
-        "Data=.\nTranslations=translations\n", encoding="ascii",
-    )
-    for folder in ("resources", "translations/qtwebengine_locales", "plugins/platforms", "plugins/imageformats"):
+    (out / "qt.conf").write_text("[Paths]\nPrefix=.\nPlugins=plugins\n", encoding="ascii")
+    for folder in ("plugins/platforms", "plugins/imageformats"):
         shutil.copytree(qt / folder, out / folder, dirs_exist_ok=True)
 
     # Follow PE imports including transitive dependencies of image

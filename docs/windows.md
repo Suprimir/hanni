@@ -13,13 +13,13 @@ opening it with a newer version. Removing Hanni from Windows Settings
 leaves the library in place.
 
 For portable use, extract the complete ZIP and run `hanni-desktop.exe`.
-Both packages contain the same binaries, DLLs and Qt resources.
+Both packages contain the same binaries, DLLs and Qt plugins.
 
 ## Build the portable bundle
 
 This is a developer build for x86-64. Keep the bundle together. A Rust-only
 build is insufficient: the reader and conversion pipeline rely on sibling
-executables, platform plugins, codecs and Qt WebEngine data.
+executables, platform plugins and codecs.
 
 ### Assemble
 
@@ -38,7 +38,7 @@ executables, platform plugins, codecs and Qt WebEngine data.
 2. In an MSYS2 UCRT64 shell, install the matching toolchain and libraries:
 
    ```sh
-   pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,python,qt6-base,qt6-imageformats,qt6-webengine,libarchive}
+   pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,binutils,python,qt6-base,qt6-imageformats,libarchive}
    python apps/desktop/windows.py "$(cygpath -w /ucrt64)" build/win
    ```
 

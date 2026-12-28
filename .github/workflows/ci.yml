@@ -91,10 +91,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config libxkbcommon-dev libwayland-dev libmtp-dev libglib2.0-dev \
-            dbus-daemon python3-gi qt6-base-dev qt6-webengine-dev qt6-qpa-plugins qt6-image-formats-plugins \
-            libqt6webenginecore6-bin libarchive-dev \
+            dbus-daemon python3-gi qt6-base-dev qt6-qpa-plugins qt6-image-formats-plugins libarchive-dev \
             fontconfig fonts-dejavu-core tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa
-          pkg-config --modversion Qt6WebEngineWidgets Qt6Gui libarchive libmtp glib-2.0
+          pkg-config --modversion Qt6Gui libarchive libmtp glib-2.0
       - name: Build the examples and lint
         run: |
           cargo build --workspace --examples --locked

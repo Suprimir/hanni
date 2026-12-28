@@ -96,7 +96,7 @@ the final version. These are examples, not scheduled releases. Use the
    `SHA256SUMS` in one directory and
    run `sha256sum -c SHA256SUMS`.
 4. Check all packages against the [distribution notices](../THIRD_PARTY.md).
-   Verify the shipped library versions, Qt WebEngine/Chromium attributions
+   Verify the shipped library versions, Qt attributions
    and availability of the corresponding sources, including downstream patches
    and build scripts. Supply missing notices or sources before publishing.
 5. Click **Publish release** to publish the tag (for example `v0.11.0-alpha.2`)
