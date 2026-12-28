@@ -947,7 +947,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             }
         }
     }
-    if l.comic && width > 560. {
+    if OCR && l.comic && width > 560. {
         footer = footer.child(if l.lettering.setup {
             action("setup-ocr", "Set up OCR…", p, State::open_addons)
         } else {

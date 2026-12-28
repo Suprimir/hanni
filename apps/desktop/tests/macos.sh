@@ -55,6 +55,8 @@ data += (f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}"
          f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(data)}\n%%EOF\n")
 open(sys.argv[1], "w").write(data)
 P
+mkdir "$tmp/pages"
+base64 -d > "$tmp/pages/1.png" <<< iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==
 for arch in arm64 x86_64; do
     if ! arch "-$arch" /usr/bin/true 2>/dev/null; then
         echo "SKIP: this Mac cannot run $arch"
@@ -66,6 +68,8 @@ for arch in arm64 x86_64; do
     "${cli[@]}" convert "$("${cli[@]}" import "$tmp/page.pdf")" --target txt
     test -s "$(find "$tmp/Library $arch/books" -name '*.epub' -print -quit)"
     grep -rq --include='*.txt' 'Hanni reads this page' "$tmp/Library $arch/books"
+    "${cli[@]}" cbz "$tmp/pages" --out "$tmp/comic-$arch.cbz"
+    "${cli[@]}" import "$tmp/comic-$arch.cbz"
     python3 "$(dirname "$0")/publisher.py" arch "-$arch" "$app/Contents/MacOS/hanni-layout"
     echo "PASS: $arch"
 done

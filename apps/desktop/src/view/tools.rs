@@ -78,7 +78,7 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
                     s.reading_panel(Panel::Dictionary, tx)
                 })),
         )
-        .children(l.comic.then(|| {
+        .children((OCR && l.comic).then(|| {
             col()
                 .w_full()
                 .gap(12.)
@@ -102,7 +102,7 @@ fn menu(l: &Layout, p: Theme, w: f32) -> El {
                 .child(volume(l, p))
         }))
         .child(prose(
-            &crate::keys(if l.comic { "Click recognized text to take the whole bubble, or drag over the words you want. Hold Ctrl and drag to mark any area of the page." } else { "Drag to highlight, right-click a word or annotate a search result." }),
+            &crate::keys(if l.comic && !OCR { "Hold Ctrl and drag to mark any area of the page." } else if l.comic { "Click recognized text to take the whole bubble, or drag over the words you want. Hold Ctrl and drag to mark any area of the page." } else { "Drag to highlight, right-click a word or annotate a search result." }),
             p,
         ))
         .child(prose(
@@ -214,7 +214,7 @@ fn find(l: &Layout, p: Theme, w: f32) -> El {
         .child(prose(&t.message, p))
         .children(
             // Nothing is left to read once a search covers every page.
-            (l.comic
+            (OCR && l.comic
                 && (l.lettering.volume.is_some() || t.message.is_empty() || t.hits.skipped > 0))
                 .then(|| volume(l, p)),
         );

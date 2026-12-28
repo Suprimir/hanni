@@ -149,7 +149,7 @@ jobs:
       - name: Build the app and test
         run: |
           cargo build --locked --workspace --bins
-          cargo test --locked -p hanni-desktop --test pdf
+          cargo test --locked -p hanni-desktop --test comics --test pdf
           python3 apps/desktop/macos.py target/debug
           app=target/debug/Hanni.app
           plutil -lint "$app/Contents/Info.plist"
