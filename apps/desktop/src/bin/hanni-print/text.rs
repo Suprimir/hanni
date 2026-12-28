@@ -17,11 +17,13 @@ use std::{collections::HashMap, rc::Rc};
 const LINE: f32 = 1.4;
 
 /// Usual fonts with serifs for Chinese, Japanese and Korean on Linux, Windows and macOS.
-const JAPANESE: [&str; 4] = [
+const JAPANESE: [&str; 5] = [
     "Noto Serif CJK JP",
     "Source Han Serif",
     "Yu Mincho",
     "Hiragino Mincho ProN",
+    // Windows always has it, unlike Yu Mincho, and would use the narrow one for menus.
+    "Yu Gothic",
 ];
 const SIMPLIFIED: [&str; 4] = [
     "Noto Serif CJK SC",
