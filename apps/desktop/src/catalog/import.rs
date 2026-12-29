@@ -128,6 +128,9 @@ impl Catalog {
             path,
             if let Some(kind) = super::literature::format(path) {
                 kind
+            } else if ext.eq_ignore_ascii_case("zip") {
+                // Only .fb2.zip, recognized above, is a supported ZIP suffix.
+                return Err(Error::Literature);
             } else if ext.eq_ignore_ascii_case("txt") {
                 BookFormat::Txt
             } else if ext.eq_ignore_ascii_case("mobi") {

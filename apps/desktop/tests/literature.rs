@@ -195,6 +195,7 @@ fn reject_invalid_xml_ambiguous_and_unsafe_archives() {
         ("broken.fb2", b"<FictionBook>".to_vec()),
         ("other.fb2", b"<html/>".to_vec()),
  ("empty.fb2",b"<FictionBook><description><title-info><book-title>Empty</book-title></title-info></description><body/></FictionBook>".to_vec()),
+        ("generic.zip", archive(&[("book.fb2", BOOK.as_bytes())])),
         ("wrong.fb2.zip", archive(&[("book.txt", BOOK.as_bytes())])),
         (
             "escape.fb2.zip",

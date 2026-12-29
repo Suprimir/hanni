@@ -305,7 +305,8 @@ to use the same window, notebook and reading tools as EPUB.
   the web shows where it goes and asks before opening your browser. Shift+Tab
   from the page reaches its links.
 - **Pages**, in the same panel, shows six thumbnails at a time and a page number field.
-  Use Page Up / Down to move between pages, or F11 for full screen.
+  Use Page Up / Down to move between pages, or enter full screen with
+  ⌃⌘F on macOS (F11 elsewhere).
 - **View** (Ctrl+J) offers Fit page (Ctrl+0) and Fit width with continuous
   scrolling. Ctrl+P switches modes. Zoom with Ctrl++ / Ctrl+− or the toolbar.
   100% means page width. Use the wheel or Up / Down to scroll and Left /
@@ -368,8 +369,8 @@ file keeps its own reading position and notes.
 - **Contents** (Ctrl+T) jumps to a section. Ctrl+[ and Ctrl+] step through
   the contents, Home and End reach the book boundaries. Follow a link to
   another spine location and use Back or Backspace to return.
-- **F11** hides the controls and enters full screen. Escape or a center tap
-  exits full screen. Escape closes a panel, then returns to the library.
+- Press **⌃⌘F** on macOS or **F11** elsewhere to hide the controls and enter
+  full screen. Escape or a center tap exits full screen. Escape closes a panel, then returns to the library.
   `HANNI_REDUCE_MOTION=1` suppresses page transitions.
 - Progress is saved locally per edition and file hash. On first opening a
   book read in earlier previews, Hanni tries the former publisher position

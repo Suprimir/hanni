@@ -121,9 +121,28 @@ fn primary(
         .child(label(name, 15., p.on))
 }
 fn add(_: &mut State, tx: &mut Tx) {
+    // AppKit resolves a single extension to a UTType. The importer checks
+    // the full .fb2.zip suffix and validates the book inside the archive.
+    let fiction_zip = if cfg!(target_os = "macos") {
+        "zip"
+    } else {
+        "fb2.zip"
+    };
     let formats = [
-        "epub", "pdf", "mobi", "azw3", "fb2", "fb2.zip", "kepub", "html", "htm", "rtf", "docx",
-        "txt", "cbz", "cbr",
+        "epub",
+        "pdf",
+        "mobi",
+        "azw3",
+        "fb2",
+        fiction_zip,
+        "kepub",
+        "html",
+        "htm",
+        "rtf",
+        "docx",
+        "txt",
+        "cbz",
+        "cbr",
     ];
     tx.open_files(
         FileDialogOptions {
@@ -224,7 +243,12 @@ fn below_titlebar(s: &State, p: Theme, page: El) -> El {
         .child(row().w_full().grow(1.).min_h(0.).child(page))
 }
 fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
-    let small = w < 510.;
+    let buttons = s.window_buttons.get();
+    let inset = if buttons > 0. { buttons + 8. } else { 0. };
+    let available = w - rail.max(36. + inset);
+    // Shorten the actions before squeezing the search field.
+    let small = available < 360. + 112.;
+    let search_width = (available - if small { 214. } else { 360. }).clamp(54., 470.);
     let gap = if small { 4. } else { 10. };
     let trigger = row()
         .key("conversions")
@@ -281,7 +305,6 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         .gap(gap)
         .pr(if small { 4. } else { 14. })
         .fill(p.paper);
-    let buttons = s.window_buttons.get();
     if buttons > 0. {
         bar = bar.window_drag();
     }
@@ -328,11 +351,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         } else {
             "Search books, authors, tags…"
         })
-        .width(Some(
-            (w - rail.max(36. + if buttons > 0. { buttons + 8. } else { 0. })
-                - if small { 214. } else { 360. })
-            .clamp(54., 470.),
-        ))
+        .width(Some(search_width))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {
             s.inspect = false;
@@ -348,7 +367,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         .child(queue_button(s, p))
         .child(primary(
             "add",
-            if w < 510. { "+ Add" } else { "+ Add books" },
+            if small { "+ Add" } else { "+ Add books" },
             p,
             add,
         ))
@@ -2283,7 +2302,11 @@ fn headers_clear_the_macos_window_buttons() {
         assert!(left(page(), width, key, 78.)[0] >= 78., "{key}");
     }
     // The narrow toolbar still fits its last button.
-    for width in [420., 500., 700., 1000.] {
+    for width in [420., 480., 500., 512., 590., 600., 700., 1000.] {
+        if width >= 480. {
+            let search = left(ready(), width, "search", 78.);
+            assert!(search[2] >= 112., "{width}: {search:?}");
+        }
         let [x, _, w, _] = left(ready(), width, "theme", 78.);
         assert!(x + w <= width, "{width}: {x} + {w}");
     }

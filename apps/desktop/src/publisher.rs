@@ -1023,6 +1023,31 @@ mod tests {
     }
 
     #[test]
+    fn mac_full_screen_menu_toggles_reading_without_opening_find() {
+        let item = crate::full_screen_menu();
+        let shortcut = item.key_equivalent_shortcut().unwrap();
+        assert_eq!(shortcut, &"ctrl+super+f".parse::<rune::Shortcut>().unwrap());
+        assert_ne!(shortcut, &"cmd+f".parse::<rune::Shortcut>().unwrap());
+
+        let (reader, _frames) = reader_with_layout();
+        let state = State {
+            reader: Some(reader),
+            ..Default::default()
+        };
+        let mut rt = Runtime::new(
+            state,
+            crate::view::library,
+            (1024., 768.),
+            Env::new(false, 1.),
+        );
+        for full in [true, false] {
+            rt.update(|s, tx| assert!(item.invoke(s, tx)));
+            assert_eq!(rt.state.layout_mut().unwrap().full, full);
+            assert!(rt.state.reader.as_ref().unwrap().panel == Panel::Text);
+        }
+    }
+
+    #[test]
     fn rapid_comic_turns_keep_the_latest_target_and_recover_the_visible_page() {
         let (mut reader, frames) = reader_with_layout();
         let l = reader.layout.as_mut().unwrap();

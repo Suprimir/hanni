@@ -602,7 +602,8 @@ fn keys(text: &str) -> String {
 }
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 fn mac_keys(text: &str) -> String {
-    text.replace("Hold Ctrl ", "Hold ⌘ ")
+    text.replace("F11", "⌃⌘F")
+        .replace("Hold Ctrl ", "Hold ⌘ ")
         .replace("Ctrl click", "⌘-click")
         .replace("Ctrl+drag", "⌘-drag")
         .replace("Ctrl+", "⌘")
@@ -611,6 +612,10 @@ fn mac_keys(text: &str) -> String {
 #[test]
 fn mac_shortcuts_use_the_command_key() {
     for (text, mac) in [
+        (
+            "Full screen · F11, Escape to exit",
+            "Full screen · ⌃⌘F, Escape to exit",
+        ),
         ("Find in book · Ctrl F", "Find in book · ⌘F"),
         ("Ctrl+G", "⌘G"),
         ("Use Ctrl + / − to zoom", "Use ⌘+ / − to zoom"),
@@ -627,6 +632,21 @@ fn mac_shortcuts_use_the_command_key() {
     ] {
         assert_eq!(mac_keys(text), mac);
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn full_screen_menu() -> rune::MenuItem<State> {
+    // AppKit handles this equivalent before the reader sees Command-F.
+    rune::MenuItem::new("Enter Full Screen", |s: &mut State, tx| {
+        if s.layout_mut().is_some() {
+            s.full_reading(tx);
+        } else {
+            tx.toggle_full_screen();
+        }
+    })
+    .menu("Window")
+    .after("performZoom:")
+    .key_equivalent("ctrl+cmd+f".parse().unwrap())
 }
 
 fn app_id() -> &'static str {
@@ -824,7 +844,9 @@ fn main() {
     .color_scheme(appearance.scheme());
     // Hanni's own header holds the window buttons.
     #[cfg(target_os = "macos")]
-    let app = app.titlebar(rune::Titlebar::new(view::TITLEBAR));
+    let app = app
+        .titlebar(rune::Titlebar::new(view::TITLEBAR))
+        .menu_item(full_screen_menu());
     let ui = app.handle();
     app.on_ready(move |_| {
         #[cfg(any(target_os = "linux", windows))]
