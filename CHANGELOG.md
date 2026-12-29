@@ -8,6 +8,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- On macOS, select .fb2.zip books in Add books and use ⌃⌘F for full screen.
+- The library search field stays readable in narrow windows.
 - Empty EPUB anchors at the end of a chapter now open at its last line.
 - PDF exports keep internal text links and place bookmarks at the correct headings after self-closing XHTML elements.
 
