@@ -242,6 +242,30 @@ fn below_titlebar(s: &State, p: Theme, page: El) -> El {
         .child(el().w_full().h(40.).window_drag())
         .child(row().w_full().grow(1.).min_h(0.).child(page))
 }
+fn search_placeholder(field_width: f32, in_collection: bool) -> &'static str {
+    // The toolbar switches between icons and labels independently of the field.
+    if field_width < 240. {
+        "Search"
+    } else if in_collection {
+        "Search this collection…"
+    } else {
+        "Search books, authors, tags…"
+    }
+}
+
+#[test]
+fn search_hint_fits_the_field_in_both_library_views() {
+    for width in [112., 118., 168., 198.] {
+        assert_eq!(search_placeholder(width, false), "Search");
+        assert_eq!(search_placeholder(width, true), "Search");
+    }
+    assert_eq!(
+        search_placeholder(470., false),
+        "Search books, authors, tags…"
+    );
+    assert_eq!(search_placeholder(470., true), "Search this collection…");
+}
+
 fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
     let buttons = s.window_buttons.get();
     let inset = if buttons > 0. { buttons + 8. } else { 0. };
@@ -344,13 +368,7 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
         } else {
             "Search books, authors, tags…"
         })
-        .placeholder(if w < 600. {
-            "Search"
-        } else if in_collection {
-            "Search this collection…"
-        } else {
-            "Search books, authors, tags…"
-        })
+        .placeholder(search_placeholder(search_width, in_collection))
         .width(Some(search_width))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {

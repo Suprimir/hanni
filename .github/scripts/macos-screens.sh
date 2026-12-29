@@ -52,7 +52,12 @@ cat > "$work/sample.html" <<'H'
 H
 "$app/Contents/MacOS/hanni-convert" --library "$work/library" import "$work/sample.html"
 
-open -n "$app" --args "$work/library"
+# Wait for the worker to finish a second book without any pointer or key input.
+echo "An independent book for import review." > "$work/review.txt"
+open -n "$app" --args "$work/library" "$work/review.txt"
+wait_for "Add to library"
+shot 0-import-review
+press 'key code 53'
 wait_for "+ Add books"
 shot 1-library
 
