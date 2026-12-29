@@ -6,6 +6,11 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Empty EPUB anchors at the end of a chapter now open at its last line.
+- PDF exports keep internal text links and place bookmarks at the correct headings after self-closing XHTML elements.
+
 ## [0.13.0-alpha.9] - 2026-12-28
 
 ### Added

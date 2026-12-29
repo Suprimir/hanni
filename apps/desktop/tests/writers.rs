@@ -678,6 +678,94 @@ fn pdf_uses_the_table_of_contents_of_the_book() {
 }
 
 #[test]
+fn pdf_keeps_bookmarks_and_internal_links_after_an_empty_pre() {
+    let first = format!(
+        r##"<html><body><h1 id="title">Title</h1><pre/>{}
+        <h2 id="toc">Contents</h2>
+        <table data-summary="Contents"><tr><td>Tea party</td><td><a href="c2.xhtml#Page_82">82</a></td></tr></table>
+        <p><a href="#title">Back</a> <a href="c2.xhtml#end">End</a> <a href="#missing">Missing</a>
+        <a href="https://example.org">External</a></p>
+        <p><a href="c2.xhtml#leaf">Leaf</a> <a href="c2.xhtml#folio">Folio</a></p></body></html>"##,
+        "<p>Paragraph.</p>".repeat(60)
+    );
+    let files: &[(&str, &[u8])] = &[
+        ("c1.xhtml", first.as_bytes()),
+        (
+            "c2.xhtml",
+            br#"<html xmlns:epub="http://www.idpf.org/2007/ops"><body>
+            <p>End</p><a id="end"/><a id="Page_82"/>
+            <span id="leaf" epub:type="pagebreak"/><span id="folio" role="doc-pagebreak"/>
+            </body></html>"#,
+        ),
+        ("c3.xhtml", b"<html><body><p>Chapter VII</p></body></html>"),
+        (
+            "book.nav.xhtml",
+            br#"<html><body><nav><ol>
+        <li><a href="c1.xhtml#title">Title</a></li>
+        <li><a href="c1.xhtml#toc">Contents</a></li></ol></nav></body></html>"#,
+        ),
+    ];
+    let pdf = pdf(&small(files, ""), Value::Null);
+    let contents = pdf_contents(&pdf);
+    let index = contents[1].2;
+    assert!(index > contents[0].2);
+    let text = pdf.text(index).unwrap();
+    assert!(text.text().contains("Contents"));
+    let links = pdf.links(index).unwrap();
+    assert_eq!(links.len(), 5);
+    for (label, page) in [
+        ("Tea", pdf.page_count() - 1),
+        ("82", pdf.page_count() - 1),
+        ("Leaf", pdf.page_count() - 1),
+        ("Folio", pdf.page_count() - 1),
+        ("End", pdf.page_count() - 2),
+        ("Back", contents[0].2),
+    ] {
+        let word = text
+            .words()
+            .iter()
+            .find(|w| &text.text()[w.range.clone()] == label)
+            .unwrap();
+        let bounds = word.bounds;
+        let x = (bounds.left + bounds.right) / 2.0;
+        let y = (bounds.top + bounds.bottom) / 2.0;
+        assert!(
+            links.iter().any(|link| {
+                matches!(link.target, minji::Target::Place(p) if p.page == page)
+                    && link
+                        .areas
+                        .iter()
+                        .any(|r| r.left <= x && x <= r.right && r.top <= y && y <= r.bottom)
+            }),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn pdf_links_follow_the_blocks_emitted_for_images_and_headings() {
+    let source = br##"<html><body>
+        <p><a href="#before">Before</a></p><p><a href="#figure">Figure</a></p>
+        <p><a href="#heading">Heading</a></p><p><a href="#after">After</a></p>
+        <p id="before">Caption<img id="figure" src="figure.png"/></p>
+        <br/><h2 id="heading">Section</h2><p id="after">Text</p>
+        </body></html>"##;
+    let files: &[(&str, &[u8])] = &[("c1.xhtml", source), ("figure.png", &png())];
+    let pdf = pdf(&small(files, ""), Value::Null);
+    let mut links = pdf.links(1).unwrap();
+    links.sort_by(|a, b| a.areas[0].top.total_cmp(&b.areas[0].top));
+    let tops: Vec<_> = links
+        .iter()
+        .map(|link| match link.target {
+            minji::Target::Place(p) => p.y,
+            _ => panic!("expected a local destination"),
+        })
+        .collect();
+    assert_eq!(tops.len(), 4);
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
+}
+
+#[test]
 fn pdf_leaves_out_damaged_images() {
     let good = png();
     let bad = &good[..good.len() / 2];

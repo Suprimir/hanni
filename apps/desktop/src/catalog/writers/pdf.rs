@@ -54,6 +54,7 @@ pub(super) fn write(book: &Book, o: &Options, cancel: &AtomicBool) -> Result<Vec
         "language": book.meta.language,
         "chapters": book.chapters,
         "outline": outline(book),
+        "targets": book.targets,
         "images": images.iter().map(|(id, i)| (id, i.w, i.h, i.data.len())).collect::<Vec<_>>(),
     }))
     .map_err(|_| Error::Invalid)?;

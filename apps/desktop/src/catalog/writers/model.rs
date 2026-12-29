@@ -1,5 +1,5 @@
-//! EPUB to a small passive document model. Source styles, scripts, links and
-//! fonts are dropped; only structure, text and raster images survive.
+//! EPUB to a small passive document model. Only structure, text, raster images
+//! and (for PDF) links within the book survive.
 use super::{Block, Error, MAX_INPUT, Result, Run, check, line, valid};
 use html5ever::tendril::TendrilSink;
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
@@ -84,6 +84,7 @@ pub struct Book {
     pub images: Vec<Image>,
     pub cover: Option<usize>,
     pub contents: Vec<Entry>,
+    pub targets: Vec<Option<(usize, usize)>>,
 }
 
 struct Pkg<'a> {
@@ -307,7 +308,20 @@ fn dirname(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
+fn chapter(source: String, xhtml: bool) -> RcDom {
+    // HTML treats <pre/> as an opening tag and swallows the headings and links
+    // that follow. Respect XML empty elements in well-formed XHTML.
+    if xhtml && source.contains("/>") {
+        let dom = xml5ever::driver::parse_document(RcDom::default(), Default::default())
+            .one(source.as_str());
+        if dom.errors.borrow().is_empty() {
+            return dom;
+        }
+    }
+    html5ever::parse_document(RcDom::default(), Default::default()).one(source)
+}
+
+pub fn parse(data: &[u8], cancel: &AtomicBool, pdf: bool) -> Result<Book> {
     if data.len() > MAX_INPUT {
         return Err(Error::KindleLimit);
     }
@@ -429,8 +443,9 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
         })
         .and_then(path);
     let links = contents::read(&mut pkg, nav.as_deref(), ncx.as_deref())?;
-    // Where each file starts, and the places in it that the contents need.
-    let mut files: HashMap<String, (usize, HashMap<String, usize>)> = HashMap::new();
+    // Links can point both forwards and backwards in the spine.
+    let mut targets = Vec::new();
+    let mut files = HashMap::new();
     let wanted: HashSet<&str> = links
         .iter()
         .filter_map(|l| l.target.as_ref()?.1.as_deref())
@@ -460,9 +475,13 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
         let Some(source) = pkg.text(&path, MAX_ENTRY)? else {
             continue;
         };
-        let dom = html5ever::parse_document(RcDom::default(), Default::default()).one(source);
+        let dom = chapter(source, item.media == "application/xhtml+xml");
         let mut walk = Walk {
             pkg: &mut pkg,
+            path: &path,
+            targets: pdf.then_some(&mut targets),
+            link: None,
+            in_contents: false,
             dir: dirname(&path).to_owned(),
             blocks: Vec::new(),
             cur: Vec::new(),
@@ -489,29 +508,50 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
     if chapters.is_empty() {
         return Err(Error::Reader);
     }
+    // An empty page break at the end of a file introduces the next printed
+    // page. Ordinary end anchors stay on the last block in their own file.
+    let destination = |chapter: usize, anchor: Anchor| {
+        let blocks = chapters.get(chapter)?;
+        if pdf && anchor.page_break && anchor.block == blocks.len() && chapter + 1 < chapters.len()
+        {
+            Some((chapter + 1, 0))
+        } else {
+            Some((chapter, anchor.block.min(blocks.len() - 1)))
+        }
+    };
     let mut entries: Vec<Entry> = Vec::new();
     // Backwards, as an entry that only groups others starts where the next one does.
     for link in links.into_iter().rev() {
         let place = match &link.target {
-            Some((path, id)) => files.get(path).map(|(chapter, places)| {
-                let block = id.as_ref().and_then(|id| places.get(id));
-                (*chapter, block.copied().unwrap_or_default())
+            Some((path, id)) => files.get(path).and_then(|(chapter, places)| {
+                let anchor = id.as_ref().and_then(|id| places.get(id));
+                destination(*chapter, anchor.copied().unwrap_or_default())
             }),
             None => entries.last().map(|e| (e.chapter, e.block)),
         };
         if let Some((chapter, block)) = place
-            && let Some(blocks) = chapters.get(chapter)
             && !link.title.is_empty()
         {
             entries.push(Entry {
                 level: link.level,
                 title: link.title,
                 chapter,
-                block: block.min(Vec::len(blocks) - 1),
+                block,
             });
         }
     }
     entries.reverse();
+    let targets = targets
+        .into_iter()
+        .map(|(path, fragment)| {
+            let &(chapter, ref places) = files.get(&path)?;
+            let anchor = match fragment {
+                Some(id) => *places.get(&id)?,
+                None => Anchor::default(),
+            };
+            destination(chapter, anchor)
+        })
+        .collect();
     let cover = match cover_item.and_then(|h| resolve(&opf_dir, &h)) {
         Some(p) => pkg.image(&p)?,
         None => None,
@@ -522,11 +562,22 @@ pub fn parse(data: &[u8], cancel: &AtomicBool) -> Result<Book> {
         images: pkg.images,
         cover,
         contents: entries,
+        targets,
     })
+}
+
+#[derive(Clone, Copy, Default)]
+struct Anchor {
+    block: usize,
+    page_break: bool,
 }
 
 struct Walk<'p, 'a> {
     pkg: &'p mut Pkg<'a>,
+    path: &'p str,
+    targets: Option<&'p mut Vec<(String, Option<String>)>>,
+    link: Option<usize>,
+    in_contents: bool,
     dir: String,
     blocks: Vec<Block>,
     cur: Vec<Run>,
@@ -539,8 +590,8 @@ struct Walk<'p, 'a> {
     nodes: usize,
     text: usize,
     wanted: &'p HashSet<&'p str>,
-    /// The block of each place that the contents need.
-    places: HashMap<String, usize>,
+    /// The block of each named place needed by the contents or internal links.
+    places: HashMap<String, Anchor>,
 }
 
 const BLOCKS: &[&str] = &[
@@ -625,12 +676,15 @@ impl Walk<'_, '_> {
     fn add(&mut self, c: char) {
         let (bold, italic, mono) = self.style;
         match self.cur.last_mut() {
-            Some(r) if (r.bold, r.italic, r.mono) == (bold, italic, mono) => r.text.push(c),
+            Some(r) if (r.bold, r.italic, r.mono) == self.style && r.link == self.link => {
+                r.text.push(c)
+            }
             _ => self.cur.push(Run {
                 text: c.to_string(),
                 bold,
                 italic,
                 mono,
+                link: self.link,
             }),
         }
         self.text += c.len_utf8();
@@ -682,7 +736,6 @@ impl Walk<'_, '_> {
     }
 
     fn image(&mut self, href: &str, alt: &str) -> Result<()> {
-        self.flush();
         if let Some(path) = resolve(&self.dir, href)
             && let Some(id) = self.pkg.image(&path)?
         {
@@ -748,16 +801,43 @@ impl Walk<'_, '_> {
         {
             return Ok(());
         }
-        if !self.wanted.is_empty()
-            && let Some(id) = attr(&attrs, "id").or_else(|| attr(&attrs, "name"))
-            && self.wanted.contains(id.as_str())
-        {
-            // A new block ends the paragraph before it.
-            let ends = BLOCKS.contains(&tag) || tag == "pre" || heading(tag);
-            let block = self.blocks.len() + usize::from(ends && !self.cur.is_empty());
-            self.places.entry(id).or_insert(block);
+        // Finish pending text before recording a block destination. A lone
+        // line break is discarded by flush, while text before an image counts.
+        if BLOCKS.contains(&tag) || heading(tag) || matches!(tag, "pre" | "hr" | "img" | "image") {
+            self.flush();
         }
-        let saved = (self.style, self.indent, self.quote);
+        if let Some(id) = attr(&attrs, "id").or_else(|| attr(&attrs, "name"))
+            && (self.targets.is_some() || self.wanted.contains(id.as_str()))
+        {
+            // XML exposes the local name of epub:type. HTML keeps its prefix.
+            let page_break = id
+                .strip_prefix("Page_")
+                .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                || attrs.iter().any(|attr| {
+                    let token = match attr.name.local.as_ref() {
+                        "type" | "epub:type" => "pagebreak",
+                        "role" => "doc-pagebreak",
+                        _ => return false,
+                    };
+                    attr.value.split_ascii_whitespace().any(|t| t == token)
+                });
+            self.places.entry(id).or_insert(Anchor {
+                block: self.blocks.len(),
+                page_break,
+            });
+        }
+        let saved = (self.style, self.indent, self.quote, self.in_contents);
+        if matches!(tag, "nav" | "table") {
+            self.in_contents |= ["type", "epub:type", "role", "summary", "data-summary"]
+                .iter()
+                .filter_map(|name| attr(&attrs, name))
+                .any(|value| {
+                    matches!(
+                        value.trim().to_ascii_lowercase().as_str(),
+                        "toc" | "doc-toc" | "contents" | "table of contents"
+                    )
+                });
+        }
         let style = &mut self.style;
         match tag {
             "b" | "strong" | "th" => style.0 = true,
@@ -772,12 +852,18 @@ impl Walk<'_, '_> {
             style.1 = true;
         }
         match tag {
+            "a" if self.targets.is_some() => {
+                let previous = self.link;
+                self.link = attr(&attrs, "href").and_then(|href| self.link_to(href.trim()));
+                drop(attrs);
+                self.children(n, depth)?;
+                self.link = previous;
+            }
             "br" => {
                 self.add('\n');
                 self.space = true;
             }
             "hr" => {
-                self.flush();
                 self.blocks.push(Block::Rule);
             }
             "img" => {
@@ -793,7 +879,6 @@ impl Walk<'_, '_> {
             }
             _ if heading(tag) => {
                 drop(attrs);
-                self.flush();
                 self.marker = None;
                 self.children(n, depth)?;
                 let runs = trimmed(std::mem::take(&mut self.cur));
@@ -805,7 +890,6 @@ impl Walk<'_, '_> {
             }
             "pre" => {
                 drop(attrs);
-                self.flush();
                 let mut text = String::new();
                 Self::collect(n, &mut text, 0);
                 self.text += text.len();
@@ -817,7 +901,6 @@ impl Walk<'_, '_> {
             }
             "ul" | "ol" => {
                 drop(attrs);
-                self.flush();
                 self.lists.push((tag == "ol").then_some(0));
                 self.indent = self.indent.saturating_add(1).min(8);
                 self.children(n, depth)?;
@@ -826,7 +909,6 @@ impl Walk<'_, '_> {
             }
             "li" => {
                 drop(attrs);
-                self.flush();
                 self.marker = Some(match self.lists.last_mut() {
                     Some(Some(n)) => {
                         *n += 1;
@@ -840,7 +922,6 @@ impl Walk<'_, '_> {
             }
             "blockquote" => {
                 drop(attrs);
-                self.flush();
                 self.indent = self.indent.saturating_add(1).min(8);
                 self.quote = true;
                 self.children(n, depth)?;
@@ -848,7 +929,6 @@ impl Walk<'_, '_> {
             }
             "dd" => {
                 drop(attrs);
-                self.flush();
                 self.indent = self.indent.saturating_add(1).min(8);
                 self.children(n, depth)?;
                 self.flush();
@@ -862,8 +942,10 @@ impl Walk<'_, '_> {
             }
             t if BLOCKS.contains(&t) => {
                 drop(attrs);
-                self.flush();
                 self.children(n, depth)?;
+                if t == "tr" && self.in_contents {
+                    self.link_page_number();
+                }
                 self.flush();
             }
             _ => {
@@ -874,6 +956,37 @@ impl Walk<'_, '_> {
         self.style = saved.0;
         self.indent = saved.1;
         self.quote = saved.2;
+        self.in_contents = saved.3;
         Ok(())
+    }
+
+    fn link_to(&mut self, href: &str) -> Option<usize> {
+        let targets = self.targets.as_mut()?;
+        if href.starts_with("//") {
+            return None;
+        }
+        let target = if let Some(id) = href.strip_prefix('#') {
+            (self.path.to_owned(), Some(percent(id)))
+        } else {
+            contents::target(&self.dir, href)?
+        };
+        targets.push(target);
+        Some(targets.len() - 1)
+    }
+
+    // In printed tables of contents the only link in a row is often its page
+    // number. Make the title in the same row lead to the same place.
+    fn link_page_number(&mut self) {
+        let Some(last) = self.cur.iter().rfind(|r| !r.text.trim().is_empty()) else {
+            return;
+        };
+        let Some(link) = last.link else { return };
+        if last.text.trim().chars().all(|c| c.is_ascii_digit())
+            && self.cur.iter().all(|r| r.link.is_none_or(|i| i == link))
+        {
+            for run in &mut self.cur {
+                run.link = Some(link);
+            }
+        }
     }
 }

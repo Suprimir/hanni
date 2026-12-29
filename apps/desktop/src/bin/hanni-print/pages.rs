@@ -6,6 +6,7 @@ use crate::{
 };
 use krilla::{
     Document,
+    annotation::{LinkAnnotation, Target},
     color::rgb,
     destination::XyzDestination,
     geom::{PathBuilder, Point, Rect, Size, Transform},
@@ -23,6 +24,7 @@ const PIXEL: f32 = 0.75;
 
 /// By number, with their width and height.
 type Images = HashMap<usize, (Image, f32, f32)>;
+type Place = (usize, f32);
 
 enum Item {
     Line(Line),
@@ -46,7 +48,7 @@ struct Flow {
     items: Vec<Item>,
     /// Whether it needs to share a page with what follows.
     heading: bool,
-    /// The entries of the outline that start here.
+    /// The destinations that start here.
     marks: Vec<usize>,
 }
 impl Flow {
@@ -72,8 +74,10 @@ struct Press {
     gap: f32,
     /// Headings wait here to share a page with what follows.
     waiting: Vec<Flow>,
-    /// The page and height of each entry of the outline.
-    places: Vec<Option<(usize, f32)>>,
+    /// Page and height of each destination being measured.
+    places: Vec<Option<Place>>,
+    /// Absent during the first pass that locates forward links.
+    targets: Option<Vec<Option<Place>>>,
 }
 
 impl Press {
@@ -87,6 +91,9 @@ impl Press {
     fn finish_page(&mut self) {
         let items = std::mem::take(&mut self.page);
         self.pages += 1;
+        self.used = 0.0;
+        self.gap = 0.0;
+        let Some(targets) = &self.targets else { return };
         // The title has no number, nor do pages without a margin for it.
         let number = (self.pages > 1 && self.margin >= 10.0 * MM).then(|| {
             let run = Run {
@@ -102,6 +109,24 @@ impl Press {
                 .lines(&[run], style, self.width - 2.0 * self.margin)
         });
         let mut page = self.document.start_page_with(self.size.clone());
+        for (y, item) in &items {
+            let Item::Line(line) = item else { continue };
+            for link in &line.links {
+                let Some(&Some((number, top))) = targets.get(link.target) else {
+                    continue;
+                };
+                if let Some(rect) = Rect::from_xywh(
+                    self.margin + link.left,
+                    self.margin + y,
+                    link.right - link.left,
+                    line.height,
+                ) {
+                    let at = XyzDestination::new(number, Point::from_xy(0.0, top));
+                    let target = Target::Destination(at.into());
+                    page.add_annotation(LinkAnnotation::new(rect, target).into());
+                }
+            }
+        }
         let mut surface = page.surface();
         for (y, item) in items {
             let y = y + self.margin;
@@ -136,8 +161,6 @@ impl Press {
         }
         surface.finish();
         page.finish();
-        self.used = 0.0;
-        self.gap = 0.0;
     }
 
     fn add(&mut self, flow: Flow) {
@@ -356,7 +379,7 @@ fn tabs(line: &str) -> String {
 type Entry = (u8, String, usize, usize);
 
 /// Each entry goes inside the last one before it that is more important.
-fn outline(entries: &[Entry], places: &[Option<(usize, f32)>]) -> Outline {
+fn outline(entries: &[Entry], places: &[Option<Place>]) -> Outline {
     let mut open: Vec<(u8, OutlineNode)> = Vec::new();
     let mut out = Outline::new();
     let mut close = |open: &mut Vec<(u8, OutlineNode)>, level: u8| {
@@ -426,12 +449,48 @@ fn set(book: &Request, images: &Images) -> Option<Vec<u8>> {
         used: 0.0,
         gap: 0.0,
         waiting: Vec::new(),
-        places: vec![None; book.outline.len()],
+        places: Vec::new(),
+        targets: None,
     };
+    // Krilla needs the destination when closing the source page. Measure first
+    // for books with links, keeping only coordinates between passes.
+    if book.targets.iter().any(Option::is_some) {
+        paginate(&mut press, book, images, book.targets.iter().copied());
+    }
+    press.targets = Some(std::mem::take(&mut press.places));
+    let entries = book
+        .outline
+        .iter()
+        .map(|&(_, _, chapter, block)| Some((chapter, block)));
+    paginate(&mut press, book, images, entries);
+    let mut meta = Metadata::new()
+        .title(book.title.clone())
+        .authors(book.authors.clone())
+        .creator("Hanni".into());
+    if !book.language.is_empty() {
+        meta = meta.language(book.language.clone());
+    }
+    press.document.set_metadata(meta);
+    press
+        .document
+        .set_outline(outline(&book.outline, &press.places));
+    press.document.finish().ok()
+}
+
+fn paginate(
+    press: &mut Press,
+    book: &Request,
+    images: &Images,
+    destinations: impl Iterator<Item = Option<(usize, usize)>>,
+) {
+    press.pages = 0;
     press.title(book);
     let mut starts: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
-    for (i, (_, _, chapter, block)) in book.outline.iter().enumerate() {
-        starts.entry((*chapter, *block)).or_default().push(i);
+    for (i, destination) in destinations.enumerate() {
+        press.places.push(None);
+        if let Some(key) = destination {
+            starts.entry(key).or_default().push(i);
+        }
     }
     // Blocks that show nothing leave their entries to the next one.
     let mut marks = Vec::new();
@@ -445,16 +504,4 @@ fn set(book: &Request, images: &Images) -> Option<Vec<u8>> {
         }
         press.break_page();
     }
-    let mut meta = Metadata::new()
-        .title(book.title.clone())
-        .authors(book.authors.clone())
-        .creator("Hanni".into());
-    if !book.language.is_empty() {
-        meta = meta.language(book.language.clone());
-    }
-    press.document.set_metadata(meta);
-    press
-        .document
-        .set_outline(outline(&book.outline, &press.places));
-    press.document.finish().ok()
 }

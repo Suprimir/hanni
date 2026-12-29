@@ -30,6 +30,9 @@ pub struct Request {
     chapters: Vec<Vec<block::Block>>,
     /// Level, title, chapter and block.
     outline: Vec<(u8, String, usize, usize)>,
+    /// Chapter and block of each internal link, if found.
+    #[serde(default)]
+    targets: Vec<Option<(usize, usize)>>,
     /// Number, width, height and length in bytes.
     images: Vec<(usize, u32, u32, u64)>,
 }

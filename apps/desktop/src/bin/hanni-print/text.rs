@@ -100,6 +100,13 @@ pub struct Line {
     pub height: f32,
     baseline: f32,
     pieces: Vec<Piece>,
+    pub links: Vec<Link>,
+}
+
+pub struct Link {
+    pub target: usize,
+    pub left: f32,
+    pub right: f32,
 }
 
 impl Line {
@@ -134,7 +141,7 @@ impl Line {
 
 pub struct Setter {
     fonts: FontContext,
-    layouts: LayoutContext<()>,
+    layouts: LayoutContext<Option<usize>>,
     /// By file, number inside the file and variations.
     used: HashMap<(u64, u32, String), Option<Font>>,
     language: String,
@@ -217,6 +224,9 @@ impl Setter {
             if range.is_empty() {
                 continue;
             }
+            if run.link.is_some() {
+                b.push(StyleProperty::Brush(run.link), range.clone());
+            }
             if run.bold {
                 b.push(FontWeight::BOLD, range.clone());
             }
@@ -228,7 +238,7 @@ impl Setter {
                 b.push(StyleProperty::FontSize(style.size * 0.9), range);
             }
         }
-        let mut layout: Layout<()> = b.build(&text);
+        let mut layout: Layout<Option<usize>> = b.build(&text);
         let align = if style.center {
             Alignment::Center
         } else {
@@ -246,19 +256,27 @@ impl Setter {
             .map(|line| {
                 let m = line.metrics();
                 let mut x = left + m.offset;
+                let mut links = Vec::new();
                 Line {
                     height: m.block_max_coord - m.block_min_coord,
                     baseline: m.baseline - m.block_min_coord,
                     pieces: line
                         .runs()
-                        .filter_map(|run| self.piece(&run, &text, &mut x))
+                        .filter_map(|run| self.piece(&run, &text, &mut x, &mut links))
                         .collect(),
+                    links,
                 }
             })
             .collect()
     }
 
-    fn piece(&mut self, run: &parley::Run<'_, ()>, text: &Rc<str>, x: &mut f32) -> Option<Piece> {
+    fn piece(
+        &mut self,
+        run: &parley::Run<'_, Option<usize>>,
+        text: &Rc<str>,
+        x: &mut f32,
+        links: &mut Vec<Link>,
+    ) -> Option<Piece> {
         let start = *x;
         let size = run.font_size();
         let mut glyphs: Vec<KrillaGlyph> = Vec::new();
@@ -285,6 +303,7 @@ impl Setter {
                 continue;
             }
             first = glyphs.len();
+            let left = *x;
             for g in cluster.glyphs() {
                 *x += g.advance;
                 glyphs.push(KrillaGlyph::new(
@@ -297,6 +316,23 @@ impl Setter {
                     range.clone(),
                     None,
                 ));
+            }
+            // Follow the visual order, including bidi text and changes of font.
+            if let Some(target) = cluster.style().brush
+                && *x > left
+            {
+                if let Some(last) = links.last_mut()
+                    && last.target == target
+                    && last.right == left
+                {
+                    last.right = *x;
+                } else {
+                    links.push(Link {
+                        target,
+                        left,
+                        right: *x,
+                    });
+                }
             }
         }
         if glyphs.is_empty() {

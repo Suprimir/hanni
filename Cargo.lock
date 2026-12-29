@@ -1615,6 +1615,7 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "windows-sys 0.61.2",
+ "xml5ever",
  "zip",
 ]
 
@@ -2420,7 +2421,7 @@ dependencies = [
 [[package]]
 name = "minji"
 version = "0.1.0"
-source = "git+https://github.com/Suprimir/minji?rev=22fbd03dd00afc7a079303c95d20bb480cff7ed2#22fbd03dd00afc7a079303c95d20bb480cff7ed2"
+source = "git+https://github.com/Suprimir/minji?rev=2670ebd09b5510d4d4cc4d30c1feae8655e4059d#2670ebd09b5510d4d4cc4d30c1feae8655e4059d"
 dependencies = [
  "anyrender",
  "anyrender_vello_cpu",

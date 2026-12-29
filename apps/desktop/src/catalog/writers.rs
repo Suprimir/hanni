@@ -132,7 +132,7 @@ pub fn convert(
     }
     let opts = Options::parse(options)?;
     check(cancel)?;
-    let mut book = model::parse(data, cancel)?;
+    let mut book = model::parse(data, cancel, to == "pdf")?;
     if let Some(t) = &opts.title {
         book.meta.title = t.clone();
     }
