@@ -16,7 +16,7 @@ pub struct Link {
     pub target: Option<(String, Option<String>)>,
 }
 
-fn target(dir: &str, href: &str) -> Option<(String, Option<String>)> {
+pub(super) fn target(dir: &str, href: &str) -> Option<(String, Option<String>)> {
     let place = href.split_once('#').map(|(_, id)| percent(id));
     Some((resolve(dir, href)?, place.filter(|id| !id.is_empty())))
 }
