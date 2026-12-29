@@ -570,7 +570,9 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         Ok(plan) => Review::Ready(Box::new(plan)),
                         Err(e) => Review::Failed(e.to_string()),
                     };
-                    ui.update(move |s, tx| {
+                    // After the native picker closes, let the review bypass
+                    // one macOS display-link wait even if the user stays idle.
+                    ui.update_urgent(move |s, tx| {
                         s.batch.review = Some(review);
                         tx.instant();
                         tx.focus("cancel-batch", true);
@@ -585,7 +587,7 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                         Ok((ImportOutcome::Imported(id), _)) => db.auto_enqueue(id),
                         _ => Ok(0),
                     };
-                    ui.update(move |s, tx| match result {
+                    ui.update_urgent(move |s, tx| match result {
                         Ok((outcome, books)) => {
                             s.replace_books(books);
                             match outcome {
