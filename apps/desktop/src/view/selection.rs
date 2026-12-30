@@ -16,13 +16,24 @@ impl State {
     }
     pub(super) fn book_key(&mut self, i: usize, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
         use rune::Key;
-        if e.mods.ctrl || e.mods.cmd || e.mods.logo || e.mods.alt {
-            return false;
-        }
         let Some(&index) = self.visible.get(i) else {
             return false;
         };
         if tx.focused() != Some(self.books[index].id.as_str()) {
+            return false;
+        }
+        if e.is_command('i') && !e.mods.alt && !e.mods.shift {
+            if !tx.key_repeat() {
+                if self.marked.is_empty() {
+                    self.selected = Some(self.books[index].id.clone());
+                    self.edit_metadata(tx);
+                } else {
+                    self.edit_marked(tx);
+                }
+            }
+            return true;
+        }
+        if e.mods.ctrl || e.mods.cmd || e.mods.logo || e.mods.alt {
             return false;
         }
         let step = self.columns.get().max(1) as isize;
@@ -196,8 +207,11 @@ pub(super) fn bar(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El {
         );
     }
     let menu = more_menu(s, p).label("Actions for the selected books");
-    bar.child(primary("selection-edit", "Edit…", p, State::edit_marked))
-        .child(actions(menu, s, p).build(&kit(p), layer))
+    bar.child(
+        primary("selection-edit", "Edit…", p, State::edit_marked)
+            .help(crate::keys("Edit metadata · Ctrl+I")),
+    )
+    .child(actions(menu, s, p).build(&kit(p), layer))
 }
 
 pub(super) fn context(s: &State, p: Theme, layer: &mut Vec<El>) {
@@ -224,6 +238,7 @@ fn actions(menu: Menu, s: &State, p: Theme) -> Menu {
         .item(
             MenuItem::new(format!("Edit {count}…"))
                 .key("several-edit")
+                .help(crate::keys("Edit metadata · Ctrl+I"))
                 .icon(&EDIT)
                 .on_select_tx(State::edit_marked),
         )

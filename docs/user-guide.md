@@ -110,8 +110,13 @@ select the icon beside its name to choose a symbol and color. Choose
 **Restore default** for the neutral folder. The icon appears in the sidebar,
 collection header and **Add to collection** menu.
 
-Right-click a book or press **Shift+F10** on the focused book, then choose
-**Edit metadata**. Press **Ctrl+S** (**⌘S** on macOS) to save from any field.
+Focus a book and press **Ctrl+I** (**⌘I** on macOS) to edit its metadata.
+If several books are marked, the shortcut edits the marked books together.
+You can also choose **Edit metadata** from the context menu. Open it with a
+right-click or **Shift+F10**. Some Mac keyboards require **Fn+Shift+F10**.
+
+Press **Ctrl+S** (**⌘S** on macOS) to save from any field. Press **Esc** once
+in the editor to discard the draft and return to the previous screen.
 When editing several books, the first press opens **Review changes**. Check
 the proposed edits, then press the shortcut again to save or **Esc** to go back.
 

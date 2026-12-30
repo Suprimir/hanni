@@ -113,12 +113,19 @@ fn primary(
     p: Theme,
     f: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    primary_button(id, name, p, f).child(label(name, 15., p.on))
+}
+fn primary_button(
+    id: &'static str,
+    name: &str,
+    p: Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     button(id, name, p, f)
         .fill(p.accent)
         // The usual ring would not show on this fill.
         .focus_ring(2., -4., p.on)
         .hover(p.accent.alpha(0.9))
-        .child(label(name, 15., p.on))
 }
 fn add(_: &mut State, tx: &mut Tx) {
     // AppKit resolves a single extension to a UTType. The importer checks
@@ -769,6 +776,7 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
         .item(
             MenuItem::new("Edit metadata")
                 .key("edit")
+                .help(crate::keys("Edit metadata · Ctrl+I"))
                 .icon(&EDIT)
                 .on_select_tx(State::edit_metadata),
         )
@@ -2327,7 +2335,7 @@ fn library_view<const FULL_LIST: bool>(s: &State, cx: &mut Cx<State>) -> El {
                     label(status, 13., p.soft)
                         .shrink()
                         .min_w(0.)
-                        .live_region(rune::LiveRegion::Polite),
+                        .live_region(s.library_status_live()),
                 )
                 .children(undo_button(s, &s.status, p).map(|b| b.h(26.).ml(10.)))
                 .child(el().grow(1.))

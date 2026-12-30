@@ -23,6 +23,14 @@ pub enum Page {
     Quality,
     Rename,
 }
+/// A save result waiting for the new screen's focus announcement to settle.
+pub struct EditNotice {
+    due: Option<f64>,
+    message: String,
+    priority: LiveRegion,
+    page: Option<Page>,
+}
+
 pub struct CoverDraft {
     pub image: Option<LibraryCover>,
     pub preview: Option<rune::Pixels>,
@@ -285,9 +293,66 @@ impl State {
             self.go(Page::Edit, tx)
         }
     }
+    fn announce_result(&mut self, message: &str, submitting: bool, failed: bool, tx: &mut Tx) {
+        if !submitting {
+            tx.announce(message.to_owned(), LiveRegion::Polite);
+            return;
+        }
+        let priority = if failed {
+            LiveRegion::Assertive
+        } else {
+            LiveRegion::Polite
+        };
+        // VoiceOver can interrupt the result with the field receiving focus.
+        let due = tx.clock() + 0.35;
+        self.edit_notice = Some(EditNotice {
+            due: Some(due),
+            message: message.to_owned(),
+            priority,
+            page: self.desk.open.then_some(self.desk.page),
+        });
+        tx.wake_at(due);
+    }
+
+    // Keep the visible status readable without announcing the same result twice.
+    pub fn library_status_live(&self) -> LiveRegion {
+        if self
+            .edit_notice
+            .as_ref()
+            .is_some_and(|n| n.page.is_none() && n.message == self.status)
+        {
+            LiveRegion::Off
+        } else {
+            LiveRegion::Polite
+        }
+    }
+
+    pub fn poll_edit_notice(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(notice) = &mut self.edit_notice else {
+            return false;
+        };
+        let current = if self.desk.open {
+            &self.desk.notice
+        } else {
+            &self.status
+        };
+        if notice.page != self.desk.open.then_some(self.desk.page) || &notice.message != current {
+            self.edit_notice = None;
+            return false;
+        }
+        if notice.due.is_some_and(|due| now >= due) {
+            notice.due = None;
+            tx.announce(notice.message.clone(), notice.priority);
+            return true;
+        }
+        false
+    }
+
     pub fn desk_key(&mut self, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
         if e.key == rune::Key::Escape {
-            self.desk_back(tx);
+            if !tx.key_repeat() {
+                self.desk_back(tx);
+            }
             return true;
         }
         if !e.is_command('s')
@@ -357,6 +422,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let undoing = matches!(work, Work::Undo(_));
     let mut draft = None;
     let single = matches!(work, Work::SaveEdition(..));
+    let submitting = matches!(work, Work::SaveEdition(..) | Work::Plan(_) | Work::Apply(_));
     let writing = single || matches!(work, Work::Apply(_) | Work::Undo(_));
     let invalidate = match &work {
         Work::SaveEdition(id, _, Some(_)) => Some(id.clone()),
@@ -461,6 +527,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         let reset_desk = writing && (!single || result.is_ok());
         // Work that started in the library ends there, also when it fails.
         let done = !s.desk.open || (writing || saved.is_some()) && result.is_ok() && s.desk.direct;
+        let mut failed = result.is_err();
         let mut msg = result.unwrap_or_else(|e| e.to_string());
         if writing {
             s.undo = last.map(|plan| (msg.clone(), plan));
@@ -488,7 +555,10 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                         s.refresh()
                     }
                 }
-                Err(e) => msg = e.to_string(),
+                Err(e) => {
+                    failed = true;
+                    msg = e.to_string();
+                }
             }
         }
         s.status.clear();
@@ -516,8 +586,8 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         }
         if done {
             s.desk = Desk::default();
+            s.announce_result(&msg, submitting, failed, tx);
             s.status = msg;
-            tx.announce(s.status.clone(), LiveRegion::Polite);
             tx.focus(
                 if s.inspect && s.compact.get() {
                     "back"
@@ -542,11 +612,64 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             };
         }
         if !msg.is_empty() {
-            tx.announce(msg.clone(), LiveRegion::Polite);
+            s.announce_result(&msg, submitting, failed, tx);
         }
         s.desk.notice = msg;
         s.desk_focus(tx)
     });
+}
+
+#[test]
+fn metadata_results_wait_for_focus_and_skip_superseded_messages() {
+    use rune::{Env, Runtime};
+    let mut rt = Runtime::new(
+        State::default(),
+        crate::view::library,
+        (1000., 700.),
+        Env::new(false, 1.),
+    );
+    rt.poll = Some(State::poll);
+    rt.frame(0.);
+    let saved = "Changes saved.";
+    let error = "Title cannot be blank.";
+    rt.update(|s, tx| {
+        s.ready = true;
+        s.status = saved.into();
+        s.announce_result(saved, true, false, tx);
+        tx.focus("search", true);
+    });
+    rt.frame(0.1);
+    assert!(rt.take_announcements().is_empty());
+    assert_eq!(rt.state.library_status_live(), LiveRegion::Off);
+    for _ in 0..6 {
+        rt.frame(0.1);
+    }
+    assert_eq!(
+        rt.take_announcements(),
+        [(saved.into(), LiveRegion::Polite)]
+    );
+    rt.update(|s, tx| {
+        s.desk.open = true;
+        s.desk.page = Page::Edit;
+        s.desk.notice = error.into();
+        s.announce_result(error, true, true, tx);
+        s.desk_focus(tx);
+    });
+    for _ in 0..6 {
+        rt.frame(0.1);
+    }
+    assert_eq!(
+        rt.take_announcements(),
+        [(error.into(), LiveRegion::Assertive)]
+    );
+    rt.update(|s, tx| {
+        s.announce_result(error, true, true, tx);
+        s.desk_back(tx);
+    });
+    for _ in 0..6 {
+        rt.frame(0.1);
+    }
+    assert!(rt.take_announcements().is_empty());
 }
 
 /// Give one field the same value in several books.

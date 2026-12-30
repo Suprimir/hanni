@@ -568,11 +568,18 @@ fn labels<'a>(b: &'a LibraryBook, category: &str) -> Vec<&'a str> {
 }
 fn edit_action(id: &'static str, name: &'static str, p: Theme, width: f32) -> El {
     let shortcut = crate::keys("Ctrl+S");
-    primary(id, name, p, State::submit_edits)
+    // VoiceOver skips the shortcut when it is a separate child of the button.
+    let spoken = if cfg!(target_os = "macos") {
+        "Command S"
+    } else {
+        "Ctrl+S"
+    };
+    primary_button(id, &format!("{name}, {spoken}"), p, State::submit_edits)
         .shortcut_hint(shortcut.clone())
         .help(format!("{name} · {shortcut}"))
         .gap(8.)
-        .children((width >= 600.).then(|| label(shortcut, 13., p.on)))
+        .child(label(name, 15., p.on).a11y_hidden())
+        .children((width >= 600.).then(|| label(shortcut, 13., p.on).a11y_hidden()))
 }
 
 pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
@@ -667,17 +674,28 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
             .key(format!("desk-{:?}", d.page)),
         )
     }
-    col().w_full().h_full().fill(p.paper).child(header).child(
-        col()
-            .w_full()
-            .grow(1.)
-            .min_h(0.)
-            .key("desk-scroll")
-            .scroll(ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(row().w_full().justify_center().child(body)),
-    )
+    col()
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .on_key_preview(|s: &mut State, e, tx| {
+            // The default text field handler would only blur on the first Escape.
+            matches!(s.desk.page, Page::Edit | Page::Review)
+                && e.key == rune::Key::Escape
+                && s.desk_key(e, tx)
+        })
+        .child(header)
+        .child(
+            col()
+                .w_full()
+                .grow(1.)
+                .min_h(0.)
+                .key("desk-scroll")
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(row().w_full().justify_center().child(body)),
+        )
 }
 
 #[test]
@@ -893,6 +911,15 @@ fn metadata_shortcut_saves_from_the_author_field_and_keeps_batch_review() {
         .iter()
         .find(|(_, node)| node.author_id() == Some("save-metadata"))
         .unwrap();
+    assert!(button.children().is_empty());
+    assert_eq!(
+        button.label(),
+        Some(if cfg!(target_os = "macos") {
+            "Save changes, Command S"
+        } else {
+            "Save changes, Ctrl+S"
+        })
+    );
     assert_eq!(
         button.keyboard_shortcut(),
         Some(crate::keys("Ctrl+S").as_str())
@@ -957,4 +984,59 @@ fn metadata_shortcut_saves_from_the_author_field_and_keeps_batch_review() {
         panic!("expected reviewed edits")
     };
     assert_eq!(db.commit_edits(plan).unwrap(), 2);
+}
+
+#[test]
+fn keyboard_metadata_entry_and_escape_do_not_require_tabbing_to_buttons() {
+    use rune::{Env, Key, KeyEvent, KeyPlatform, Mods, Runtime};
+    let mut s = State {
+        ready: true,
+        ..Default::default()
+    };
+    s.replace_books(sample_books());
+    s.refresh();
+    let mut rt = Runtime::new(s, library_view::<true>, (1100., 800.), Env::new(false, 1.));
+    rt.set_key_platform(KeyPlatform::Mac);
+    rt.set_tab_visits_controls(false);
+    rt.set_full_keyboard_access(false);
+    rt.on_key = Some(|s, e, tx| s.desk.open && s.desk_key(e, tx));
+    rt.frame(0.);
+    let edit = KeyEvent {
+        key: Key::Command('i'),
+        mods: Mods {
+            cmd: true,
+            logo: true,
+            ..Mods::NONE
+        },
+    };
+    for (bulk, field) in [
+        (false, "edit-author"),
+        (false, "edit-description"),
+        (true, "edit-tags"),
+    ] {
+        rt.update(|s, tx| {
+            if bulk {
+                s.mark_all(tx);
+            }
+            s.navigate(1, tx);
+        });
+        rt.frame(0.1);
+        rt.key(edit.clone());
+        rt.frame(0.1);
+        assert!(rt.state.desk.open);
+        assert_eq!(rt.state.desk.bulk, bulk);
+        assert_eq!(rt.state.desk.selected.len(), if bulk { 2 } else { 1 });
+        assert!(rt.state.desk.selected.contains(&rt.state.books[1].id));
+        rt.update(|_, tx| tx.focus(field, true));
+        rt.frame(0.1);
+        rt.key(KeyEvent::from(Key::Text("Discard this".into())));
+        rt.frame(0.1);
+        let name = field.strip_prefix("edit-").unwrap();
+        assert!(rt.state.desk.fields[name].text.contains("Discard this"));
+        rt.key(KeyEvent::from(Key::Escape));
+        rt.frame(0.1);
+        assert!(!rt.state.desk.open);
+        assert!(rt.state.desk.fields.is_empty());
+        assert_eq!(rt.state.marked.len(), if bulk { 2 } else { 0 });
+    }
 }

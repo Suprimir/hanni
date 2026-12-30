@@ -300,6 +300,7 @@ enum Sort {
 struct State {
     addons: view::addons::Manager,
     desk: organize::Desk,
+    edit_notice: Option<organize::EditNotice>,
     shelves: Vec<(String, String)>,
     profiles:
         std::collections::BTreeMap<String, hanni_desktop::catalog::organizer::CollectionProfile>,
@@ -539,7 +540,8 @@ impl State {
     fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         let outlines = self.poll_outlines(now, tx);
         let motion = self.poll_motion(now, tx);
-        self.poll_details(now, tx) || outlines || motion
+        let notice = self.poll_edit_notice(now, tx);
+        self.poll_details(now, tx) || outlines || motion || notice
     }
     fn poll_details(&mut self, now: f64, tx: &mut Tx) -> bool {
         let Some((id, due)) = &self.pending_details else {

@@ -71,6 +71,19 @@ wait_for "Focused library row: 1, 2 of 2"
 press 'key code 126'
 wait_for "Focused library row: 0, 1 of 2"
 
+# Edit directly from the focused book without relying on function keys.
+press 'keystroke "i" using command down'
+wait_for "Save changes, Command S"
+press 'keystroke "a" using command down'
+press 'key code 51'
+press 'keystroke "s" using command down'
+wait_for "Title cannot be blank."
+press 'key code 53'
+wait_for "+ Add books"
+press 'keystroke "f" using command down'
+press 'key code 36'
+wait_for "Focused library row: 0, 1 of 2"
+
 press 'keystroke "g" using command down'
 wait_for "Output format: EPUB"
 shot 2-conversion
