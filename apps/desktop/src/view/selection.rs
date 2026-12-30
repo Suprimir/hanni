@@ -14,11 +14,57 @@ impl State {
     fn marked_ids(&self) -> Vec<String> {
         self.marked_books().map(|b| b.id.clone()).collect()
     }
+    pub(super) fn book_key(&mut self, i: usize, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+        use rune::Key;
+        if e.mods.ctrl || e.mods.cmd || e.mods.logo || e.mods.alt {
+            return false;
+        }
+        let Some(&index) = self.visible.get(i) else {
+            return false;
+        };
+        if tx.focused() != Some(self.books[index].id.as_str()) {
+            return false;
+        }
+        let step = self.columns.get().max(1) as isize;
+        let delta = match &e.key {
+            Key::Text(t) if t == " " => {
+                if !tx.key_repeat() {
+                    let id = self.books[index].id.clone();
+                    if e.mods.shift {
+                        self.mark_through(id, tx);
+                    } else {
+                        self.mark(id, tx);
+                    }
+                }
+                return true;
+            }
+            Key::Left if self.grid => -1,
+            Key::Right if self.grid => 1,
+            Key::Up => -step,
+            Key::Down => step,
+            _ => return false,
+        };
+        self.navigate_from(i, delta, tx);
+        true
+    }
+    fn shown_marks(&self) -> usize {
+        self.visible
+            .iter()
+            .filter(|&&i| self.marked.contains(&self.books[i].id))
+            .count()
+    }
     fn marked_changed(&mut self, tx: &mut Tx) {
         self.pending_details = None;
         let said = match self.marked.len() {
             0 => "Selection cleared".into(),
-            n => format!("{n} selected"),
+            n => {
+                let hidden = n - self.shown_marks();
+                if hidden > 0 {
+                    format!("{n} selected, {hidden} not shown here")
+                } else {
+                    format!("{n} selected")
+                }
+            }
         };
         tx.announce(said, rune::LiveRegion::Polite);
         tx.instant()
@@ -110,11 +156,7 @@ pub(super) fn tick(s: &State, b: &LibraryBook, p: Theme) -> Option<El> {
 /// Takes the place of the title and the sort order while there is a selection.
 pub(super) fn bar(s: &State, p: Theme, w: f32, layer: &mut Vec<El>) -> El {
     let n = s.marked.len();
-    let shown = s
-        .visible
-        .iter()
-        .filter(|&&i| s.marked.contains(&s.books[i].id))
-        .count();
+    let shown = s.shown_marks();
     let mut count = format!("{n} selected");
     if shown < n && w >= 480. {
         count.push_str(&format!(" · {} not shown here", n - shown));
@@ -301,6 +343,101 @@ mod tests {
     use super::*;
     use hanni_desktop::catalog::Catalog;
     use rune::{Env, Mods, PhysicalInput, Runtime};
+
+    #[test]
+    fn library_options_follow_focus_marks_and_filtered_positions() {
+        use rune::{Key, KeyEvent, accesskit::Role};
+        for grid in [false, true] {
+            let mut s = State {
+                ready: true,
+                grid,
+                ..Default::default()
+            };
+            let sample = sample_books().remove(0);
+            s.replace_books(
+                (0..100)
+                    .map(|i| {
+                        let mut b = sample.clone();
+                        b.id = format!("book-{i}");
+                        b.title = format!("Book {i:02}");
+                        b.favorite = i == 3;
+                        b
+                    })
+                    .collect(),
+            );
+            s.refresh();
+            let mut rt = Runtime::new(s, library, (1200., 800.), Env::new(false, 1.));
+            for _ in 0..3 {
+                rt.frame(0.1);
+            }
+            rt.update(|s, tx| s.navigate(0, tx));
+            rt.frame(0.);
+            let check = |rt: &mut Runtime<State>, size, id: &str, pos, selected| {
+                let tree = rt.accessibility_tree();
+                let list = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.role() == Role::ListBox)
+                    .unwrap();
+                assert!(list.1.is_multiselectable());
+                assert_eq!(list.1.size_of_set(), Some(size));
+                let (_, book) = tree
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.author_id() == Some(id) && n.role() == Role::ListBoxOption)
+                    .unwrap();
+                assert_eq!(book.position_in_set(), Some(pos));
+                assert_eq!(book.is_selected(), Some(selected));
+                assert!(!book.label().unwrap().contains("selected"));
+                if cfg!(target_os = "macos") {
+                    assert!(
+                        book.label()
+                            .unwrap()
+                            .ends_with(&format!("{} of {size}", pos + 1))
+                    );
+                }
+            };
+            check(&mut rt, 100, "book-0", 0, true);
+            let step = || if grid { Key::Right } else { Key::Down };
+            let space = || Key::Text(" ".into());
+            for key in [space(), step(), step()] {
+                rt.key(KeyEvent::from(key));
+                rt.frame(0.);
+            }
+            rt.update(|_, tx| assert_eq!(tx.focused(), Some("book-2")));
+            check(&mut rt, 100, "book-2", 2, false);
+            rt.key(KeyEvent::from(space()));
+            rt.frame(0.);
+            check(&mut rt, 100, "book-2", 2, true);
+            assert_eq!(rt.state.marked.len(), 2);
+            rt.key(KeyEvent::from(space()));
+            rt.frame(0.);
+            check(&mut rt, 100, "book-2", 2, false);
+            rt.key(KeyEvent::from(step()));
+            rt.frame(0.);
+            rt.key(KeyEvent {
+                key: space(),
+                mods: Mods {
+                    shift: true,
+                    ..Mods::NONE
+                },
+            });
+            rt.frame(0.);
+            assert_eq!(rt.state.marked.len(), 3);
+            rt.update(|s, tx| s.navigate(96, tx));
+            for _ in 0..10 {
+                rt.frame(0.1);
+            }
+            check(&mut rt, 100, "book-99", 99, false);
+            rt.update(|s, _| {
+                s.filter = Filter::Favorites;
+                s.refresh();
+            });
+            rt.frame(0.);
+            check(&mut rt, 1, "book-3", 0, true);
+            assert_eq!(rt.state.shown_marks(), 1);
+        }
+    }
 
     fn click(rt: &mut Runtime<State>, key: &str, mods: Mods, secondary: bool) {
         let [x, y, w, h] = rt

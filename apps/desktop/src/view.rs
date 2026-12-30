@@ -909,6 +909,12 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     let indicator = String::new();
+    // The macOS adapter does not expose AccessKit set positions to VoiceOver.
+    let position = if cfg!(target_os = "macos") {
+        format!(", {} of {}", i + 1, s.visible.len())
+    } else {
+        String::new()
+    };
     let context_id = id.clone();
     let mut cell = if s.grid {
         col()
@@ -928,12 +934,14 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     cell = cell
         .key(id.clone())
         .focusable(true)
-        .role("button")
+        .role("option")
+        .position_in_set(i + 1, s.visible.len())
+        .a11y_selected(selected)
+        .on_key_preview(move |s: &mut State, e, tx| s.book_key(i, e, tx))
         .label(format!(
-            "{}, {}{}{}{indicator}",
+            "{}, {}{}{indicator}{position}",
             b.title,
             author(b),
-            if selected { ", selected" } else { "" },
             if b.favorite { ", favorite" } else { "" }
         ))
         .press_on_return()
@@ -1109,7 +1117,8 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
             s.grid = grid;
             s.keep_home();
             s.navigate(0, tx)
-        });
+        })
+        .a11y_selected(grid == s.grid);
         if grid == s.grid {
             btn = btn.fill(p.selected)
         }
@@ -1199,12 +1208,16 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
     viewport = viewport.child(if n == 0 {
         body.padding(32.)
             .child(text(home::empty(s).to_owned()).color(p.soft))
-    } else if s.grid {
-        body.virtual_grid(n, (cw, tile_height(cw)), key, move |s: &State, i| {
-            item(s, i, cw, p)
-        })
     } else {
-        body.virtual_grid(n, (w, ROW), key, move |s: &State, i| item(s, i, w, p))
+        let (view, size) = if s.grid {
+            ("Covers", (cw, tile_height(cw)))
+        } else {
+            ("List", (w, ROW))
+        };
+        body.role("listbox")
+            .multiselectable(true)
+            .label(format!("{caption}, {view}"))
+            .virtual_grid(n, size, key, move |s: &State, i| item(s, i, size.0, p))
     });
     middle.child(viewport)
 }

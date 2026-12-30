@@ -570,6 +570,9 @@ impl State {
             .iter()
             .position(|&i| Some(&self.books[i].id) == self.selected.as_ref())
             .unwrap_or_default();
+        self.navigate_from(i, delta, tx);
+    }
+    fn navigate_from(&mut self, i: usize, delta: isize, tx: &mut Tx) {
         let next = i.saturating_add_signed(delta).min(self.visible.len() - 1);
         let id = self.books[self.visible[next]].id.clone();
         self.selected = Some(id.clone());
