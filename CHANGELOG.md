@@ -6,6 +6,10 @@ Notable changes to Hanni are recorded here. This file follows
 
 ## [Unreleased]
 
+### Added
+
+- Open **Page text** with F7 to read, select and copy text from the reader with the keyboard.
+
 ### Fixed
 
 - Reach EPUB links with the keyboard. Hanni asks before opening web and email links.

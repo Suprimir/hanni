@@ -14,6 +14,19 @@ func walk(_ element: AXUIElement) {
             print(text)
         }
     }
+    // A help string can contain the page too. Request actual text from the
+    // focused field so that a description alone cannot pass the reader check.
+    if read(element, kAXFocusedAttribute) as? Bool == true,
+       let length = read(element, kAXNumberOfCharactersAttribute) as? Int, length > 0 {
+        var range = CFRange(location: 0, length: min(length, 128))
+        var value: CFTypeRef?
+        if let request = AXValueCreate(.cfRange, &range),
+           AXUIElementCopyParameterizedAttributeValue(
+               element, kAXStringForRangeParameterizedAttribute as CFString, request, &value
+           ) == .success, let text = value as? String {
+            print("Focused text range: " + text)
+        }
+    }
     for child in read(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
         walk(child)
     }

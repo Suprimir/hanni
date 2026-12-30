@@ -371,6 +371,16 @@ file keeps its own reading position and notes.
 - From the page, use Shift+Tab to reach EPUB links and Return to follow one.
   On macOS, enable Keyboard Navigation before starting Hanni. Back or Backspace
   returns from an internal link. Hanni asks before opening a web or email link.
+- Choose **Page text** or press F7 to read and copy the current text in a
+  read-only field. Use the arrows to move, Shift with arrows to select, and
+  Ctrl+C (⌘C on macOS) to copy. Screen readers can request text ranges here.
+  Use **Next** (F8) or **Previous** (Shift+F8) to change pages. Escape or F7
+  returns to the illustrated page at the current location. Some keyboards
+  require Fn with function keys.
+  For EPUB and TXT the field follows the current view, which can overlap
+  the previous one in continuous mode. For PDF it uses the current page's
+  text layer even when zoomed. Scans without text need OCR. Comics and the
+  simplified fallback reader do not have this view.
 - Press **⌃⌘F** on macOS or **F11** elsewhere to hide the controls and enter
   full screen. Escape or a center tap exits full screen. Escape closes a panel, then returns to the library.
   `HANNI_REDUCE_MOTION=1` suppresses page transitions.

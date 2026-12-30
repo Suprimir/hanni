@@ -37,6 +37,14 @@ impl Words {
         Some(Self { source, offsets })
     }
 
+    /// The page in document order, retaining line breaks even when zoomed.
+    pub fn page_text(&self) -> &str {
+        let end = self.source.words()[..self.offsets.len()]
+            .last()
+            .map_or(0, |word| word.range.end);
+        &self.source.text()[..end]
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&Range<usize>, &Word, &str)> {
         self.offsets
             .iter()
