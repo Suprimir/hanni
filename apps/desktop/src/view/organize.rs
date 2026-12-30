@@ -566,6 +566,15 @@ fn labels<'a>(b: &'a LibraryBook, category: &str) -> Vec<&'a str> {
         _ => vec![],
     }
 }
+fn edit_action(id: &'static str, name: &'static str, p: Theme, width: f32) -> El {
+    let shortcut = crate::keys("Ctrl+S");
+    primary(id, name, p, State::submit_edits)
+        .shortcut_hint(shortcut.clone())
+        .help(format!("{name} · {shortcut}"))
+        .gap(8.)
+        .children((width >= 600.).then(|| label(shortcut, 13., p.on)))
+}
+
 pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
     let d = &s.desk;
     let single = d.page == Page::Edit && !d.bulk;
@@ -603,12 +612,7 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
         }
         header = header.child(el().grow(1.));
         if !d.busy {
-            header = header.child(primary(
-                "save-metadata",
-                "Save changes",
-                p,
-                State::submit_edits,
-            ));
+            header = header.child(edit_action("save-metadata", "Save changes", p, width));
         }
     } else {
         if d.page != Page::Edit || width >= 490. {
@@ -623,7 +627,7 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
         header = header
             .child(el().grow(1.))
             .child(if d.page == Page::Edit && !d.busy {
-                primary("review-edits", "Review changes", p, State::submit_edits)
+                edit_action("review-edits", "Review changes", p, width)
             } else {
                 label(s.count_label(), 14., p.soft)
             });
@@ -837,4 +841,120 @@ fn cover_overlay_fades_and_rating_and_favorite_are_staged() {
     };
     assert_eq!(id, rt.state.current().unwrap().id);
     assert_eq!(patch["rating"], "4");
+}
+
+#[test]
+fn metadata_shortcut_saves_from_the_author_field_and_keeps_batch_review() {
+    use hanni_desktop::catalog::Catalog;
+    use rune::{Env, Key, KeyEvent, KeyPlatform, Mods, Runtime};
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    for title in ["Alpha", "Beta"] {
+        let path = dir.path().join(format!("{title}.txt"));
+        std::fs::write(&path, title).unwrap();
+        let plan = db.plan_import(&path).unwrap();
+        db.commit_import(plan).unwrap();
+    }
+    let (jobs, rx) = std::sync::mpsc::channel();
+    let mut s = State {
+        ready: true,
+        jobs: Some(jobs),
+        ..Default::default()
+    };
+    s.replace_books(db.library_books().unwrap());
+    s.refresh();
+    let mut rt = Runtime::new(s, library, (1100., 800.), Env::new(false, 1.));
+    rt.set_key_platform(KeyPlatform::Mac);
+    rt.set_full_keyboard_access(false);
+    rt.set_tab_visits_controls(false);
+    rt.on_key = Some(State::desk_key);
+    let save = KeyEvent {
+        key: Key::Command('s'),
+        mods: Mods {
+            logo: true,
+            cmd: true,
+            ..Mods::NONE
+        },
+    };
+    let work = || {
+        rx.try_iter().find_map(|job| match job {
+            Job::Organize(work) => Some(work),
+            _ => None,
+        })
+    };
+    rt.frame(0.);
+    rt.update(State::edit_metadata);
+    for _ in 0..3 {
+        rt.frame(0.1);
+    }
+    let tree = rt.accessibility_tree();
+    let (_, button) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.author_id() == Some("save-metadata"))
+        .unwrap();
+    assert_eq!(
+        button.keyboard_shortcut(),
+        Some(crate::keys("Ctrl+S").as_str())
+    );
+    rt.key(KeyEvent::from(Key::Tab));
+    rt.frame(0.);
+    rt.key(KeyEvent::from(Key::Text("Rosa".into())));
+    rt.frame(0.);
+    assert_eq!(rt.state.desk.fields["author"].text, "Rosa");
+    let mut modified = save.clone();
+    modified.mods.shift = true;
+    rt.key(modified);
+    rt.frame(0.);
+    assert!(work().is_none());
+    rt.key(save.clone());
+    rt.frame(0.);
+    let Some(Work::SaveEdition(id, patch, None)) = work() else {
+        panic!("expected a save")
+    };
+    assert_eq!(patch["author"], "Rosa");
+    let plan = db.plan_edits(&[(id, patch)]).unwrap();
+    db.commit_edits(plan).unwrap();
+    assert_eq!(db.library_books().unwrap()[0].primary_author, "Rosa");
+    rt.key(save.clone());
+    rt.frame(0.);
+    assert!(work().is_none());
+
+    rt.update(|s, tx| {
+        s.desk = Default::default();
+        s.replace_books(db.library_books().unwrap());
+        s.refresh();
+        tx.focus("search", true);
+    });
+    rt.frame(0.1);
+    rt.update(|s, tx| {
+        s.edit_several(s.books.iter().map(|b| b.id.clone()).collect(), tx);
+    });
+    for _ in 0..3 {
+        rt.frame(0.1);
+    }
+    rt.key(KeyEvent::from(Key::Text("History".into())));
+    rt.frame(0.);
+    rt.key(save.clone());
+    rt.frame(0.);
+    let Some(Work::Plan(items)) = work() else {
+        panic!("expected a preview")
+    };
+    let plan = db.plan_edits(&items).unwrap();
+    rt.update(|s, tx| {
+        s.desk.busy = false;
+        s.desk.plan = Some(plan);
+        s.go(Page::Review, tx);
+    });
+    rt.frame(0.);
+    rt.repeat_key(save.clone());
+    rt.frame(0.);
+    assert!(work().is_none());
+    assert!(rt.state.desk.plan.is_some());
+    rt.key(save);
+    rt.frame(0.);
+    let Some(Work::Apply(plan)) = work() else {
+        panic!("expected reviewed edits")
+    };
+    assert_eq!(db.commit_edits(plan).unwrap(), 2);
 }

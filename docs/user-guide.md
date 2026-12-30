@@ -110,7 +110,11 @@ select the icon beside its name to choose a symbol and color. Choose
 **Restore default** for the neutral folder. The icon appears in the sidebar,
 collection header and **Add to collection** menu.
 
-Right-click a book and choose **Edit metadata**.
+Right-click a book or press **Shift+F10** on the focused book, then choose
+**Edit metadata**. Press **Ctrl+S** (**⌘S** on macOS) to save from any field.
+When editing several books, the first press opens **Review changes**. Check
+the proposed edits, then press the shortcut again to save or **Esc** to go back.
+
 Use comma-separated names for tags and collections. A book can belong to
 several collections. Reading status is your own label, independent of the
 position stored by the reader. Without one, a book you have opened shows as

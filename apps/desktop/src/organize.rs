@@ -285,7 +285,34 @@ impl State {
             self.go(Page::Edit, tx)
         }
     }
+    pub fn desk_key(&mut self, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+        if e.key == rune::Key::Escape {
+            self.desk_back(tx);
+            return true;
+        }
+        if !e.is_command('s')
+            || e.mods.shift
+            || e.mods.alt
+            || !matches!(self.desk.page, Page::Edit | Page::Review)
+        {
+            return false;
+        }
+        // Holding Save while a batch preview loads must never confirm the preview.
+        if !tx.key_repeat() {
+            self.submit_edits(tx);
+        }
+        true
+    }
     pub fn submit_edits(&mut self, tx: &mut Tx) {
+        if self.desk.busy {
+            return;
+        }
+        if self.desk.page == Page::Review {
+            if let Some(plan) = self.desk.plan.take() {
+                self.organize_work(Work::Apply(plan), tx);
+            }
+            return;
+        }
         let d = &self.desk;
         let mut patch = Patch::new();
         for (k, edit) in &d.fields {

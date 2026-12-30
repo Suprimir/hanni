@@ -747,11 +747,7 @@ fn main() {
                 return false;
             }
             if s.desk.open {
-                if e.key == Key::Escape {
-                    s.desk_back(tx);
-                    return true;
-                }
-                return false;
+                return s.desk_key(e, tx);
             }
             if s.studio.open {
                 if e.key == Key::Escape {

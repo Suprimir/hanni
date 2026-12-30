@@ -8,6 +8,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Save metadata from any field with Ctrl+S (⌘S on macOS). For multiple books, review the changes before pressing the shortcut again to save.
 - Select individual library books with Space or a range with Shift+Space. Screen readers can identify each book’s position and selection state in List and Covers.
 - Open **Page text** with F7 to read, select and copy text from the reader with the keyboard.
 
