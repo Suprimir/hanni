@@ -14,11 +14,13 @@ func walk(_ element: AXUIElement) {
             print(text)
         }
     }
-    // Read the native index directly from the focused row.
+    // Compare the native index with the position in the title VoiceOver reads.
     if read(element, kAXRoleAttribute) as? String == "AXRow",
        read(element, kAXFocusedAttribute) as? Bool == true,
-       let index = read(element, "AXIndex") as? NSNumber {
-        print("Focused library row: \(index.intValue)")
+       let index = read(element, "AXIndex") as? NSNumber,
+       let title = read(element, kAXTitleAttribute) as? String,
+       let position = title.split(separator: ",").last {
+        print("Focused library row: \(index.intValue),\(position)")
     }
     // A help string can contain the page too. Request actual text from the
     // focused field so that a description alone cannot pass the reader check.

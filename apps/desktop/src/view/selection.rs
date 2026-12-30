@@ -374,6 +374,14 @@ mod tests {
         rt
     }
 
+    fn check_book_position(label: &str, index: usize, total: usize) {
+        assert!(
+            label.ends_with(&format!(", {} of {total}", index + 1)),
+            "{label}"
+        );
+        assert_eq!(label.matches(" of ").count(), 1, "{label}");
+    }
+
     #[test]
     fn macos_library_indexes_follow_focus_and_sorting_with_a_thousand_books() {
         use rune::{Key, KeyEvent, accesskit::Action};
@@ -399,7 +407,7 @@ mod tests {
                 assert_eq!(book.position_in_set(), Some(index));
                 assert_eq!(book.is_selected(), Some(true));
                 assert_eq!(rt.state.selected.as_deref(), Some(id));
-                assert!(!book.label().unwrap().contains(" of "));
+                check_book_position(book.label().unwrap(), index, 1000);
             };
             rt.update(|s, tx| s.navigate(0, tx));
             rt.frame(0.);
@@ -449,7 +457,7 @@ mod tests {
                 assert_eq!(option.position_in_set(), Some(i));
                 assert_eq!(option.row_index(), Some(i));
                 assert_eq!(option.author_id(), Some(format!("book-{i}").as_str()));
-                assert!(!option.label().unwrap().contains(" of "));
+                check_book_position(option.label().unwrap(), i, 100);
             }
             assert!(rt.presented("tick-book-0").is_some());
             assert!(rt.presented("tick-book-99").is_none());
@@ -488,7 +496,7 @@ mod tests {
             assert_eq!(only.author_id(), Some("book-3"));
             assert_eq!(only.is_selected(), Some(true));
             assert_eq!(only.row_index(), Some(0));
-            assert!(!only.label().unwrap().contains(" of "));
+            check_book_position(only.label().unwrap(), 0, 1);
         }
     }
 
@@ -521,7 +529,11 @@ mod tests {
                 assert_eq!(book.position_in_set(), Some(pos));
                 assert_eq!(book.is_selected(), Some(selected));
                 assert!(!book.label().unwrap().contains("selected"));
-                assert!(!book.label().unwrap().contains(" of "));
+                if item == Role::TreeItem {
+                    check_book_position(book.label().unwrap(), pos, size);
+                } else {
+                    assert!(!book.label().unwrap().contains(" of "));
+                }
             };
             check(&mut rt, 100, "book-0", 0, true);
             let step = || if grid { Key::Right } else { Key::Down };

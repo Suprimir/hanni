@@ -67,9 +67,9 @@ shot 1-library
 # With two books, Down and Up reach the last and first book in either view.
 press 'key code 53'
 press 'key code 125'
-wait_for "Focused library row: 1"
+wait_for "Focused library row: 1, 2 of 2"
 press 'key code 126'
-wait_for "Focused library row: 0"
+wait_for "Focused library row: 0, 1 of 2"
 
 press 'keystroke "g" using command down'
 wait_for "Output format: EPUB"

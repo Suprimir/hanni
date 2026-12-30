@@ -893,7 +893,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
     }
     pane.child(body)
 }
-fn book_option(cell: El, s: &State, i: usize, p: Theme) -> El {
+fn book_option<const OUTLINE: bool>(cell: El, s: &State, i: usize, p: Theme) -> El {
     let b = &s.books[s.visible[i]];
     let id = b.id.clone();
     let selected = if s.marked.is_empty() {
@@ -909,19 +909,26 @@ fn book_option(cell: El, s: &State, i: usize, p: Theme) -> El {
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     let indicator = String::new();
+    let position = i + 1;
+    let total = s.visible.len();
+    let favorite = if b.favorite { ", favorite" } else { "" };
+    let mut name = format!("{}, {}{favorite}{indicator}", b.title, author(b));
+    let cell = if OUTLINE {
+        // VoiceOver reads the outline row's title but skips its native AXIndex.
+        use std::fmt::Write;
+        write!(name, ", {position} of {total}").unwrap();
+        cell.role("treeitem").row_index(position)
+    } else {
+        cell.role("option")
+    };
     let context_id = id.clone();
     let cell = cell
         .key(id.clone())
         .focusable(true)
-        .position_in_set(i + 1, s.visible.len())
+        .position_in_set(position, total)
         .a11y_selected(selected)
         .on_key_preview(move |s: &mut State, e, tx| s.book_key(i, e, tx))
-        .label(format!(
-            "{}, {}{}{indicator}",
-            b.title,
-            author(b),
-            if b.favorite { ", favorite" } else { "" }
-        ))
+        .label(name)
         .press_on_return()
         .focus_ring(2., -2., p.focus)
         .hover(p.pane)
@@ -964,7 +971,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme, visual_only: bool) -> El {
             .gap(12.)
     };
     if !visual_only {
-        cell = book_option(cell.role("option"), s, i, p);
+        cell = book_option::<false>(cell, s, i, p);
     }
     let title = label(&b.title, 15., p.ink).font(TextStyle::new(15., 620.));
     let by = label(author(b), 14., p.soft);
@@ -1235,18 +1242,19 @@ fn center<const FULL_LIST: bool>(s: &State, p: Theme, w: f32, h: f32, layer: &mu
                     } else {
                         el().absolute(4., y + 2.).size(size.0 - 8., ROW - 5.)
                     };
-                    let row = cell.radius(8.).role("treeitem").row_index(i + 1);
-                    book_option(row, s, i, p).on_focus_change(|s: &mut State, focused, tx| {
-                        if focused && let Some(id) = tx.focused() {
-                            // Keyboard and accessibility focus follow the same book.
-                            // Pointer selection (including modifier clicks) belongs to pick.
-                            if tx.focus_visible() && s.selected.as_deref() != Some(id) {
-                                s.selected = Some(id.to_owned());
-                                s.pending_details = None;
+                    book_option::<true>(cell.radius(8.), s, i, p).on_focus_change(
+                        |s: &mut State, focused, tx| {
+                            if focused && let Some(id) = tx.focused() {
+                                // Keyboard and accessibility focus follow the same book.
+                                // Pointer selection (including modifier clicks) belongs to pick.
+                                if tx.focus_visible() && s.selected.as_deref() != Some(id) {
+                                    s.selected = Some(id.to_owned());
+                                    s.pending_details = None;
+                                }
+                                tx.scroll_center_unless_visible_in("books", id.to_owned());
                             }
-                            tx.scroll_center_unless_visible_in("books", id.to_owned());
-                        }
-                    })
+                        },
+                    )
                 }));
             let art = col()
                 .key("book-art")
