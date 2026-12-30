@@ -913,7 +913,6 @@ fn book_option(cell: El, s: &State, i: usize, p: Theme) -> El {
     let cell = cell
         .key(id.clone())
         .focusable(true)
-        .role("option")
         .position_in_set(i + 1, s.visible.len())
         .a11y_selected(selected)
         .on_key_preview(move |s: &mut State, e, tx| s.book_key(i, e, tx))
@@ -965,7 +964,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme, visual_only: bool) -> El {
             .gap(12.)
     };
     if !visual_only {
-        cell = book_option(cell, s, i, p);
+        cell = book_option(cell.role("option"), s, i, p);
     }
     let title = label(&b.title, 15., p.ink).font(TextStyle::new(15., 620.));
     let by = label(author(b), 14., p.soft);
@@ -1218,12 +1217,14 @@ fn center<const FULL_LIST: bool>(s: &State, p: Theme, w: f32, h: f32, layer: &mu
             ("List", (w, ROW))
         };
         let list = body
-            .role("listbox")
+            .role(if FULL_LIST { "tree" } else { "listbox" })
             .multiselectable(true)
             .label(format!("{caption}, {view}"));
         if FULL_LIST {
-            // VoiceOver counts AXList children, ignoring AccessKit set sizes. Keep one
-            // interactive option per result, but only build nearby images and text.
+            // On macOS Rune maps listbox options to static text without AXIndex.
+            // A flat outline exposes selectable AXRows with explicit indices. Both
+            // views follow book order, independent of how many covers fit per row.
+            // Only the artwork and text in the nearby viewport need to be rendered.
             let options = list
                 .absolute(0., 0.)
                 .h(size.1 * n.div_ceil(cols) as f32)
@@ -1234,8 +1235,15 @@ fn center<const FULL_LIST: bool>(s: &State, p: Theme, w: f32, h: f32, layer: &mu
                     } else {
                         el().absolute(4., y + 2.).size(size.0 - 8., ROW - 5.)
                     };
-                    book_option(cell.radius(8.), s, i, p).on_focus_change_any(|focused, tx| {
+                    let row = cell.radius(8.).role("treeitem").row_index(i + 1);
+                    book_option(row, s, i, p).on_focus_change(|s: &mut State, focused, tx| {
                         if focused && let Some(id) = tx.focused() {
+                            // Keyboard and accessibility focus follow the same book.
+                            // Pointer selection (including modifier clicks) belongs to pick.
+                            if tx.focus_visible() && s.selected.as_deref() != Some(id) {
+                                s.selected = Some(id.to_owned());
+                                s.pending_details = None;
+                            }
                             tx.scroll_center_unless_visible_in("books", id.to_owned());
                         }
                     })

@@ -344,7 +344,11 @@ mod tests {
     use hanni_desktop::catalog::Catalog;
     use rune::{Env, Mods, PhysicalInput, Runtime};
 
-    fn library_with_books(grid: bool, view: fn(&State, &mut Cx<State>) -> El) -> Runtime<State> {
+    fn library_with_books(
+        count: usize,
+        grid: bool,
+        view: fn(&State, &mut Cx<State>) -> El,
+    ) -> Runtime<State> {
         let mut s = State {
             ready: true,
             grid,
@@ -352,7 +356,7 @@ mod tests {
         };
         let sample = sample_books().remove(0);
         s.replace_books(
-            (0..100)
+            (0..count)
                 .map(|i| {
                     let mut b = sample.clone();
                     b.id = format!("book-{i}");
@@ -371,24 +375,79 @@ mod tests {
     }
 
     #[test]
+    fn macos_library_indexes_follow_focus_and_sorting_with_a_thousand_books() {
+        use rune::{Key, KeyEvent, accesskit::Action};
+        for grid in [false, true] {
+            let mut rt = library_with_books(1000, grid, library_view::<true>);
+            let tree = rt.accessibility_tree();
+            let (_, outline) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == rune::accesskit::Role::Tree)
+                .unwrap();
+            assert_eq!(outline.children().len(), 1000);
+            assert!(outline.is_multiselectable());
+            let check = |rt: &Runtime<State>, id: &str, index| {
+                let tree = rt.accessibility_tree();
+                let (_, book) = tree
+                    .nodes
+                    .iter()
+                    .find(|(key, _)| *key == tree.focus)
+                    .unwrap();
+                assert_eq!(book.author_id(), Some(id));
+                assert_eq!(book.row_index(), Some(index));
+                assert_eq!(book.position_in_set(), Some(index));
+                assert_eq!(book.is_selected(), Some(true));
+                assert_eq!(rt.state.selected.as_deref(), Some(id));
+                assert!(!book.label().unwrap().contains(" of "));
+            };
+            rt.update(|s, tx| s.navigate(0, tx));
+            rt.frame(0.);
+            check(&rt, "book-0", 0);
+            let step = if grid { Key::Right } else { Key::Down };
+            for pos in 1..=4 {
+                rt.key(KeyEvent::from(step.clone()));
+                rt.frame(0.);
+                check(&rt, &format!("book-{pos}"), pos);
+            }
+            assert!(rt.accessibility_action("book-939", Action::Focus, None));
+            for _ in 0..3 {
+                rt.frame(0.1);
+            }
+            check(&rt, "book-939", 939);
+            rt.update(|s, tx| {
+                s.reverse = true;
+                s.refresh();
+                s.navigate(0, tx);
+            });
+            rt.frame(0.);
+            check(&rt, "book-939", 60);
+            rt.update(|s, tx| s.navigate(939, tx));
+            rt.frame(0.);
+            check(&rt, "book-0", 999);
+        }
+    }
+
+    #[test]
     fn macos_exposes_every_selected_book_but_only_draws_nearby_content() {
         use rune::accesskit::{Action, Role};
         for grid in [false, true] {
-            let mut rt = library_with_books(grid, library_view::<true>);
+            let mut rt = library_with_books(100, grid, library_view::<true>);
             rt.update(|s, tx| s.mark_all(tx));
             rt.frame(0.);
             let tree = rt.accessibility_tree();
             let (_, list) = tree
                 .nodes
                 .iter()
-                .find(|(_, n)| n.role() == Role::ListBox)
+                .find(|(_, n)| n.role() == Role::Tree)
                 .unwrap();
             assert_eq!(list.children().len(), 100);
             for (i, id) in list.children().iter().enumerate() {
                 let (_, option) = tree.nodes.iter().find(|(key, _)| key == id).unwrap();
-                assert_eq!(option.role(), Role::ListBoxOption);
+                assert_eq!(option.role(), Role::TreeItem);
                 assert_eq!(option.is_selected(), Some(true));
                 assert_eq!(option.position_in_set(), Some(i));
+                assert_eq!(option.row_index(), Some(i));
                 assert_eq!(option.author_id(), Some(format!("book-{i}").as_str()));
                 assert!(!option.label().unwrap().contains(" of "));
             }
@@ -418,7 +477,7 @@ mod tests {
             let (_, list) = tree
                 .nodes
                 .iter()
-                .find(|(_, n)| n.role() == Role::ListBox)
+                .find(|(_, n)| n.role() == Role::Tree)
                 .unwrap();
             assert_eq!(list.children().len(), 1);
             let (_, only) = tree
@@ -428,6 +487,7 @@ mod tests {
                 .unwrap();
             assert_eq!(only.author_id(), Some("book-3"));
             assert_eq!(only.is_selected(), Some(true));
+            assert_eq!(only.row_index(), Some(0));
             assert!(!only.label().unwrap().contains(" of "));
         }
     }
@@ -435,8 +495,13 @@ mod tests {
     #[test]
     fn library_options_follow_focus_marks_and_filtered_positions() {
         use rune::{Key, KeyEvent, accesskit::Role};
+        let (container, item) = if cfg!(target_os = "macos") {
+            (Role::Tree, Role::TreeItem)
+        } else {
+            (Role::ListBox, Role::ListBoxOption)
+        };
         for grid in [false, true] {
-            let mut rt = library_with_books(grid, library);
+            let mut rt = library_with_books(100, grid, library);
             rt.update(|s, tx| s.navigate(0, tx));
             rt.frame(0.);
             let check = |rt: &mut Runtime<State>, size, id: &str, pos, selected| {
@@ -444,14 +509,14 @@ mod tests {
                 let list = tree
                     .nodes
                     .iter()
-                    .find(|(_, n)| n.role() == Role::ListBox)
+                    .find(|(_, n)| n.role() == container)
                     .unwrap();
                 assert!(list.1.is_multiselectable());
                 assert_eq!(list.1.size_of_set(), Some(size));
                 let (_, book) = tree
                     .nodes
                     .iter()
-                    .find(|(_, n)| n.author_id() == Some(id) && n.role() == Role::ListBoxOption)
+                    .find(|(_, n)| n.author_id() == Some(id) && n.role() == item)
                     .unwrap();
                 assert_eq!(book.position_in_set(), Some(pos));
                 assert_eq!(book.is_selected(), Some(selected));

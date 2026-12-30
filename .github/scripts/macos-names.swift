@@ -14,6 +14,12 @@ func walk(_ element: AXUIElement) {
             print(text)
         }
     }
+    // Read the native index directly from the focused row.
+    if read(element, kAXRoleAttribute) as? String == "AXRow",
+       read(element, kAXFocusedAttribute) as? Bool == true,
+       let index = read(element, "AXIndex") as? NSNumber {
+        print("Focused library row: \(index.intValue)")
+    }
     // A help string can contain the page too. Request actual text from the
     // focused field so that a description alone cannot pass the reader check.
     if read(element, kAXFocusedAttribute) as? Bool == true,
