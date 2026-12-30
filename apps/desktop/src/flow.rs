@@ -354,7 +354,7 @@ impl Flow {
             .filter_map(|i| i["text"].as_str().map(str::trim))
             .filter(|t| !t.is_empty())
             .collect::<Vec<_>>()
-            .join(" ")
+            .join("\n\n")
             .into();
         if let Some(picked) = infos.iter().find(|i| i["selection"].is_array()) {
             for name in ["selection", "boxes"] {
@@ -615,6 +615,7 @@ mod tests {
         let (info, _) = book.ask("scroll", -(H as i64) / 2, json!({"marks": marks}));
         assert_eq!(info["section"], 0);
         assert!(text(&info).contains("first 13") && text(&info).contains("second 1"));
+        assert!(text(&info).contains("\n\nsecond 0"));
         let visible = info["visible"].as_array().unwrap();
         assert_eq!(visible.len(), 1, "{visible:?}");
         assert_eq!((&visible[0][0], &visible[0][3]), (&json!(0), &json!(1)));

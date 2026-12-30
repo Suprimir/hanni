@@ -166,6 +166,7 @@ fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
     q["delta"] = json!(240);
     let (second, _) = command(q.clone());
     assert_eq!(second["section"], 0);
+    assert_eq!(second["pageText"], "");
     let boxes = &second["visible"][0][2];
     assert_eq!(second["visible"][0][3], 1);
     let y = boxes[0][1].as_f64().unwrap() + 4.;
@@ -205,6 +206,7 @@ fn pdf_viewport_tracks_text_across_zoom_and_page_boundaries() {
     q["section"] = json!(1);
     q["style"] = json!([1, 0, 150, 0]);
     let (zoom, pixels) = command(q.clone());
+    assert_eq!(zoom["pageText"].as_str().unwrap().trim(), "Water transport");
     assert!(zoom["visible"][0][2][0][2].as_f64().unwrap() > boxes[0][2].as_f64().unwrap());
     q["marks"] = json!([]);
     assert_ne!(command(q).1, pixels);

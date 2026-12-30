@@ -72,3 +72,10 @@ press 'keystroke "r" using command down'
 wait_for "Chapter one · Page 1 of 1"
 wait_for "A short text that opens in the reader."
 shot 3-reader
+
+press 'key code 98' # F7
+wait_for "Focused text range: Chapter one"
+wait_for "Focused text range: A short text that opens in the reader."
+shot 4-page-text
+press 'key code 53'
+wait_for "Page text"

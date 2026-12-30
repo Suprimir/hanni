@@ -828,6 +828,24 @@ impl State {
     pub fn panel_escape(&mut self, tx: &mut Tx) {
         self.reading_key(&Key::Escape, tx);
     }
+    pub fn toggle_page_text(&mut self, tx: &mut Tx) {
+        let Some(l) = self.layout_mut() else { return };
+        if l.comic || l.tools.dragging {
+            return;
+        }
+        l.text_mode = !l.text_mode;
+        if l.text_mode {
+            l.dismiss();
+            l.clear_selection();
+            l.motion = None;
+            l.page_text.set_caret(0);
+            tx.focus("page-text", true);
+        } else {
+            tx.focus("book-page", true);
+        }
+        tx.instant();
+    }
+
     pub fn reading_key(&mut self, key: &Key, tx: &mut Tx) -> bool {
         let Some(r) = &self.reader else { return false };
         if r.awaiting_first_page() {
@@ -847,7 +865,37 @@ impl State {
                 && (tx.focused() == Some("book-page")
                     || r.layout.as_ref().is_some_and(|l| l.tools.popup));
         if let Some(l) = self.layout_mut() {
+            if l.text_mode {
+                match key {
+                    Key::Escape | Key::Function(7) => self.toggle_page_text(tx),
+                    Key::Function(8) => {
+                        let (previous, next) = l.around();
+                        if tx.mods().shift {
+                            if previous {
+                                self.turn(-1, tx)
+                            } else {
+                                tx.announce("Start of book", LiveRegion::Polite);
+                            }
+                        } else if next {
+                            self.turn(1, tx);
+                        } else {
+                            tx.announce("End of book", LiveRegion::Polite);
+                        }
+                    }
+                    // Leave the arrows, selection and copy to the read-only field.
+                    _ => return false,
+                }
+                return true;
+            }
             match key {
+                Key::Function(7)
+                    if panel == Panel::Text
+                        && !l.comic
+                        && l.address.is_none()
+                        && !l.tools.popup =>
+                {
+                    self.toggle_page_text(tx)
+                }
                 Key::Escape if l.tools.popup || l.address.is_some() => {
                     self.close_page_menu(tx);
                 }

@@ -571,6 +571,7 @@ impl<'a> View<'a> {
             "visible": visible,
             "blank": blank,
             "links": links,
+            "pageText": self.layers[0].words.page_text(),
             "text": text.chars().take(12_000).collect::<String>(),
             "boxes": [],
         });

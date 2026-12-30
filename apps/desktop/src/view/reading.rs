@@ -373,7 +373,90 @@ pub(super) fn opening(p: Theme, reader: Option<El>) -> El {
         .child(message)
 }
 
+/// A real read-only field gives assistive technology text ranges, a caret and
+/// selection. Keep the existing renderer's viewport while reading its text.
+fn page_text(l: &crate::publisher::Layout, p: Theme, width: f32) -> El {
+    let (previous, next) = l.around();
+    let mut controls = row()
+        .w_full()
+        .h(52.)
+        .px(10.)
+        .gap(6.)
+        .center_y()
+        .child(
+            action("close-page-text", "Back", p, State::toggle_page_text)
+                .help("Return to the page · Escape or F7"),
+        )
+        .child(
+            label(l.page_label(), 14., p.soft)
+                .min_w(0.)
+                .grow(1.)
+                .shrink(),
+        );
+    if previous {
+        controls = controls.child(
+            action("text-previous", "Previous", p, |s, tx| s.turn(-1, tx))
+                .help("Previous page · Shift+F8"),
+        );
+    }
+    if next {
+        controls = controls
+            .child(action("text-next", "Next", p, |s, tx| s.turn(1, tx)).help("Next page · F8"));
+    }
+    let name = format!("Page text · {}", l.page_label());
+    let body = if l.page_text.text.trim().is_empty() {
+        label("No text is available on this page.", 18., p.ink)
+            .key("page-text")
+            .focusable(true)
+            .focus_ring(2., 2., p.focus)
+    } else {
+        rune::text_input(&l.page_text, TextStyle::new(20., 400.))
+            .key("page-text")
+            .label(name)
+            .help(
+                "Read and select text. F8 for next page, Shift+F8 for previous, Escape to return.",
+            )
+            .read_only(true)
+            // The default field handler would blur on Escape before the reader sees it.
+            .on_key_preview(|s: &mut State, e, tx| {
+                e.key == rune::Key::Escape && s.reading_key(&e.key, tx)
+            })
+            .wrap_anywhere()
+            .color(p.ink)
+            .focus_ring(2., 6., p.focus)
+            .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().page_text)
+    };
+    col()
+        .w_full()
+        .h_full()
+        .fill(p.paper)
+        .child(controls)
+        .child(el().h(1.).fill(p.line))
+        .child(
+            col()
+                .key("page-text-scroll")
+                .grow(1.)
+                .min_h(0.)
+                .w_full()
+                .scroll(ScrollSpec {
+                    stick_bottom: false,
+                })
+                .child(
+                    row()
+                        .w_full()
+                        .justify_center()
+                        .py(22.)
+                        .child(body.w((width - 48.).clamp(100., 760.))),
+                ),
+        )
+}
+
 pub(super) fn view(s: &State, r: &Reader, p: Theme, width: f32, height: f32) -> El {
+    if let Some(l) = &r.layout
+        && l.text_mode
+    {
+        return below_titlebar(s, p, page_text(l, p, width));
+    }
     if let Some(l) = &r.layout
         && l.full
         && r.panel == Panel::Text
@@ -978,6 +1061,12 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             .center()
             .child(label(caption, 14., p.soft).min_w(0.).shrink()),
     );
+    if !l.comic && !writing && width >= 400. {
+        footer = footer.child(
+            action("show-page-text", "Page text", p, State::toggle_page_text)
+                .help("Read, select and copy page text · F7"),
+        );
+    }
     if at_end {
         footer = footer.child(primary("finish-reading", "Done", p, State::reading_back));
     } else if !l.rtl() || vertical {

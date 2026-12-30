@@ -102,6 +102,8 @@ pub struct Layout {
     /// Point of the progress bar under the pointer, from 0 to 1.
     pub seek: Option<f32>,
     pub text: String,
+    pub text_mode: bool,
+    pub page_text: rune::TextEdit,
     pub page: usize,
     pub count: usize,
     pub full: bool,
@@ -161,6 +163,8 @@ impl Layout {
             edge: None,
             seek: None,
             text: String::new(),
+            text_mode: false,
+            page_text: Default::default(),
             page: 1,
             count: 1,
             full: false,
@@ -245,6 +249,14 @@ impl Layout {
             self.section()
         }
     }
+    fn update_page_text(&mut self, info: &Value) {
+        self.text = info["text"].as_str().unwrap_or_default().into();
+        // A PDF viewport can span pages or show only a few words at high zoom.
+        let content = info["pageText"].as_str().unwrap_or(&self.text);
+        self.page_text = rune::TextEdit::new(content);
+        self.page_text.set_caret(0);
+    }
+
     pub fn page_label(&self) -> String {
         if self.last_displayed() > self.section() {
             return format!(
@@ -769,12 +781,15 @@ fn render_frames(
                     l.frame = [w, h];
                     l.backdrop = backdrop;
                     let before = l.motion.take();
-                    l.motion = motion.filter(|_| !s.reduce_motion).map(|mut motion| {
-                        if let Some(before) = before {
-                            motion.follow(&before, tx.clock())
-                        }
+                    l.motion =
                         motion
-                    });
+                            .filter(|_| !s.reduce_motion && !l.text_mode)
+                            .map(|mut motion| {
+                                if let Some(before) = before {
+                                    motion.follow(&before, tx.clock())
+                                }
+                                motion
+                            });
                     l.displayed = l.pos;
                     if matches!(r.error, Some(PAGE_ERROR | crate::links::ADDRESS_ERROR))
                         && msg["op"] != "layout"
@@ -899,7 +914,7 @@ fn render_frames(
                             }
                         }
                     }
-                    l.text = info["text"].as_str().unwrap_or_default().into();
+                    l.update_page_text(&info);
                     if l.pending.is_none() {
                         if let Some(jobs) = &s.jobs {
                             let _ = jobs.send(Job::Read(Request::SaveLayout(
@@ -908,7 +923,11 @@ fn render_frames(
                                 (!l.fixed).then_some(l.shift),
                             )));
                         }
-                        if r.panel == Panel::Text
+                        if l.text_mode {
+                            tx.scroll_to_y("page-text-scroll", 0.);
+                            tx.focus("page-text", true);
+                            tx.announce(l.page_label(), LiveRegion::Polite);
+                        } else if r.panel == Panel::Text
                             && !l.tools.popup
                             && msg["op"] != "scroll"
                             && msg["op"] != "pan"
@@ -1003,6 +1022,146 @@ mod tests {
         let (send, frames) = mpsc::channel();
         reader.layout = Some(Layout::new(&mut book, send));
         (reader, frames)
+    }
+
+    #[test]
+    fn page_text_exposes_ranges_and_keeps_selection_separate_from_turns() {
+        use rune::{Key, KeyEvent, Mods};
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        l.update_page_text(&json!({"text": "Ñandú by the river.\nNext paragraph."}));
+        let state = State {
+            reader: Some(reader),
+            ..Default::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (900., 700.),
+            Env::new(false, 1.),
+        );
+        ui.set_key_platform(rune::KeyPlatform::Mac);
+        ui.on_key = Some(|s, e, tx| s.reading_key(&e.key, tx));
+        ui.frame(0.);
+        ui.frame(0.);
+        ui.update(|s, _| {
+            let l = s.layout_mut().unwrap();
+            (l.busy, l.pending, l.frame) = (false, None, l.size);
+        });
+        frames.try_iter().count();
+        ui.key(KeyEvent::from(Key::Function(7)));
+        ui.frame(0.);
+        ui.frame(0.);
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("page-text")));
+        let tree = ui.accessibility_tree();
+        let runs: String = tree
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == rune::accesskit::Role::TextRun)
+            .filter_map(|(_, n)| n.value())
+            .collect();
+        assert!(
+            runs.contains("Ñandú by the river.") && runs.contains("Next paragraph."),
+            "{runs:?}"
+        );
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, n)| n.is_read_only() && n.text_selection().is_some())
+        );
+        ui.key(KeyEvent {
+            key: Key::Right,
+            mods: Mods {
+                shift: true,
+                ..Default::default()
+            },
+        });
+        ui.frame(0.);
+        assert_eq!(ui.state.layout_mut().unwrap().page_text.selected(), "Ñ");
+        ui.key(KeyEvent {
+            key: Key::Command('c'),
+            mods: Mods {
+                logo: true,
+                ..Default::default()
+            },
+        });
+        ui.frame(0.);
+        assert_eq!(ui.take_copy_request().as_deref(), Some("Ñ"));
+        ui.key(KeyEvent::from(Key::Delete));
+        ui.frame(0.);
+        assert!(
+            ui.state
+                .layout_mut()
+                .unwrap()
+                .page_text
+                .text
+                .starts_with("Ñandú")
+        );
+        // A screen reader can address a word on the next line directly.
+        use rune::accesskit::{Action, ActionData, TextPosition, TextSelection};
+        let tree = ui.accessibility_tree();
+        let (node, line) = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| {
+                n.role() == rune::accesskit::Role::TextRun
+                    && n.value().is_some_and(|v| v.starts_with("Next"))
+            })
+            .unwrap();
+        assert!(line.word_starts().contains(&5));
+        let at = |character_index| TextPosition {
+            node: *node,
+            character_index,
+        };
+        assert!(ui.accessibility_action(
+            "page-text",
+            Action::SetTextSelection,
+            Some(ActionData::SetTextSelection(TextSelection {
+                anchor: at(0),
+                focus: at(4)
+            }))
+        ));
+        ui.frame(0.);
+        assert_eq!(ui.state.layout_mut().unwrap().page_text.selected(), "Next");
+        assert!(frames.try_recv().is_err());
+        ui.key(KeyEvent::from(Key::Function(8)));
+        ui.frame(0.);
+        assert_eq!(frames.try_recv().unwrap()["op"], "turn");
+        ui.update(|s, _| {
+            s.layout_mut()
+                .unwrap()
+                .update_page_text(&json!({"text":"Next page"}))
+        });
+        ui.frame(0.);
+        assert_eq!(ui.state.layout_mut().unwrap().page_text.focus, 0);
+        assert!(
+            ui.accessibility_tree()
+                .nodes
+                .iter()
+                .any(|(_, n)| n.value() == Some("Next page"))
+        );
+        ui.key(KeyEvent::from(Key::Escape));
+        ui.frame(0.);
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("book-page")));
+        ui.update(|s, _| {
+            s.layout_mut()
+                .unwrap()
+                .update_page_text(&json!({"text":"Next page", "pageText":""}))
+        });
+        ui.frame(0.);
+        ui.click("show-page-text");
+        ui.frame(0.);
+        assert!(ui.state.layout_mut().unwrap().page_text.text.is_empty());
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("page-text")));
+        assert!(
+            ui.accessibility_json()
+                .to_string()
+                .contains("No text is available")
+        );
+        ui.click("close-page-text");
+        ui.frame(0.);
+        assert!(ui.find("book-page").is_some());
     }
 
     #[test]
