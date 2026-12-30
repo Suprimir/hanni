@@ -1,4 +1,4 @@
-//! The links of a PDF page. One to the web opens only after the reader sees its address.
+//! Links in the reader. One to the web opens only after the reader sees its address.
 use crate::{State, publisher::Layout};
 use rune::{LiveRegion, Tx};
 
@@ -18,6 +18,10 @@ pub struct Link {
 pub enum Target {
     /// A page and a point in fractions of it.
     Place(usize, f32, f32),
+    Chapter {
+        chapter: String,
+        part: String,
+    },
     Address(String),
 }
 
@@ -25,6 +29,13 @@ impl Link {
     pub fn hint(&self) -> String {
         match &self.target {
             Target::Place(page, ..) => format!("Page {}", page + 1),
+            Target::Chapter { chapter, part } => {
+                if part.is_empty() {
+                    chapter.clone()
+                } else {
+                    format!("{chapter}#{part}")
+                }
+            }
             Target::Address(address) => short(&Address::new(address).url),
         }
     }
@@ -122,6 +133,15 @@ impl State {
                 tx.focus("book-page", true);
             }
             Target::Place(..) => {}
+            Target::Chapter {
+                ref chapter,
+                ref part,
+            } => {
+                if let Some(index) = l.sections.iter().position(|s| s.0 == *chapter) {
+                    l.follow_chapter(index, part.clone());
+                    tx.focus("book-page", true);
+                }
+            }
             Target::Address(ref address) => {
                 let mut address = Address::new(address);
                 address.y = link.boxes.first().map_or(0., |b| b[1]);

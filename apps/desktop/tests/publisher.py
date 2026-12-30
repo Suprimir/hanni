@@ -34,6 +34,29 @@ def viewport(process, op="layout", anchor=0, pages=1, original=0, delta=0,
     return report, image
 
 
+def check_links(command):
+    limit(30)
+    header = dict(count=2, sections=[["book.xhtml", "", "First"], ["next.xhtml", "", "Next"]])
+    doc = ('<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+           '<p><a href="next.xhtml">Go to B</a> <a href="https://example.org">Example</a></p>'
+           '<p><a href="file:///tmp/private">Local file</a></p></body></html>')
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        proc.stdin.write(frame(json.dumps(header).encode()))
+        for name, _, _ in header["sections"]:
+            proc.stdin.write(frame(name.encode()) + frame(doc.encode()))
+        for pages in (0, 1):
+            for original in (0, 1):
+                page, _ = viewport(proc, pages=pages, original=original)
+                internal, external = page["links"]
+                assert internal["target"] == {"chapter": "next.xhtml", "part": ""}
+                assert internal["text"] == "Go to B", internal
+                assert external["target"] == "https://example.org"
+                assert external["text"] == "Example", external
+        proc.stdin.close()
+        assert proc.wait(timeout=5) == 0
+    limit(0)
+
+
 def check_layout(command):
     limit(30)
     paragraphs = "".join(
@@ -53,12 +76,15 @@ def check_layout(command):
             page, recolored = viewport(proc, theme=theme)
             assert recolored[:3] == bytes.fromhex(rgb)
             assert page["text"] == first["text"]
-        assert first["links"][0][-1] == "s40"
+        link = first["links"][0]
+        assert link["target"] == {"chapter": "book.xhtml", "part": "s40"}, link
+        assert link["text"] == "Go to second half", link
         assert first["page"] == 1 and first["count"] > 2
         offsets = [word[0] for word in first["words"]]
         assert len(offsets) > 20 and offsets == sorted(set(offsets))
         assert all(w > 0 and h > 0 for _, _, _, w, h in first["words"])
-        x, y, right, bottom = first["links"][0][:4]
+        x, y, w, h = link["boxes"][0]
+        right, bottom = x + w, y + h
         points = [x+1, y+4, right-1, bottom-4]
         short, _ = viewport(proc, "preview", pick=[x+1, y+4, x+12, y+4])
         preview, _ = viewport(proc, "preview", pick=points)
@@ -98,8 +124,7 @@ def check_layout(command):
                                      marks=[[a, b, color]])
             assert bytes.fromhex(rgb + "ff") in image, color
             assert quote in marked["text"]
-            left, top, right, bottom = marked["links"][0][:4]
-            box = [left, top, right-left, bottom-top]
+            box = marked["links"][0]["boxes"][0]
             assert marked["visible"] == [[a, b, [box]]]
         transient, _ = viewport(proc, marks=[[a, b, 5]])
         assert not transient["visible"]
@@ -219,5 +244,6 @@ def check_place(command):
     limit(0)
 
 
+check_links(sys.argv[1:])
 check_layout(sys.argv[1:])
 check_place(sys.argv[1:])

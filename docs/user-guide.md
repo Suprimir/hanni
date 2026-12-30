@@ -367,8 +367,10 @@ file keeps its own reading position and notes.
 - Click or drag the **progress bar** under the page to go to another part of the
   book. The label shows where it leads; **Back** or Backspace returns.
 - **Contents** (Ctrl+T) jumps to a section. Ctrl+[ and Ctrl+] step through
-  the contents, Home and End reach the book boundaries. Follow a link to
-  another spine location and use Back or Backspace to return.
+  the contents, Home and End reach the book boundaries.
+- From the page, use Shift+Tab to reach EPUB links and Return to follow one.
+  On macOS, enable Keyboard Navigation before starting Hanni. Back or Backspace
+  returns from an internal link. Hanni asks before opening a web or email link.
 - Press **⌃⌘F** on macOS or **F11** elsewhere to hide the controls and enter
   full screen. Escape or a center tap exits full screen. Escape closes a panel, then returns to the library.
   `HANNI_REDUCE_MOTION=1` suppresses page transitions.

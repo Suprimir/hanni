@@ -1,7 +1,7 @@
-//! The links of a PDF page, and the question before one opens the browser.
+//! The links of a reader page, and the question before one opens the browser.
 use super::*;
 use crate::{
-    links::{Address, Link, short},
+    links::{Address, Link, Target, short},
     publisher::Layout,
 };
 
@@ -26,6 +26,8 @@ pub(super) fn targets(l: &Layout) -> impl Iterator<Item = El> {
                 .role("link")
                 .label(if link.text.is_empty() {
                     hint
+                } else if matches!(link.target, Target::Chapter { .. }) {
+                    link.text.clone()
                 } else {
                     format!("{} · {hint}", link.text)
                 })
