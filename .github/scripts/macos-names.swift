@@ -24,7 +24,9 @@ func walk(_ element: AXUIElement) {
            AXUIElementCopyParameterizedAttributeValue(
                element, kAXStringForRangeParameterizedAttribute as CFString, request, &value
            ) == .success, let text = value as? String {
-            print("Focused text range: " + text)
+            for line in text.split(whereSeparator: { $0.isNewline }) {
+                print("Focused text range: " + String(line))
+            }
         }
     }
     for child in read(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
