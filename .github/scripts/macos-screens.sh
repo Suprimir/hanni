@@ -46,6 +46,9 @@ shot() {
 }
 
 swiftc -o "$work/names-tool" "$(dirname "$0")/macos-names.swift"
+# Keep the reader sample first in title order and give it a second row for AXIndex.
+echo "Another book for keyboard navigation." > "$work/Zebra.txt"
+"$app/Contents/MacOS/hanni-convert" --library "$work/library" import "$work/Zebra.txt"
 cat > "$work/sample.html" <<'H'
 <!doctype html><html lang="en"><head><title>Sample book</title></head>
 <body><h1>Chapter one</h1><p>A short text that opens in the reader.</p></body></html>
@@ -60,6 +63,13 @@ shot 0-import-review
 press 'key code 53'
 wait_for "+ Add books"
 shot 1-library
+
+# With two books, Down and Up reach the last and first book in either view.
+press 'key code 53'
+press 'key code 125'
+wait_for "Focused library row: 1, 2 of 2"
+press 'key code 126'
+wait_for "Focused library row: 0, 1 of 2"
 
 press 'keystroke "g" using command down'
 wait_for "Output format: EPUB"

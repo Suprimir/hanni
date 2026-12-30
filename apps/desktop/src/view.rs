@@ -893,7 +893,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
     }
     pane.child(body)
 }
-fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
+fn book_option<const OUTLINE: bool>(cell: El, s: &State, i: usize, p: Theme) -> El {
     let b = &s.books[s.visible[i]];
     let id = b.id.clone();
     let selected = if s.marked.is_empty() {
@@ -909,33 +909,26 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     let indicator = String::new();
-    let context_id = id.clone();
-    let mut cell = if s.grid {
-        col()
-            .size(w, tile_height(w))
-            .padding(TILE)
-            .radius(8.)
-            .gap(4.)
+    let position = i + 1;
+    let total = s.visible.len();
+    let favorite = if b.favorite { ", favorite" } else { "" };
+    let mut name = format!("{}, {}{favorite}{indicator}", b.title, author(b));
+    let cell = if OUTLINE {
+        // VoiceOver reads the outline row's title but skips its native AXIndex.
+        use std::fmt::Write;
+        write!(name, ", {position} of {total}").unwrap();
+        cell.role("treeitem").row_index(position)
     } else {
-        row()
-            .w_full()
-            .h(ROW - 5.)
-            .px(TILE - 4.)
-            .radius(8.)
-            .center_y()
-            .gap(12.)
+        cell.role("option")
     };
-    cell = cell
+    let context_id = id.clone();
+    let cell = cell
         .key(id.clone())
         .focusable(true)
-        .role("button")
-        .label(format!(
-            "{}, {}{}{}{indicator}",
-            b.title,
-            author(b),
-            if selected { ", selected" } else { "" },
-            if b.favorite { ", favorite" } else { "" }
-        ))
+        .position_in_set(position, total)
+        .a11y_selected(selected)
+        .on_key_preview(move |s: &mut State, e, tx| s.book_key(i, e, tx))
+        .label(name)
         .press_on_return()
         .focus_ring(2., -2., p.focus)
         .hover(p.pane)
@@ -954,7 +947,31 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
             }
         });
     if selected {
-        cell = cell.fill(p.selected).hover(p.selected)
+        cell.fill(p.selected).hover(p.selected)
+    } else {
+        cell
+    }
+}
+
+fn item(s: &State, i: usize, w: f32, p: Theme, visual_only: bool) -> El {
+    let b = &s.books[s.visible[i]];
+    let mut cell = if s.grid {
+        col()
+            .size(w, tile_height(w))
+            .padding(TILE)
+            .radius(8.)
+            .gap(4.)
+    } else {
+        row()
+            .w_full()
+            .h(ROW - 5.)
+            .px(TILE - 4.)
+            .radius(8.)
+            .center_y()
+            .gap(12.)
+    };
+    if !visual_only {
+        cell = book_option::<false>(cell, s, i, p);
     }
     let title = label(&b.title, 15., p.ink).font(TextStyle::new(15., 620.));
     let by = label(author(b), 14., p.soft);
@@ -1051,7 +1068,7 @@ impl Columns {
         }
     }
 }
-fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
+fn center<const FULL_LIST: bool>(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
     let caption = if s.filter == Filter::All && !s.search.text.is_empty() {
         s.shelves
             .iter()
@@ -1109,7 +1126,8 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
             s.grid = grid;
             s.keep_home();
             s.navigate(0, tx)
-        });
+        })
+        .a11y_selected(grid == s.grid);
         if grid == s.grid {
             btn = btn.fill(p.selected)
         }
@@ -1199,12 +1217,60 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
     viewport = viewport.child(if n == 0 {
         body.padding(32.)
             .child(text(home::empty(s).to_owned()).color(p.soft))
-    } else if s.grid {
-        body.virtual_grid(n, (cw, tile_height(cw)), key, move |s: &State, i| {
-            item(s, i, cw, p)
-        })
     } else {
-        body.virtual_grid(n, (w, ROW), key, move |s: &State, i| item(s, i, w, p))
+        let (view, size) = if s.grid {
+            ("Covers", (cw, tile_height(cw)))
+        } else {
+            ("List", (w, ROW))
+        };
+        let list = body
+            .role(if FULL_LIST { "tree" } else { "listbox" })
+            .multiselectable(true)
+            .label(format!("{caption}, {view}"));
+        if FULL_LIST {
+            // On macOS Rune maps listbox options to static text without AXIndex.
+            // A flat outline exposes selectable AXRows with explicit indices. Both
+            // views follow book order, independent of how many covers fit per row.
+            // Only the artwork and text in the nearby viewport need to be rendered.
+            let options = list
+                .absolute(0., 0.)
+                .h(size.1 * n.div_ceil(cols) as f32)
+                .children((0..n).map(|i| {
+                    let (x, y) = ((i % cols) as f32 * size.0, (i / cols) as f32 * size.1);
+                    let cell = if s.grid {
+                        el().absolute(x, y).size(size.0, size.1)
+                    } else {
+                        el().absolute(4., y + 2.).size(size.0 - 8., ROW - 5.)
+                    };
+                    book_option::<true>(cell.radius(8.), s, i, p).on_focus_change(
+                        |s: &mut State, focused, tx| {
+                            if focused && let Some(id) = tx.focused() {
+                                // Keyboard and accessibility focus follow the same book.
+                                // Pointer selection (including modifier clicks) belongs to pick.
+                                if tx.focus_visible() && s.selected.as_deref() != Some(id) {
+                                    s.selected = Some(id.to_owned());
+                                    s.pending_details = None;
+                                }
+                                tx.scroll_center_unless_visible_in("books", id.to_owned());
+                            }
+                        },
+                    )
+                }));
+            let art = col()
+                .key("book-art")
+                .w_full()
+                .inert()
+                .a11y_hidden()
+                .virtual_grid_cols(cols)
+                .virtual_grid(n, size, key, move |s: &State, i| {
+                    item(s, i, size.0, p, true)
+                });
+            col().w_full().child(options).child(art)
+        } else {
+            list.virtual_grid(n, size, key, move |s: &State, i| {
+                item(s, i, size.0, p, false)
+            })
+        }
     });
     middle.child(viewport)
 }
@@ -2107,6 +2173,10 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
     )
 }
 pub fn library(s: &State, cx: &mut Cx<State>) -> El {
+    library_view::<{ cfg!(target_os = "macos") }>(s, cx)
+}
+
+fn library_view<const FULL_LIST: bool>(s: &State, cx: &mut Cx<State>) -> El {
     if s.reduce_motion {
         cx.reduced_motion(true)
     }
@@ -2216,7 +2286,13 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     } else if compact && s.inspect {
         content = content.child(details(s, p, width, &mut layer))
     } else {
-        content = content.child(center(s, p, width - rail - pane, height, &mut layer));
+        content = content.child(center::<FULL_LIST>(
+            s,
+            p,
+            width - rail - pane,
+            height,
+            &mut layer,
+        ));
         if pane > 0. {
             content = content.child(details(s, p, pane, &mut layer))
         }

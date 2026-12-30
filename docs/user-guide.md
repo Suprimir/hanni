@@ -57,7 +57,8 @@ build with the untouched backup. Imports from schemas 1 and 2 have no recorded s
    An exact match skips page processing. For a new comic, the library reuses
    the cover decoded during review.
 2. Search by title or author with **Ctrl+F**. Press **Enter** to focus the
-   selection and **↑/↓** to move between rows. Switch between **List** and
+   selection and **↑/↓** to move between rows. In **Covers**, use **←/→** to
+   move one book at a time. Switch between **List** and
    **Covers**, use **Details** to hide or show the right pane, or select a
    book in a narrow window to open its details. **Esc** returns to the list.
    The button beside **List** sorts the books. Select a section name in the
@@ -117,7 +118,11 @@ position stored by the reader. Without one, a book you have opened shows as
 Use the heart next to the stars to add or remove a favorite before saving.
 ISBN-10 is checked and stored as ISBN-13. A volume needs a series.
 
-To change several books at once, select them first. Hold **Ctrl** and
+To change several books at once, focus a book and press **Space** to mark it.
+Move with the arrow keys and press **Space** to add or remove individual books.
+**Shift+Space** selects the range from the last book you toggled to the focused book.
+
+With the mouse, hold **Ctrl** and
 click each book, or right-click one and choose **Select**. **Shift** and a click selects every book up to
 that one, and **Ctrl+A** all the ones shown. From then on a click adds a book or
 takes it out. A bar above the books says how many are selected and has
