@@ -344,32 +344,99 @@ mod tests {
     use hanni_desktop::catalog::Catalog;
     use rune::{Env, Mods, PhysicalInput, Runtime};
 
+    fn library_with_books(grid: bool, view: fn(&State, &mut Cx<State>) -> El) -> Runtime<State> {
+        let mut s = State {
+            ready: true,
+            grid,
+            ..Default::default()
+        };
+        let sample = sample_books().remove(0);
+        s.replace_books(
+            (0..100)
+                .map(|i| {
+                    let mut b = sample.clone();
+                    b.id = format!("book-{i}");
+                    b.title = format!("Book {i:02}");
+                    b.favorite = i == 3;
+                    b
+                })
+                .collect(),
+        );
+        s.refresh();
+        let mut rt = Runtime::new(s, view, (1200., 800.), Env::new(false, 1.));
+        for _ in 0..3 {
+            rt.frame(0.1);
+        }
+        rt
+    }
+
+    #[test]
+    fn macos_exposes_every_selected_book_but_only_draws_nearby_content() {
+        use rune::accesskit::{Action, Role};
+        for grid in [false, true] {
+            let mut rt = library_with_books(grid, library_view::<true>);
+            rt.update(|s, tx| s.mark_all(tx));
+            rt.frame(0.);
+            let tree = rt.accessibility_tree();
+            let (_, list) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::ListBox)
+                .unwrap();
+            assert_eq!(list.children().len(), 100);
+            for (i, id) in list.children().iter().enumerate() {
+                let (_, option) = tree.nodes.iter().find(|(key, _)| key == id).unwrap();
+                assert_eq!(option.role(), Role::ListBoxOption);
+                assert_eq!(option.is_selected(), Some(true));
+                assert_eq!(option.position_in_set(), Some(i));
+                assert_eq!(option.author_id(), Some(format!("book-{i}").as_str()));
+                assert!(!option.label().unwrap().contains(" of "));
+            }
+            assert!(rt.presented("tick-book-0").is_some());
+            assert!(rt.presented("tick-book-99").is_none());
+            assert!(rt.accessibility_action("book-99", Action::Focus, None));
+            for _ in 0..10 {
+                rt.frame(0.1);
+            }
+            assert_eq!(rt.presented_focus_key(), Some("book-99"));
+            let [x, y, w, h] = rt.presented("book-99").unwrap().0;
+            let [tx, ty, _, _] = rt.presented("tick-book-99").unwrap().0;
+            assert!((x..x + w).contains(&tx) && (y..y + h).contains(&ty));
+            assert!(rt.presented("tick-book-0").is_none());
+            click(&mut rt, "book-99", Mods::NONE, false);
+            assert_eq!(rt.state.marked.len(), 99);
+            assert!(!rt.state.marked.contains("book-99"));
+            assert!(rt.accessibility_action("book-99", Action::Click, None));
+            rt.frame(0.);
+            assert!(rt.state.marked.contains("book-99"));
+            rt.update(|s, _| {
+                s.filter = Filter::Favorites;
+                s.refresh();
+            });
+            rt.frame(0.);
+            let tree = rt.accessibility_tree();
+            let (_, list) = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::ListBox)
+                .unwrap();
+            assert_eq!(list.children().len(), 1);
+            let (_, only) = tree
+                .nodes
+                .iter()
+                .find(|(id, _)| id == &list.children()[0])
+                .unwrap();
+            assert_eq!(only.author_id(), Some("book-3"));
+            assert_eq!(only.is_selected(), Some(true));
+            assert!(!only.label().unwrap().contains(" of "));
+        }
+    }
+
     #[test]
     fn library_options_follow_focus_marks_and_filtered_positions() {
         use rune::{Key, KeyEvent, accesskit::Role};
         for grid in [false, true] {
-            let mut s = State {
-                ready: true,
-                grid,
-                ..Default::default()
-            };
-            let sample = sample_books().remove(0);
-            s.replace_books(
-                (0..100)
-                    .map(|i| {
-                        let mut b = sample.clone();
-                        b.id = format!("book-{i}");
-                        b.title = format!("Book {i:02}");
-                        b.favorite = i == 3;
-                        b
-                    })
-                    .collect(),
-            );
-            s.refresh();
-            let mut rt = Runtime::new(s, library, (1200., 800.), Env::new(false, 1.));
-            for _ in 0..3 {
-                rt.frame(0.1);
-            }
+            let mut rt = library_with_books(grid, library);
             rt.update(|s, tx| s.navigate(0, tx));
             rt.frame(0.);
             let check = |rt: &mut Runtime<State>, size, id: &str, pos, selected| {
@@ -389,13 +456,7 @@ mod tests {
                 assert_eq!(book.position_in_set(), Some(pos));
                 assert_eq!(book.is_selected(), Some(selected));
                 assert!(!book.label().unwrap().contains("selected"));
-                if cfg!(target_os = "macos") {
-                    assert!(
-                        book.label()
-                            .unwrap()
-                            .ends_with(&format!("{} of {size}", pos + 1))
-                    );
-                }
+                assert!(!book.label().unwrap().contains(" of "));
             };
             check(&mut rt, 100, "book-0", 0, true);
             let step = || if grid { Key::Right } else { Key::Down };

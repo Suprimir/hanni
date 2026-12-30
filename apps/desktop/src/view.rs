@@ -893,7 +893,7 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
     }
     pane.child(body)
 }
-fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
+fn book_option(cell: El, s: &State, i: usize, p: Theme) -> El {
     let b = &s.books[s.visible[i]];
     let id = b.id.clone();
     let selected = if s.marked.is_empty() {
@@ -909,29 +909,8 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
     };
     #[cfg(not(any(target_os = "linux", windows)))]
     let indicator = String::new();
-    // The macOS adapter does not expose AccessKit set positions to VoiceOver.
-    let position = if cfg!(target_os = "macos") {
-        format!(", {} of {}", i + 1, s.visible.len())
-    } else {
-        String::new()
-    };
     let context_id = id.clone();
-    let mut cell = if s.grid {
-        col()
-            .size(w, tile_height(w))
-            .padding(TILE)
-            .radius(8.)
-            .gap(4.)
-    } else {
-        row()
-            .w_full()
-            .h(ROW - 5.)
-            .px(TILE - 4.)
-            .radius(8.)
-            .center_y()
-            .gap(12.)
-    };
-    cell = cell
+    let cell = cell
         .key(id.clone())
         .focusable(true)
         .role("option")
@@ -939,7 +918,7 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
         .a11y_selected(selected)
         .on_key_preview(move |s: &mut State, e, tx| s.book_key(i, e, tx))
         .label(format!(
-            "{}, {}{}{indicator}{position}",
+            "{}, {}{}{indicator}",
             b.title,
             author(b),
             if b.favorite { ", favorite" } else { "" }
@@ -962,7 +941,31 @@ fn item(s: &State, i: usize, w: f32, p: Theme) -> El {
             }
         });
     if selected {
-        cell = cell.fill(p.selected).hover(p.selected)
+        cell.fill(p.selected).hover(p.selected)
+    } else {
+        cell
+    }
+}
+
+fn item(s: &State, i: usize, w: f32, p: Theme, visual_only: bool) -> El {
+    let b = &s.books[s.visible[i]];
+    let mut cell = if s.grid {
+        col()
+            .size(w, tile_height(w))
+            .padding(TILE)
+            .radius(8.)
+            .gap(4.)
+    } else {
+        row()
+            .w_full()
+            .h(ROW - 5.)
+            .px(TILE - 4.)
+            .radius(8.)
+            .center_y()
+            .gap(12.)
+    };
+    if !visual_only {
+        cell = book_option(cell, s, i, p);
     }
     let title = label(&b.title, 15., p.ink).font(TextStyle::new(15., 620.));
     let by = label(author(b), 14., p.soft);
@@ -1059,7 +1062,7 @@ impl Columns {
         }
     }
 }
-fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
+fn center<const FULL_LIST: bool>(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
     let caption = if s.filter == Filter::All && !s.search.text.is_empty() {
         s.shelves
             .iter()
@@ -1214,10 +1217,44 @@ fn center(s: &State, p: Theme, w: f32, h: f32, layer: &mut Vec<El>) -> El {
         } else {
             ("List", (w, ROW))
         };
-        body.role("listbox")
+        let list = body
+            .role("listbox")
             .multiselectable(true)
-            .label(format!("{caption}, {view}"))
-            .virtual_grid(n, size, key, move |s: &State, i| item(s, i, size.0, p))
+            .label(format!("{caption}, {view}"));
+        if FULL_LIST {
+            // VoiceOver counts AXList children, ignoring AccessKit set sizes. Keep one
+            // interactive option per result, but only build nearby images and text.
+            let options = list
+                .absolute(0., 0.)
+                .h(size.1 * n.div_ceil(cols) as f32)
+                .children((0..n).map(|i| {
+                    let (x, y) = ((i % cols) as f32 * size.0, (i / cols) as f32 * size.1);
+                    let cell = if s.grid {
+                        el().absolute(x, y).size(size.0, size.1)
+                    } else {
+                        el().absolute(4., y + 2.).size(size.0 - 8., ROW - 5.)
+                    };
+                    book_option(cell.radius(8.), s, i, p).on_focus_change_any(|focused, tx| {
+                        if focused && let Some(id) = tx.focused() {
+                            tx.scroll_center_unless_visible_in("books", id.to_owned());
+                        }
+                    })
+                }));
+            let art = col()
+                .key("book-art")
+                .w_full()
+                .inert()
+                .a11y_hidden()
+                .virtual_grid_cols(cols)
+                .virtual_grid(n, size, key, move |s: &State, i| {
+                    item(s, i, size.0, p, true)
+                });
+            col().w_full().child(options).child(art)
+        } else {
+            list.virtual_grid(n, size, key, move |s: &State, i| {
+                item(s, i, size.0, p, false)
+            })
+        }
     });
     middle.child(viewport)
 }
@@ -2120,6 +2157,10 @@ fn recovery(s: &State, p: Theme, width: f32) -> El {
     )
 }
 pub fn library(s: &State, cx: &mut Cx<State>) -> El {
+    library_view::<{ cfg!(target_os = "macos") }>(s, cx)
+}
+
+fn library_view<const FULL_LIST: bool>(s: &State, cx: &mut Cx<State>) -> El {
     if s.reduce_motion {
         cx.reduced_motion(true)
     }
@@ -2229,7 +2270,13 @@ pub fn library(s: &State, cx: &mut Cx<State>) -> El {
     } else if compact && s.inspect {
         content = content.child(details(s, p, width, &mut layer))
     } else {
-        content = content.child(center(s, p, width - rail - pane, height, &mut layer));
+        content = content.child(center::<FULL_LIST>(
+            s,
+            p,
+            width - rail - pane,
+            height,
+            &mut layer,
+        ));
         if pane > 0. {
             content = content.child(details(s, p, pane, &mut layer))
         }
