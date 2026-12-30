@@ -23,12 +23,23 @@ pub enum Page {
     Quality,
     Rename,
 }
-/// A save result waiting for the new screen's focus announcement to settle.
+enum Delivery {
+    Focus { key: &'static str, entered: bool },
+    Pending(f64, LiveRegion),
+    Sent,
+}
+
 pub struct EditNotice {
-    due: Option<f64>,
+    delivery: Delivery,
     message: String,
-    priority: LiveRegion,
     page: Option<Page>,
+}
+
+impl EditNotice {
+    fn is_current(&self, desk: &Desk, status: &str) -> bool {
+        let current = if desk.open { &desk.notice } else { status };
+        self.page == desk.open.then_some(desk.page) && self.message == current
+    }
 }
 
 pub struct CoverDraft {
@@ -212,19 +223,20 @@ impl State {
         self.desk.offset = 0;
         self.desk_focus(tx);
     }
+    fn desk_target(&self) -> &'static str {
+        match self.desk.page {
+            Page::Home => "duplicates",
+            Page::Review => "apply-edits",
+            Page::Rename => "new-name",
+            Page::Edit if !self.desk.bulk => "edit-title",
+            Page::Edit => "edit-tags",
+            _ => "desk-back",
+        }
+    }
+
     pub fn desk_focus(&self, tx: &mut Tx) {
         tx.scroll_to("desk-scroll", 0., 0.);
-        tx.focus(
-            match self.desk.page {
-                Page::Home => "duplicates",
-                Page::Review => "apply-edits",
-                Page::Rename => "new-name",
-                Page::Edit if !self.desk.bulk => "edit-title",
-                Page::Edit => "edit-tags",
-                _ => "desk-back",
-            },
-            true,
-        );
+        tx.focus(self.desk_target(), true);
         tx.instant()
     }
     pub fn desk_back(&mut self, tx: &mut Tx) {
@@ -298,20 +310,60 @@ impl State {
             tx.announce(message.to_owned(), LiveRegion::Polite);
             return;
         }
-        let priority = if failed {
-            LiveRegion::Assertive
+        // VoiceOver can replace a live announcement with the newly focused
+        // control's speech. Give it both pieces in the same focus event.
+        let delivery = if tx.key_platform() == rune::KeyPlatform::Mac {
+            Delivery::Focus {
+                key: if self.desk.open {
+                    self.desk_target()
+                } else {
+                    self.library_target()
+                },
+                entered: false,
+            }
         } else {
-            LiveRegion::Polite
+            let due = tx.clock() + 0.35;
+            tx.wake_at(due);
+            Delivery::Pending(
+                due,
+                if failed {
+                    LiveRegion::Assertive
+                } else {
+                    LiveRegion::Polite
+                },
+            )
         };
-        // VoiceOver can interrupt the result with the field receiving focus.
-        let due = tx.clock() + 0.35;
         self.edit_notice = Some(EditNotice {
-            due: Some(due),
+            delivery,
             message: message.to_owned(),
-            priority,
             page: self.desk.open.then_some(self.desk.page),
         });
-        tx.wake_at(due);
+    }
+
+    fn library_target(&self) -> &'static str {
+        if self.inspect && self.compact.get() {
+            "back"
+        } else {
+            "search"
+        }
+    }
+
+    pub fn result_label(&self, key: &str, label: &str) -> String {
+        if let Some(notice) = &self.edit_notice
+            && notice.is_current(&self.desk, &self.status)
+            && matches!(notice.delivery, Delivery::Focus {key: target, ..} if target == key)
+        {
+            return format!("{} {label}", notice.message);
+        }
+        label.to_owned()
+    }
+
+    pub fn clear_result_label(&mut self) {
+        if let Some(notice) = &mut self.edit_notice
+            && matches!(notice.delivery, Delivery::Focus { .. })
+        {
+            notice.delivery = Delivery::Sent;
+        }
     }
 
     // Keep the visible status readable without announcing the same result twice.
@@ -331,21 +383,31 @@ impl State {
         let Some(notice) = &mut self.edit_notice else {
             return false;
         };
-        let current = if self.desk.open {
-            &self.desk.notice
-        } else {
-            &self.status
-        };
-        if notice.page != self.desk.open.then_some(self.desk.page) || &notice.message != current {
+        if !notice.is_current(&self.desk, &self.status) {
             self.edit_notice = None;
             return false;
         }
-        if notice.due.is_some_and(|due| now >= due) {
-            notice.due = None;
-            tx.announce(notice.message.clone(), notice.priority);
-            return true;
+        match notice.delivery {
+            Delivery::Pending(due, priority) if now >= due => {
+                tx.announce(notice.message.clone(), priority);
+            }
+            // Poll runs before the first layout. Text inputs focus an inner child.
+            Delivery::Focus {
+                key,
+                ref mut entered,
+            } => {
+                if tx.focus_within(key) {
+                    *entered = true;
+                    return false;
+                }
+                if !*entered {
+                    return false;
+                }
+            }
+            _ => return false,
         }
-        false
+        notice.delivery = Delivery::Sent;
+        true
     }
 
     pub fn desk_key(&mut self, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
@@ -588,14 +650,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             s.desk = Desk::default();
             s.announce_result(&msg, submitting, failed, tx);
             s.status = msg;
-            tx.focus(
-                if s.inspect && s.compact.get() {
-                    "back"
-                } else {
-                    "search"
-                },
-                true,
-            );
+            tx.focus(s.library_target(), true);
             tx.instant();
             return;
         }
@@ -620,6 +675,53 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
 }
 
 #[test]
+fn mac_metadata_results_follow_focus_once() {
+    use rune::{Env, Key, KeyEvent, Runtime};
+    let mut rt = Runtime::new(
+        State::default(),
+        crate::view::library,
+        (1000., 700.),
+        Env::new(false, 1.),
+    );
+    rt.set_key_platform(rune::KeyPlatform::Mac);
+    rt.set_tab_visits_controls(true);
+    rt.poll = Some(State::poll);
+    rt.frame(0.);
+    let check = |rt: &mut Runtime<State>, expected: &str| {
+        for _ in 0..6 {
+            rt.frame(0.1);
+        }
+        let tree = rt.accessibility_tree();
+        let (_, node) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+        assert_eq!(node.label(), Some(expected));
+        assert!(rt.take_announcements().is_empty());
+    };
+    rt.update(|s, tx| {
+        s.ready = true;
+        s.desk.open = true;
+        s.desk.page = Page::Edit;
+        s.desk.notice = "Title cannot be blank.".into();
+        s.announce_result("Title cannot be blank.", true, true, tx);
+        s.desk_focus(tx);
+    });
+    check(&mut rt, "Title cannot be blank. Title");
+    rt.key(KeyEvent::from(Key::Text("Book".into())));
+    check(&mut rt, "Title");
+    rt.update(|s, tx| {
+        s.desk = Desk::default();
+        s.status = "Changes saved.".into();
+        s.announce_result("Changes saved.", true, false, tx);
+        tx.focus(s.library_target(), true);
+    });
+    check(&mut rt, "Changes saved. Search books, authors, tags…");
+    assert_eq!(rt.state.library_status_live(), LiveRegion::Off);
+    rt.key(KeyEvent::from(Key::Tab));
+    rt.frame(0.1);
+    rt.update(|_, tx| tx.focus("search", true));
+    check(&mut rt, "Search books, authors, tags…");
+}
+
+#[test]
 fn metadata_results_wait_for_focus_and_skip_superseded_messages() {
     use rune::{Env, Runtime};
     let mut rt = Runtime::new(
@@ -628,6 +730,7 @@ fn metadata_results_wait_for_focus_and_skip_superseded_messages() {
         (1000., 700.),
         Env::new(false, 1.),
     );
+    rt.set_key_platform(rune::KeyPlatform::Linux);
     rt.poll = Some(State::poll);
     rt.frame(0.);
     let saved = "Changes saved.";

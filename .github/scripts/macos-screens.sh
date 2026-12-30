@@ -77,7 +77,15 @@ wait_for "Save changes, Command S"
 press 'keystroke "a" using command down'
 press 'key code 51'
 press 'keystroke "s" using command down'
-wait_for "Title cannot be blank."
+wait_for "Focused field: Title cannot be blank. Title"
+press 'keystroke "Sample book edited"'
+wait_for "Focused field: Title"
+press 'keystroke "s" using command down'
+wait_for "Focused field: Changes saved. Search books, authors, tags…"
+press 'key code 36'
+wait_for "Focused library row: 0, 1 of 2"
+press 'keystroke "i" using command down'
+wait_for "Save changes, Command S"
 press 'key code 53'
 wait_for "+ Add books"
 press 'keystroke "f" using command down'

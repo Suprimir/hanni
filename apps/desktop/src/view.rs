@@ -370,15 +370,19 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
     );
     let in_collection = matches!(s.filter, Filter::Collection(_));
     let search = TextInput::new(&s.search)
-        .label(if in_collection {
-            "Search this collection"
-        } else {
-            "Search books, authors, tags…"
-        })
+        .label(s.result_label(
+            "search",
+            if in_collection {
+                "Search this collection"
+            } else {
+                "Search books, authors, tags…"
+            },
+        ))
         .placeholder(search_placeholder(search_width, in_collection))
         .width(Some(search_width))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {
+            s.clear_result_label();
             s.inspect = false;
             s.show_filters = false;
             s.reset(tx)
@@ -822,11 +826,14 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
     }
     let mut top = row().center_y().h(56.).gap(6.);
     if s.compact.get() {
-        top = top.child(action("back", "Back", p, |s, tx| {
-            tx.instant();
-            s.inspect = false;
-            s.navigate(0, tx)
-        }))
+        top = top.child(
+            action("back", "Back", p, |s, tx| {
+                tx.instant();
+                s.inspect = false;
+                s.navigate(0, tx)
+            })
+            .label(s.result_label("back", "Back")),
+        )
     }
     top = top
         .child(label("Book details", 14., p.ink))

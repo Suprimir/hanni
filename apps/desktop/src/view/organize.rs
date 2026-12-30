@@ -164,16 +164,19 @@ fn home(s: &State, p: Theme, w: f32) -> El {
     let (cw, wide) = pages::half(w);
     let section = |name: &str| col().w(cw).gap(10.).child(label(name, 14., p.soft).pt(8.));
     let tidy = section("Keep the library tidy")
-        .child(tool(
-            "duplicates",
-            "Find duplicates",
-            "Compare books that may be the same.",
-            p,
-            |s, tx| {
-                s.go(Page::Duplicates, tx);
-                s.organize_work(Work::Groups, tx)
-            },
-        ))
+        .child(
+            tool(
+                "duplicates",
+                "Find duplicates",
+                "Compare books that may be the same.",
+                p,
+                |s, tx| {
+                    s.go(Page::Duplicates, tx);
+                    s.organize_work(Work::Groups, tx)
+                },
+            )
+            .label(s.result_label("duplicates", "Find duplicates")),
+        )
         .child(tool("quality", "Missing details", &blank, p, |s, tx| {
             s.go(Page::Quality, tx)
         }));
@@ -540,14 +543,16 @@ fn edit_field(s: &State, p: Theme, w: f32, k: &'static str) -> El {
             "year" => "YYYY",
             _ => name,
         };
+        let key = format!("edit-{k}");
         body = body.child(
             TextInput::new(value)
-                .label(name)
+                .label(s.result_label(&key, name))
+                .on_change(|s: &mut State, _| s.clear_result_label())
                 .placeholder(placeholder)
                 .width(Some(w))
                 .on_edit(move |s: &mut State| s.desk.fields.entry(k.into()).or_default())
                 .build(&kit(p))
-                .key(format!("edit-{k}")),
+                .key(key),
         );
     }
     body
@@ -600,18 +605,16 @@ pub(super) fn workspace(s: &State, p: Theme, width: f32) -> El {
         .fill(p.pane);
     let mut header = titlebar(s, header, 12.);
     if !d.busy || d.cancel.is_some() {
-        header = header.child(action(
-            "desk-back",
-            if d.cancel.is_some() {
-                "Cancel"
-            } else if d.back.is_empty() {
-                "‹ Library"
-            } else {
-                "‹ Back"
-            },
-            p,
-            State::desk_back,
-        ))
+        let back = if d.cancel.is_some() {
+            "Cancel"
+        } else if d.back.is_empty() {
+            "‹ Library"
+        } else {
+            "‹ Back"
+        };
+        header = header.child(
+            action("desk-back", back, p, State::desk_back).label(s.result_label("desk-back", back)),
+        )
     }
     if single {
         if width >= 490. {
