@@ -325,8 +325,9 @@ impl Flow {
             .unwrap_or(0);
         for (info, part) in infos.iter_mut().zip(&place.parts) {
             apart(info, part.doc, part.shift);
-            for (name, at) in [("links", &[1, 3][..]), ("boxes", &[1])] {
-                lower(&mut info[name], at, part.shift);
+            lower(&mut info["boxes"], &[1], part.shift);
+            for link in info["links"].as_array_mut().into_iter().flatten() {
+                lower(&mut link["boxes"], &[1], part.shift);
             }
             let section = info["section"].clone();
             for mark in info["visible"].as_array_mut().into_iter().flatten() {

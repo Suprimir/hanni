@@ -669,7 +669,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
         .w_full()
         .focusable(true)
         .role("document")
-        .focus_ring(1., -1., p.line)
+        .no_focus_ring()
         .label(l.page_label())
         .description(l.text.clone())
         // A palette change needs a new layout report even at the same window size.
@@ -786,7 +786,7 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
                 } else if l.full && (at.x - at.w / 2.).abs() < at.w * 0.10 {
                     s.full_reading(tx)
                 } else {
-                    l.click(at.x, at.y)
+                    l.click(at.x)
                 }
             }
         });
@@ -818,6 +818,13 @@ fn rendered(l: &crate::publisher::Layout, p: Theme, width: f32, writing: bool) -
             );
         }
     }
+    // Draw above the opaque page pixels, including during page turns.
+    surface = surface.child(el().absolute(0., 0.).w_full().h_full().focus_ring_for(
+        "book-page",
+        3.,
+        -3.,
+        p.focus,
+    ));
     for (i, &[x, y, w, h]) in l.lettering.outlines.iter().enumerate() {
         surface = surface.child(
             el().key(format!("text-{i}"))

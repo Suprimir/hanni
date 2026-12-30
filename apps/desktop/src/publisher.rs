@@ -117,8 +117,7 @@ pub struct Layout {
     quote: String,
     /// The place in a PDF page to show next, in fractions of it.
     pub target: Option<[f32; 4]>,
-    pub links: Vec<Value>,
-    /// The links of the PDF pages on screen.
+    /// Links on the visible pages or continuous strip.
     pub page_links: Vec<crate::links::Link>,
     /// The one under the pointer.
     pub over_link: Option<usize>,
@@ -175,7 +174,6 @@ impl Layout {
             legacy: book.legacy,
             quote: std::mem::take(&mut book.quote),
             target: None,
-            links: vec![],
             page_links: vec![],
             over_link: None,
             address: None,
@@ -578,25 +576,14 @@ impl Layout {
             self.request("layout", 0);
         }
     }
-    pub fn click(&mut self, x: f32, y: f32) {
-        for link in &self.links {
-            let [left, top, right, bottom] =
-                [0, 1, 2, 3].map(|i| link[i].as_f64().unwrap_or_default() as f32);
-            if x >= left && x <= right && y >= top && y <= bottom {
-                if let Some(index) = self
-                    .sections
-                    .iter()
-                    .position(|s| Some(s.0.as_str()) == link[4].as_str())
-                {
-                    self.history.push([self.pos[0], self.pos[1], self.shift]);
-                    self.pos[0] = index as i32;
-                    self.pos[1] = -1;
-                    self.quote = link[5].as_str().unwrap_or_default().into();
-                    self.request("link", 0);
-                }
-                return;
-            }
-        }
+    pub fn follow_chapter(&mut self, index: usize, part: String) {
+        self.history.push([self.pos[0], self.pos[1], self.shift]);
+        self.pos[0] = index as i32;
+        self.pos[1] = -1;
+        self.quote = part;
+        self.request("link", 0);
+    }
+    pub fn click(&mut self, x: f32) {
         if self.full || self.pos[3] == 1 {
             self.advance(
                 if (x < self.size[0] as f32 * if self.comic { 0.5 } else { 0.4 }) ^ self.rtl() {
@@ -772,12 +759,8 @@ fn render_frames(
                     l.page = info["page"].as_u64().unwrap_or(1) as usize;
                     l.count = info["count"].as_u64().unwrap_or(1) as usize;
                     l.over_link = None;
-                    if l.fixed {
-                        l.page_links =
-                            serde_json::from_value(info["links"].clone()).unwrap_or_default();
-                    } else {
-                        l.links = info["links"].as_array().cloned().unwrap_or_default();
-                    }
+                    l.page_links =
+                        serde_json::from_value(info["links"].clone()).unwrap_or_default();
                     l.at = info["at"].as_f64().unwrap_or(0.);
                     if l.fixed && !l.comic && l.pixels.is_none() {
                         let _ = l.send.send(json!({"op": "contents"}));
@@ -1236,6 +1219,79 @@ mod tests {
         // The first one goes nowhere.
         ui.update(|s, tx| s.go_heading(0, tx));
         assert!(frames.try_recv().is_err());
+    }
+
+    #[test]
+    fn epub_links_take_keyboard_focus_and_return_to_the_page() {
+        use rune::{Key, KeyEvent, Mods};
+        let (mut reader, frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.sections = vec![
+            ("a.xhtml".into(), String::new(), "First".into()),
+            ("b.xhtml".into(), String::new(), "Second".into()),
+        ];
+        l.pos[0] = 0;
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        l.page_links = serde_json::from_value(json!([
+            {"boxes": [[50, 90, 60, 20], [50, 110, 30, 20]], "text": "Go to B",
+             "target": {"chapter": "b.xhtml", "part": "note"}},
+            {"boxes": [[100, 110, 80, 20]], "text": "Example", "target": "https://example.org"}
+        ]))
+        .unwrap();
+        let state = State {
+            reader: Some(reader),
+            ..Default::default()
+        };
+        let mut ui = Runtime::new(
+            state,
+            crate::view::library,
+            (900., 700.),
+            Env::new(false, 1.),
+        );
+        ui.set_tab_visits_controls(true);
+        ui.frame(0.);
+        ui.frame(0.);
+        ui.update(|s, tx| {
+            let l = s.layout_mut().unwrap();
+            (l.busy, l.pending, l.frame) = (false, None, l.size);
+            assert_eq!(l.link_at(60., 115.), Some(0));
+            tx.focus("book-page", true);
+        });
+        ui.frame(0.);
+        frames.try_iter().count();
+        let previous = |ui: &mut Runtime<State>| {
+            ui.key(KeyEvent {
+                key: Key::Tab,
+                mods: Mods {
+                    shift: true,
+                    ..Default::default()
+                },
+            });
+            ui.frame(0.);
+        };
+        previous(&mut ui);
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("link-1")));
+        ui.key(KeyEvent::from(Key::Enter));
+        ui.frame(0.);
+        assert!(ui.find("address-question").is_some());
+        assert!(ui.take_url_requests().is_empty());
+        ui.update(|s, tx| assert!(s.reading_key(&Key::Escape, tx)));
+        ui.frame(0.);
+        previous(&mut ui);
+        previous(&mut ui);
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("link-0")));
+        ui.key(KeyEvent::from(Key::Enter));
+        ui.frame(0.);
+        let jump = frames.try_recv().unwrap();
+        assert_eq!(jump["op"], "link");
+        assert_eq!(jump["path"], "b.xhtml");
+        assert_eq!(jump["quote"], "note");
+        ui.update(|s, tx| {
+            assert_eq!(tx.focused(), Some("book-page"));
+            s.layout_mut().unwrap().busy = false;
+            assert!(s.reading_key(&Key::Backspace, tx));
+        });
+        assert_eq!(frames.try_recv().unwrap()["path"], "a.xhtml");
     }
 
     #[test]

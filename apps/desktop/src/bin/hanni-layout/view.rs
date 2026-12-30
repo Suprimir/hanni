@@ -501,24 +501,48 @@ impl<'a> View<'a> {
 
     fn links(&self, number: usize, book: &Book, seen: Seen) -> Vec<Value> {
         let mut links = vec![];
+        let mut remaining = MAX_LINKS;
         for link in self.chapter.links() {
-            let Some(EpubTarget::Place(to)) = book.link(number, &link.reference) else {
-                continue;
-            };
-            let part = to.part.as_deref().unwrap_or_default();
-            for [x, y, w, h] in link.bounds.iter().filter_map(|r| seen.whole(*r)) {
-                if links.len() == MAX_LINKS {
-                    return links;
-                }
-                links.push(json!([
-                    x,
-                    y,
-                    x + w,
-                    y + h,
-                    book.chapter_name(to.chapter),
-                    part
-                ]));
+            if remaining == 0 {
+                break;
             }
+            let mut boxes = vec![];
+            let mut text = String::new();
+            for r in link.bounds {
+                let Some(bounds) = seen.whole(r) else {
+                    continue;
+                };
+                boxes.push(bounds);
+                // Minji gives one rectangle per line. Keep a single focus
+                // target and read its label from the same laid-out text.
+                if text.len() < 512 {
+                    let y = f32::midpoint(r.top, r.bottom);
+                    let range = self.chapter.select((r.left, y), (r.right, y));
+                    let line = self.chapter.copy(range).trim();
+                    if !line.is_empty() {
+                        if !text.is_empty() {
+                            text.push(' ');
+                        }
+                        text.extend(line.chars().take(128));
+                    }
+                }
+                if boxes.len() == remaining {
+                    break;
+                }
+            }
+            if boxes.is_empty() {
+                continue;
+            }
+            let target = match book.link(number, &link.reference) {
+                Some(EpubTarget::Place(to)) => json!({
+                    "chapter": book.chapter_name(to.chapter),
+                    "part": to.part.as_deref().unwrap_or_default()
+                }),
+                Some(EpubTarget::Address(address)) => json!(address),
+                _ => continue,
+            };
+            remaining -= boxes.len();
+            links.push(json!({"boxes": boxes, "text": text, "target": target}));
         }
         links
     }

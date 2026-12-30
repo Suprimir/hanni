@@ -8,6 +8,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Reach EPUB links with the keyboard. Hanni asks before opening web and email links.
+- The reader draws the keyboard focus outline over the page.
 - On macOS, select .fb2.zip books in Add books and use ⌃⌘F for full screen.
 - The library search field and its hint stay readable in narrow windows.
 - Empty EPUB anchors at the end of a chapter now open at its last line.
