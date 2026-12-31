@@ -143,6 +143,64 @@ fn matches_stage(path: &Path, meta: &fs::Metadata, identity: &str) -> io::Result
     }
 }
 
+// Some macOS volumes support neither exclusive rename nor hard links.
+// The final name can be visible during this copy. Never use plain rename,
+// which could overwrite a file created after the last availability check.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn copy_exclusive(
+    source: &mut File,
+    path: &Path,
+    destination: &Destination,
+    size: u64,
+    sha256: &str,
+) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    destination.pin()?;
+    preflight(destination.path(), path, size)?;
+    available(path)?;
+    source.rewind()?;
+    let mut output = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(publication_error)?;
+    let result = (|| {
+        if io::copy(&mut source.take(size), &mut output)? != size {
+            return Err(Error::Damaged);
+        }
+        output.sync_all()?;
+        let (bytes, hash) = super::import::fingerprint(&mut output)?;
+        if bytes != size || hash != sha256 {
+            return Err(Error::Damaged);
+        }
+        destination.pin()?;
+        if !matches_stage(path, &path.symlink_metadata()?, &stamp(&output)?)? {
+            #[cfg(debug_assertions)]
+            eprintln!("Exclusive copy identity changed during verification");
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    })();
+    if result.is_err()
+        && destination.pin().is_ok()
+        && let (Ok(meta), Ok(id)) = (path.symlink_metadata(), stamp(&output))
+        && matches_stage(path, &meta, &id).unwrap_or(false)
+    {
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+fn publication_error(error: io::Error) -> Error {
+    if error.kind() == io::ErrorKind::AlreadyExists {
+        Error::Occupied
+    } else {
+        Error::Io(error)
+    }
+}
+
 impl Catalog {
     // Only examine the exact randomized name recorded by this catalog, and only
     // after the user selects the same directory again. Never sweep by prefix.
@@ -164,6 +222,10 @@ impl Catalog {
         let path = folder.join(format!(".hanni-{token}.part"));
         match path.symlink_metadata() {
             Ok(meta) if matches_stage(&path, &meta, identity)? => fs::remove_file(path)?,
+            // An older export may have recorded the provisional inode of an
+            // empty exFAT file. Leave an unrecognized file alone and retry
+            // with a fresh UUID instead of blocking every export here.
+            Ok(meta) if meta.is_file() => {}
             Ok(_) => return Err(Error::Conflict),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -273,7 +335,7 @@ impl Catalog {
         }
         let mut output = options.open(&stage)?;
         let mut temp = tempfile::TempPath::try_from_path(&stage)?;
-        let identity = stamp(&output)?;
+        let mut identity = stamp(&output)?;
         let record = format!("{token}:{identity}");
         self.db.execute(
             "INSERT INTO catalog_meta(key,value) VALUES(?1,?2)",
@@ -289,11 +351,28 @@ impl Catalog {
                 if n == 0 {
                     break;
                 }
-                written += n as u64;
-                if written > size {
+                if n as u64 > size - written {
                     return Err(Error::Damaged);
                 }
-                output.write_all(&buf[..n])?;
+                let write = output.write_all(&buf[..n]);
+                if written == 0 {
+                    // macOS exFAT can assign a new inode on first allocation.
+                    // Only trust the original open handle, never the path.
+                    // Record it before cancellation, even after a partial write.
+                    let allocated = stamp(&output)?;
+                    if allocated != identity {
+                        let updated = self.db.execute(
+                            "UPDATE catalog_meta SET value=?1 WHERE key=?2 AND value=?3",
+                            rusqlite::params![format!("{token}:{allocated}"), journal, record],
+                        )?;
+                        if updated != 1 {
+                            return Err(Error::Conflict);
+                        }
+                        identity = allocated;
+                    }
+                }
+                write?;
+                written += n as u64;
                 if !progress((written * 50 / size.max(1)) as u8) {
                     return Err(Error::ExportCancelled);
                 }
@@ -302,15 +381,19 @@ impl Catalog {
                 return Err(Error::Damaged);
             }
             output.sync_all()?;
-            let modified = output.metadata()?.modified()?;
             drop(output);
             if !stage.symlink_metadata()?.is_file() {
                 return Err(Error::Conflict);
             }
             let mut copy = File::open(&stage)?;
             if stamp(&copy)? != identity {
+                #[cfg(debug_assertions)]
+                eprintln!("Export stage identity changed on reopen");
                 return Err(Error::Conflict);
             }
+            // A volume can round the write time when the writer closes.
+            // Snapshot it on the reader before verifying the contents.
+            let modified = copy.metadata()?.modified()?;
             let mut digest = Sha256::new();
             let mut read = 0;
             loop {
@@ -346,16 +429,30 @@ impl Catalog {
                 || meta.len() != size
                 || meta.modified()? != modified
             {
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "Export stage changed before publication: identity match {}, size match {}, modified {:?} -> {:?}",
+                    matches_stage(&stage, &meta, &identity)?,
+                    meta.len() == size,
+                    modified,
+                    meta.modified()?
+                );
                 return Err(Error::Conflict);
             }
-            temp.persist_noclobber(&path).map_err(|e| {
-                if e.error.kind() == io::ErrorKind::AlreadyExists {
-                    Error::Occupied
-                } else {
-                    Error::Io(e.error)
+            match temp.persist_noclobber(&path) {
+                Ok(()) => Ok(()),
+                // Darwin ENOTSUP can map to Uncategorized on older Rust.
+                #[cfg(target_os = "macos")]
+                Err(e)
+                    if e.error.raw_os_error() == Some(libc::ENOTSUP)
+                        || e.error.kind() == io::ErrorKind::Unsupported =>
+                {
+                    copy_exclusive(&mut input, &path, destination, size, &sha256)?;
+                    destination.pin()?;
+                    self.recover_export(&pinned, &journal)
                 }
-            })?;
-            Ok(())
+                Err(e) => Err(publication_error(e.error)),
+            }
         })();
         // A disconnected volume can prevent removal. Retain its journal until retry.
         if result.is_err() {
@@ -377,4 +474,28 @@ impl Catalog {
             sha256,
         })
     }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn exclusive_copy_checks_content_and_preserves_existing_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let dest = Destination::inspect(dir.path()).unwrap();
+    let path = dest.path().join("Book.txt");
+    let mut source = tempfile::tempfile().unwrap();
+    source.write_all(b"verified").unwrap();
+    let (size, hash) = super::import::fingerprint(&mut source).unwrap();
+    assert!(matches!(
+        copy_exclusive(&mut source, &path, &dest, size, "wrong"),
+        Err(Error::Damaged)
+    ));
+    assert!(!path.exists());
+    copy_exclusive(&mut source, &path, &dest, size, &hash).unwrap();
+    source.rewind().unwrap();
+    source.write_all(b"overwritten").unwrap();
+    assert!(matches!(
+        copy_exclusive(&mut source, &path, &dest, size, &hash),
+        Err(Error::Occupied)
+    ));
+    assert_eq!(fs::read(path).unwrap(), b"verified");
 }

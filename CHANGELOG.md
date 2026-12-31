@@ -14,6 +14,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Export books to exFAT drives on macOS without a false file conflict. Retrying leaves unrecognized temporary files untouched.
+
 - PDF text extraction keeps numbered prose near page edges. Printed books that already start with the title skip a redundant title-only page.
 - Plain text without chapter headings uses the library title in the reader. AZW3 chapter links now follow the same destinations as the table of contents when a generated anchor is missing.
 - Reader search focuses the match count for VoiceOver on macOS. Screen readers receive the new page position after a jump with the search or contents panel open.

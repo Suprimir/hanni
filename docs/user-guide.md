@@ -607,6 +607,12 @@ Ctrl+G supports multiple copies. Back up both files. See [conversion checks](../
    a matching file, not that a reading device imported it. If using a
    removable drive, eject it through your operating system before unplugging.
 
+On macOS, some volumes such as exFAT require space for both the temporary
+and final copies. The final name can appear before verification finishes.
+Wait for **Folder copy verified** before using the file. An interruption
+can leave an incomplete copy under the final name. If in doubt, retry
+with a different name.
+
 Export copies the selected file as-is. Catalog edits do not change the
 embedded metadata. Protected or unsupported inputs cannot be exported.
 See the [folder export checks](../reports/export-validation.md).

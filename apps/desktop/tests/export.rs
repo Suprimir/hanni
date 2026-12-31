@@ -212,10 +212,40 @@ fn replacing_a_stage_does_not_publish_or_delete_the_replacement() {
     });
     assert!(result.is_err());
     assert!(!d.path().join("Copy.txt").exists());
+    let replacement = parts(d.path()).pop().unwrap();
+    drop(db);
+    let db = Catalog::open(&d.path().join("library")).unwrap();
+    db.export_file(&id, None, d.path(), "Copy", |_| true)
+        .unwrap();
+    assert_eq!(parts(d.path()), vec![replacement.clone()]);
+    assert_eq!(fs::read_to_string(replacement).unwrap(), "unrelated");
+}
+
+#[test]
+#[ignore = "requires HANNI_TEST_VOLUME pointing to a writable test volume"]
+fn export_on_mounted_volume() {
+    let (_library, db, id) = setup();
+    let dir = tempfile::tempdir_in(std::env::var_os("HANNI_TEST_VOLUME").unwrap()).unwrap();
+    let folder = dir.path();
+    let other = folder.join(".foreign.part");
+    fs::write(&other, "untouched").unwrap();
+    for limit in [1, 60, 100] {
+        let result = db.export_file(&id, None, folder, "Copy", |p| p < limit);
+        assert!(matches!(result, Err(Error::ExportCancelled)));
+        assert!(!folder.join("Copy.txt").exists());
+        assert_eq!(parts(folder), vec![other.clone()]);
+    }
+    let receipt = db.export_file(&id, None, folder, "Copy", |_| true).unwrap();
+    assert!(matches!(
+        db.export_file(&id, None, folder, "Copy", |_| true),
+        Err(Error::Occupied)
+    ));
     assert_eq!(
-        fs::read_to_string(&parts(d.path())[0]).unwrap(),
-        "unrelated"
+        fs::read(receipt.path).unwrap(),
+        fs::read(db.verified_path(&id).unwrap()).unwrap()
     );
+    assert_eq!(parts(folder), vec![other.clone()]);
+    assert_eq!(fs::read_to_string(other).unwrap(), "untouched");
 }
 
 #[test]
