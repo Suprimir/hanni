@@ -177,6 +177,8 @@ fn copy_exclusive(
         }
         destination.pin()?;
         if !matches_stage(path, &path.symlink_metadata()?, &stamp(&output)?)? {
+            #[cfg(debug_assertions)]
+            eprintln!("Exclusive copy identity changed during verification");
             return Err(Error::Conflict);
         }
         Ok(())
@@ -379,15 +381,19 @@ impl Catalog {
                 return Err(Error::Damaged);
             }
             output.sync_all()?;
-            let modified = output.metadata()?.modified()?;
             drop(output);
             if !stage.symlink_metadata()?.is_file() {
                 return Err(Error::Conflict);
             }
             let mut copy = File::open(&stage)?;
             if stamp(&copy)? != identity {
+                #[cfg(debug_assertions)]
+                eprintln!("Export stage identity changed on reopen");
                 return Err(Error::Conflict);
             }
+            // A volume can round the write time when the writer closes.
+            // Snapshot it on the reader before verifying the contents.
+            let modified = copy.metadata()?.modified()?;
             let mut digest = Sha256::new();
             let mut read = 0;
             loop {
@@ -423,6 +429,14 @@ impl Catalog {
                 || meta.len() != size
                 || meta.modified()? != modified
             {
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "Export stage changed before publication: identity match {}, size match {}, modified {:?} -> {:?}",
+                    matches_stage(&stage, &meta, &identity)?,
+                    meta.len() == size,
+                    modified,
+                    meta.modified()?
+                );
                 return Err(Error::Conflict);
             }
             match temp.persist_noclobber(&path) {
