@@ -72,6 +72,11 @@ impl Drop for Lettering {
     }
 }
 
+pub enum PanelJump {
+    Contents,
+    Match(usize),
+}
+
 pub struct Layout {
     pub lettering: Lettering,
     pub fixed: bool,
@@ -132,6 +137,8 @@ pub struct Layout {
     /// The heading that was pressed, until the page moves. It can be too close to the end of the
     /// book to reach the top of the window, or share its place with others.
     pub chosen: Option<usize>,
+    /// A side panel requested a destination. Its page is known only after layout.
+    pub panel_jump: Option<PanelJump>,
     /// Page and fraction of it near the top of the window.
     at: f64,
 }
@@ -184,6 +191,7 @@ impl Layout {
             headings: vec![],
             show_pages: false,
             chosen: None,
+            panel_jump: None,
             at: 0.,
         }
     }
@@ -255,6 +263,21 @@ impl Layout {
         let content = info["pageText"].as_str().unwrap_or(&self.text);
         self.page_text = rune::TextEdit::new(content);
         self.page_text.set_caret(0);
+    }
+
+    fn report_panel_jump(&mut self, panel: Panel, mac_accessibility: bool, tx: &mut Tx) {
+        match (self.panel_jump.take(), panel) {
+            (Some(PanelJump::Contents), Panel::Contents) => {}
+            (Some(PanelJump::Match(index)), Panel::Find) => {
+                // Move from the activated result only if the user hasn't moved on.
+                if mac_accessibility && tx.focus_within(&format!("result-{index}")) {
+                    tx.focus("book-page", true);
+                }
+            }
+            _ => return,
+        }
+        // Keep Rune's window announcement in sync with the rendered page.
+        tx.announce(self.page_label(), LiveRegion::Polite);
     }
 
     pub fn page_label(&self) -> String {
@@ -488,6 +511,7 @@ impl Layout {
             self.request(op, delta);
             return false;
         }
+        self.panel_jump = None;
         self.pos = self.displayed;
         true
     }
@@ -923,7 +947,12 @@ fn render_frames(
                                 (!l.fixed).then_some(l.shift),
                             )));
                         }
-                        if l.text_mode {
+                        if l.panel_jump.is_some()
+                            && page_active
+                            && matches!(r.panel, Panel::Contents | Panel::Find)
+                        {
+                            l.report_panel_jump(r.panel, crate::reader::mac_accessibility(tx), tx);
+                        } else if l.text_mode {
                             tx.scroll_to_y("page-text-scroll", 0.);
                             tx.focus("page-text", true);
                             tx.announce(l.page_label(), LiveRegion::Polite);
@@ -1289,6 +1318,83 @@ mod tests {
     }
 
     #[test]
+    fn search_feedback_follows_the_query_and_the_rendered_destination() {
+        use hanni_desktop::catalog::notebook::Matches;
+        let (mut reader, _frames) = reader_with_layout();
+        let l = reader.layout.as_mut().unwrap();
+        l.pixels = Some(Pixels::from_rgba(1, 1, vec![255; 4]));
+        let mut ui = Runtime::new(
+            State {
+                reader: Some(reader),
+                ..Default::default()
+            },
+            crate::view::library,
+            (1200., 760.),
+            Env::new(false, 1.),
+        );
+        ui.set_key_platform(rune::KeyPlatform::Mac);
+        ui.set_tab_visits_controls(false);
+        ui.frame(0.);
+        let check_focus = |ui: &mut Runtime<State>, label: &str| {
+            ui.frame(0.1);
+            let tree = ui.accessibility_tree();
+            let (_, node) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+            assert_eq!(node.label(), Some(label));
+        };
+        ui.update(|s, tx| s.reading_panel(Panel::Find, tx));
+        ui.frame(0.1);
+        for (total, expected) in [(0, "0 matches"), (50, "50 matches"), (1, "1 match")] {
+            ui.update(|s, tx| assert!(s.reading_key(&rune::Key::Command('f'), tx)));
+            ui.frame(0.1);
+            ui.update(|s, tx| {
+                let l = s.layout_mut().unwrap();
+                let hits = vec![l.here(); total];
+                l.finish_search(
+                    Matches {
+                        hits,
+                        total,
+                        skipped: 0,
+                    },
+                    Panel::Find,
+                    true,
+                    tx,
+                );
+            });
+            check_focus(&mut ui, expected);
+            assert!(ui.take_announcements().is_empty());
+        }
+        ui.update(|_, tx| tx.focus("result-0", true));
+        ui.frame(0.1);
+        ui.update(|s, tx| {
+            assert_eq!(tx.focused(), Some("result-0"));
+            s.go_mark(0, true, tx);
+        });
+        assert!(ui.take_announcements().is_empty());
+        ui.update(|s, tx| {
+            let l = s.layout_mut().unwrap();
+            l.page = 2;
+            l.count = 4;
+            l.report_panel_jump(Panel::Find, true, tx);
+            l.report_panel_jump(Panel::Find, true, tx);
+        });
+        let dest = ui.state.layout_mut().unwrap().page_label();
+        check_focus(&mut ui, &dest);
+        assert_eq!(ui.take_announcements(), [(dest, LiveRegion::Polite)]);
+        ui.update(State::panel_escape);
+        ui.frame(0.1);
+        ui.update(|s, tx| {
+            assert_eq!(tx.focused(), Some("book-page"));
+            // A slow search finishing after Escape must not pull focus back.
+            s.layout_mut()
+                .unwrap()
+                .finish_search(Matches::default(), Panel::Text, true, tx);
+        });
+        ui.frame(0.1);
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("book-page")));
+        assert!(ui.take_announcements().is_empty());
+    }
+
+    #[test]
     fn pdf_contents_go_to_their_place_and_mark_the_one_being_read() {
         let (mut reader, frames) = reader_with_layout();
         let l = reader.layout.as_mut().unwrap();
@@ -1365,6 +1471,20 @@ mod tests {
         );
         assert_eq!(sent["anchor"], 1_000_000_000);
         assert_eq!(sent["target"][1], 0.75);
+        ui.take_announcements();
+        ui.update(|s, tx| {
+            let l = s.layout_mut().unwrap();
+            l.page = 3;
+            l.count = 400;
+            l.report_panel_jump(Panel::Contents, true, tx);
+            l.report_panel_jump(Panel::Contents, true, tx);
+        });
+        assert_eq!(
+            ui.take_announcements(),
+            [("Page 3 of 400".into(), LiveRegion::Polite)]
+        );
+        ui.frame(0.1);
+        ui.update(|_, tx| assert_eq!(tx.focused(), Some("heading-3")));
         // It is the current one wherever the page ends, until the reader moves.
         let l = ui.state.layout_mut().unwrap();
         (l.at, l.busy) = (2.1, false);

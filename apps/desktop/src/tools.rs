@@ -50,6 +50,7 @@ pub struct Tools {
     pub draft: Option<Mark>,
     pub editing: Option<usize>,
     pub hits: Matches,
+    pub focus_count: bool,
     pub message: String,
     pub definition: String,
     /// Highlights and selection of the page as readable text, by range.
@@ -79,6 +80,7 @@ impl Tools {
             draft: None,
             editing: None,
             hits: Matches::default(),
+            focus_count: false,
             message: String::new(),
             definition: String::new(),
             copies: Vec::new(),
@@ -123,6 +125,47 @@ impl Tools {
     }
 }
 impl Layout {
+    pub fn finish_search(
+        &mut self,
+        found: Matches,
+        panel: Panel,
+        mac_accessibility: bool,
+        tx: &mut Tx,
+    ) {
+        let mut message = if found.total == 1 {
+            "1 match".to_string()
+        } else {
+            format!("{} matches", found.total)
+        };
+        if found.total > 200 {
+            message.push_str(" · Showing the first 200")
+        }
+        if self.comic && !hanni_desktop::addons::SUPPORTED {
+            message.push_str(" · Only finds text that you added")
+        } else if self.comic && found.skipped > 0 {
+            message.push_str(&format!(
+                " · {} {} not read yet",
+                found.skipped,
+                if found.skipped == 1 { "page" } else { "pages" }
+            ))
+        } else if found.skipped > 0 {
+            message.push_str(&format!(" · {} documents skipped", found.skipped))
+        }
+
+        self.tools.hits = found;
+        self.tools.message = message;
+        // The worker may finish after the user left the panel or moved on.
+        self.tools.focus_count = panel == Panel::Find
+            && mac_accessibility
+            && (tx.focus_within("reader-find") || tx.focus_within("search-book"));
+        if self.tools.focus_count {
+            tx.focus("match-count", true);
+        } else if panel == Panel::Find {
+            tx.announce(self.tools.message.clone(), LiveRegion::Polite);
+        }
+        tx.instant();
+    }
+
     pub fn dismiss(&mut self) {
         self.address = None;
         self.tools.hover = None;
@@ -376,6 +419,7 @@ impl State {
             }
             // Results quote the old text.
             l.tools.hits = Matches::default();
+            l.tools.focus_count = false;
             l.tools.message.clear();
             l.tools.flash = None;
             l.request("refresh", 0);
@@ -500,6 +544,7 @@ impl State {
             (mark.start - 100_000).max(1_000_000_000)
         };
         l.target = place.filter(|_| !l.comic);
+        l.panel_jump = hit.then_some(crate::publisher::PanelJump::Match(index));
         l.tools.flash = hit.then(|| mark.clone());
         l.chosen = None;
         l.request("layout", 0);
@@ -522,6 +567,8 @@ impl State {
         let Some(r) = &mut self.reader else { return };
         let Some(l) = &mut r.layout else { return };
         let query = l.tools.query.text.trim().to_string();
+        l.tools.focus_count = false;
+        l.panel_jump = None;
         l.tools.hits = Matches::default();
         if query.is_empty() || query.chars().count() > 160 {
             l.tools.message = "Enter 1–160 characters.".into();

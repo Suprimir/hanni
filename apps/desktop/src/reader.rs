@@ -10,6 +10,11 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
+// Avoid changing keyboard focus for readers without an active AX client.
+pub fn mac_accessibility(tx: &Tx) -> bool {
+    tx.key_platform() == rune::KeyPlatform::Mac && tx.assistive_technology()
+}
+
 pub enum Request {
     Thumbs(uuid::Uuid, hanni_desktop::catalog::fixed::Document, usize),
     Notebook(String, hanni_desktop::catalog::notebook::Notebook),
@@ -153,33 +158,12 @@ pub fn execute(db: &Catalog, request: Request, ui: &AppHandle<State>) {
             std::thread::spawn(move || {
                 let found = hanni_desktop::catalog::notebook::find(&images, &sections, &query);
                 ui.update(move |s, tx| {
-                    if let Some(l) = s.layout_mut()
+                    if let Some(r) = &mut s.reader
+                        && let Some(l) = &mut r.layout
                         && l.id == id
                         && l.tools.query.text.trim() == query
                     {
-                        let mut message = if found.total == 1 {
-                            "1 match".to_string()
-                        } else {
-                            format!("{} matches", found.total)
-                        };
-                        if found.total > 200 {
-                            message.push_str(" · Showing the first 200")
-                        }
-                        if l.comic && !hanni_desktop::addons::SUPPORTED {
-                            message.push_str(" · Only finds text that you added")
-                        } else if l.comic && found.skipped > 0 {
-                            message.push_str(&format!(
-                                " · {} {} not read yet",
-                                found.skipped,
-                                if found.skipped == 1 { "page" } else { "pages" }
-                            ))
-                        } else if found.skipped > 0 {
-                            message.push_str(&format!(" · {} documents skipped", found.skipped))
-                        }
-                        l.tools.hits = found;
-                        l.tools.message = message.clone();
-                        tx.announce(message, LiveRegion::Polite);
-                        tx.instant();
+                        l.finish_search(found, r.panel, mac_accessibility(tx), tx);
                     }
                 });
             });
@@ -621,6 +605,9 @@ impl State {
     pub fn jump(&mut self, index: usize, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
         if let Some(l) = &mut r.layout {
+            if r.panel == Panel::Contents && r.side.get() && index < l.sections.len() {
+                l.panel_jump = Some(crate::publisher::PanelJump::Contents);
+            }
             l.visit(index, false);
             if !r.side.get() {
                 r.panel = Panel::Text;
@@ -644,6 +631,7 @@ impl State {
         };
         l.go_to(page, x, y);
         l.chosen = Some(index);
+        l.panel_jump = Some(crate::publisher::PanelJump::Contents);
         if self.reader.as_ref().is_some_and(|r| r.side.get()) {
             tx.instant();
         } else {
@@ -705,6 +693,8 @@ impl State {
     pub fn reading_panel(&mut self, panel: Panel, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
         if let Some(l) = &mut r.layout {
+            l.panel_jump = None;
+            l.tools.focus_count = false;
             l.dismiss();
             l.clear_selection();
             if r.panel == Panel::Text || r.side.get() {
@@ -913,6 +903,7 @@ impl State {
                     tx.cancel_pointer();
                 }
                 Key::Escape => self.reading_back(tx),
+                Key::Command('f') if panel == Panel::Find => tx.focus("reader-find", true),
                 _ if !on_page
                     && matches!(
                         panel,
