@@ -57,6 +57,66 @@ fn undrawable() -> String {
 }
 
 #[test]
+fn pdf_prose_conversions_keep_the_first_line_of_every_page() {
+    use hanni_desktop::catalog::advanced::Request;
+    use std::sync::atomic::AtomicBool;
+
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Count 4 /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /MediaBox [0 0 600 800] >>"
+            .to_owned(),
+    ];
+    for stream in 9..=12 {
+        objects.push(format!("<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 8 0 R >> >> /Contents {stream} 0 R >>"));
+    }
+    objects.push("<< /Title (Cobalt) >>".into());
+    objects.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into());
+    for n in 1..=4 {
+        let stream = format!(
+            "BT /F 14 Tf 40 760 Td (Section {n} Alpha lighthouse on the river. Second sentence.) Tj 0 -120 Td (Next paragraph.) Tj ET"
+        );
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ));
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("sample.pdf");
+    fs::write(&src, document(&objects)).unwrap();
+    let mut db = Catalog::open(&temp.path().join("library")).unwrap();
+    let plan = db.plan_import(&src).unwrap();
+    let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+        panic!()
+    };
+    let flag = AtomicBool::new(false);
+    for target in [
+        "txt", "epub", "html", "kepub", "docx", "fb2", "rtf", "mobi", "azw3",
+    ] {
+        let request = Request {
+            book: id.clone(),
+            target: target.into(),
+            ..Default::default()
+        };
+        let copy = db.prepare(&request, &flag).unwrap();
+        assert_eq!(
+            copy.after.sample.matches("lighthouse").count(),
+            4,
+            "{target}: {}",
+            copy.after.sample
+        );
+        if target == "txt" {
+            let asset = db.publish(copy, &flag).unwrap();
+            let text = db.open_reader(&id, Some(&asset)).unwrap();
+            assert!(
+                db.layout(&text).unwrap().sections[0]
+                    .2
+                    .starts_with("Section 1")
+            );
+        }
+    }
+}
+
+#[test]
 fn pdf_round_trip_and_verified_source() {
     let temp = tempfile::tempdir().unwrap();
     let src = temp.path().join("File.PDF");
