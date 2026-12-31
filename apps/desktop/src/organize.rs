@@ -23,6 +23,25 @@ pub enum Page {
     Quality,
     Rename,
 }
+enum Delivery {
+    Focus { key: &'static str, entered: bool },
+    Pending(f64, LiveRegion),
+    Sent,
+}
+
+pub struct EditNotice {
+    delivery: Delivery,
+    message: String,
+    page: Option<Page>,
+}
+
+impl EditNotice {
+    fn is_current(&self, desk: &Desk, status: &str) -> bool {
+        let current = if desk.open { &desk.notice } else { status };
+        self.page == desk.open.then_some(desk.page) && self.message == current
+    }
+}
+
 pub struct CoverDraft {
     pub image: Option<LibraryCover>,
     pub preview: Option<rune::Pixels>,
@@ -204,19 +223,20 @@ impl State {
         self.desk.offset = 0;
         self.desk_focus(tx);
     }
+    fn desk_target(&self) -> &'static str {
+        match self.desk.page {
+            Page::Home => "duplicates",
+            Page::Review => "apply-edits",
+            Page::Rename => "new-name",
+            Page::Edit if !self.desk.bulk => "edit-title",
+            Page::Edit => "edit-tags",
+            _ => "desk-back",
+        }
+    }
+
     pub fn desk_focus(&self, tx: &mut Tx) {
         tx.scroll_to("desk-scroll", 0., 0.);
-        tx.focus(
-            match self.desk.page {
-                Page::Home => "duplicates",
-                Page::Review => "apply-edits",
-                Page::Rename => "new-name",
-                Page::Edit if !self.desk.bulk => "edit-title",
-                Page::Edit => "edit-tags",
-                _ => "desk-back",
-            },
-            true,
-        );
+        tx.focus(self.desk_target(), true);
         tx.instant()
     }
     pub fn desk_back(&mut self, tx: &mut Tx) {
@@ -285,7 +305,141 @@ impl State {
             self.go(Page::Edit, tx)
         }
     }
+    fn announce_result(&mut self, message: &str, submitting: bool, failed: bool, tx: &mut Tx) {
+        if !submitting {
+            tx.announce(message.to_owned(), LiveRegion::Polite);
+            return;
+        }
+        // VoiceOver can replace a live announcement with the newly focused
+        // control's speech. Give it both pieces in the same focus event.
+        let delivery = if tx.key_platform() == rune::KeyPlatform::Mac {
+            Delivery::Focus {
+                key: if self.desk.open {
+                    self.desk_target()
+                } else {
+                    self.library_target()
+                },
+                entered: false,
+            }
+        } else {
+            let due = tx.clock() + 0.35;
+            tx.wake_at(due);
+            Delivery::Pending(
+                due,
+                if failed {
+                    LiveRegion::Assertive
+                } else {
+                    LiveRegion::Polite
+                },
+            )
+        };
+        self.edit_notice = Some(EditNotice {
+            delivery,
+            message: message.to_owned(),
+            page: self.desk.open.then_some(self.desk.page),
+        });
+    }
+
+    fn library_target(&self) -> &'static str {
+        if self.inspect && self.compact.get() {
+            "back"
+        } else {
+            "search"
+        }
+    }
+
+    pub fn result_label(&self, key: &str, label: &str) -> String {
+        if let Some(notice) = &self.edit_notice
+            && notice.is_current(&self.desk, &self.status)
+            && matches!(notice.delivery, Delivery::Focus {key: target, ..} if target == key)
+        {
+            return format!("{} {label}", notice.message);
+        }
+        label.to_owned()
+    }
+
+    pub fn clear_result_label(&mut self) {
+        if let Some(notice) = &mut self.edit_notice
+            && matches!(notice.delivery, Delivery::Focus { .. })
+        {
+            notice.delivery = Delivery::Sent;
+        }
+    }
+
+    // Keep the visible status readable without announcing the same result twice.
+    pub fn library_status_live(&self) -> LiveRegion {
+        if self
+            .edit_notice
+            .as_ref()
+            .is_some_and(|n| n.page.is_none() && n.message == self.status)
+        {
+            LiveRegion::Off
+        } else {
+            LiveRegion::Polite
+        }
+    }
+
+    pub fn poll_edit_notice(&mut self, now: f64, tx: &mut Tx) -> bool {
+        let Some(notice) = &mut self.edit_notice else {
+            return false;
+        };
+        if !notice.is_current(&self.desk, &self.status) {
+            self.edit_notice = None;
+            return false;
+        }
+        match notice.delivery {
+            Delivery::Pending(due, priority) if now >= due => {
+                tx.announce(notice.message.clone(), priority);
+            }
+            // Poll runs before the first layout. Text inputs focus an inner child.
+            Delivery::Focus {
+                key,
+                ref mut entered,
+            } => {
+                if tx.focus_within(key) {
+                    *entered = true;
+                    return false;
+                }
+                if !*entered {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        notice.delivery = Delivery::Sent;
+        true
+    }
+
+    pub fn desk_key(&mut self, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+        if e.key == rune::Key::Escape {
+            if !tx.key_repeat() {
+                self.desk_back(tx);
+            }
+            return true;
+        }
+        if !e.is_command('s')
+            || e.mods.shift
+            || e.mods.alt
+            || !matches!(self.desk.page, Page::Edit | Page::Review)
+        {
+            return false;
+        }
+        // Holding Save while a batch preview loads must never confirm the preview.
+        if !tx.key_repeat() {
+            self.submit_edits(tx);
+        }
+        true
+    }
     pub fn submit_edits(&mut self, tx: &mut Tx) {
+        if self.desk.busy {
+            return;
+        }
+        if self.desk.page == Page::Review {
+            if let Some(plan) = self.desk.plan.take() {
+                self.organize_work(Work::Apply(plan), tx);
+            }
+            return;
+        }
         let d = &self.desk;
         let mut patch = Patch::new();
         for (k, edit) in &d.fields {
@@ -330,6 +484,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
     let undoing = matches!(work, Work::Undo(_));
     let mut draft = None;
     let single = matches!(work, Work::SaveEdition(..));
+    let submitting = matches!(work, Work::SaveEdition(..) | Work::Plan(_) | Work::Apply(_));
     let writing = single || matches!(work, Work::Apply(_) | Work::Undo(_));
     let invalidate = match &work {
         Work::SaveEdition(id, _, Some(_)) => Some(id.clone()),
@@ -434,6 +589,7 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         let reset_desk = writing && (!single || result.is_ok());
         // Work that started in the library ends there, also when it fails.
         let done = !s.desk.open || (writing || saved.is_some()) && result.is_ok() && s.desk.direct;
+        let mut failed = result.is_err();
         let mut msg = result.unwrap_or_else(|e| e.to_string());
         if writing {
             s.undo = last.map(|plan| (msg.clone(), plan));
@@ -461,7 +617,10 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                         s.refresh()
                     }
                 }
-                Err(e) => msg = e.to_string(),
+                Err(e) => {
+                    failed = true;
+                    msg = e.to_string();
+                }
             }
         }
         s.status.clear();
@@ -489,16 +648,9 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         }
         if done {
             s.desk = Desk::default();
+            s.announce_result(&msg, submitting, failed, tx);
             s.status = msg;
-            tx.announce(s.status.clone(), LiveRegion::Polite);
-            tx.focus(
-                if s.inspect && s.compact.get() {
-                    "back"
-                } else {
-                    "search"
-                },
-                true,
-            );
+            tx.focus(s.library_target(), true);
             tx.instant();
             return;
         }
@@ -515,11 +667,112 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
             };
         }
         if !msg.is_empty() {
-            tx.announce(msg.clone(), LiveRegion::Polite);
+            s.announce_result(&msg, submitting, failed, tx);
         }
         s.desk.notice = msg;
         s.desk_focus(tx)
     });
+}
+
+#[test]
+fn mac_metadata_results_follow_focus_once() {
+    use rune::{Env, Key, KeyEvent, Runtime};
+    let mut rt = Runtime::new(
+        State::default(),
+        crate::view::library,
+        (1000., 700.),
+        Env::new(false, 1.),
+    );
+    rt.set_key_platform(rune::KeyPlatform::Mac);
+    rt.set_tab_visits_controls(true);
+    rt.poll = Some(State::poll);
+    rt.frame(0.);
+    let check = |rt: &mut Runtime<State>, expected: &str| {
+        for _ in 0..6 {
+            rt.frame(0.1);
+        }
+        let tree = rt.accessibility_tree();
+        let (_, node) = tree.nodes.iter().find(|(id, _)| *id == tree.focus).unwrap();
+        assert_eq!(node.label(), Some(expected));
+        assert!(rt.take_announcements().is_empty());
+    };
+    rt.update(|s, tx| {
+        s.ready = true;
+        s.desk.open = true;
+        s.desk.page = Page::Edit;
+        s.desk.notice = "Title cannot be blank.".into();
+        s.announce_result("Title cannot be blank.", true, true, tx);
+        s.desk_focus(tx);
+    });
+    check(&mut rt, "Title cannot be blank. Title");
+    rt.key(KeyEvent::from(Key::Text("Book".into())));
+    check(&mut rt, "Title");
+    rt.update(|s, tx| {
+        s.desk = Desk::default();
+        s.status = "Changes saved.".into();
+        s.announce_result("Changes saved.", true, false, tx);
+        tx.focus(s.library_target(), true);
+    });
+    check(&mut rt, "Changes saved. Search books, authors, tags…");
+    assert_eq!(rt.state.library_status_live(), LiveRegion::Off);
+    rt.key(KeyEvent::from(Key::Tab));
+    rt.frame(0.1);
+    rt.update(|_, tx| tx.focus("search", true));
+    check(&mut rt, "Search books, authors, tags…");
+}
+
+#[test]
+fn metadata_results_wait_for_focus_and_skip_superseded_messages() {
+    use rune::{Env, Runtime};
+    let mut rt = Runtime::new(
+        State::default(),
+        crate::view::library,
+        (1000., 700.),
+        Env::new(false, 1.),
+    );
+    rt.set_key_platform(rune::KeyPlatform::Linux);
+    rt.poll = Some(State::poll);
+    rt.frame(0.);
+    let saved = "Changes saved.";
+    let error = "Title cannot be blank.";
+    rt.update(|s, tx| {
+        s.ready = true;
+        s.status = saved.into();
+        s.announce_result(saved, true, false, tx);
+        tx.focus("search", true);
+    });
+    rt.frame(0.1);
+    assert!(rt.take_announcements().is_empty());
+    assert_eq!(rt.state.library_status_live(), LiveRegion::Off);
+    for _ in 0..6 {
+        rt.frame(0.1);
+    }
+    assert_eq!(
+        rt.take_announcements(),
+        [(saved.into(), LiveRegion::Polite)]
+    );
+    rt.update(|s, tx| {
+        s.desk.open = true;
+        s.desk.page = Page::Edit;
+        s.desk.notice = error.into();
+        s.announce_result(error, true, true, tx);
+        s.desk_focus(tx);
+    });
+    for _ in 0..6 {
+        rt.frame(0.1);
+    }
+    assert_eq!(
+        rt.take_announcements(),
+        [(error.into(), LiveRegion::Assertive)]
+    );
+    rt.update(|s, tx| {
+        s.announce_result(error, true, true, tx);
+        s.desk_back(tx);
+    });
+    for _ in 0..6 {
+        rt.frame(0.1);
+    }
+    assert!(rt.take_announcements().is_empty());
 }
 
 /// Give one field the same value in several books.

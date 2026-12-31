@@ -14,6 +14,11 @@ func walk(_ element: AXUIElement) {
             print(text)
         }
     }
+    if read(element, kAXRoleAttribute) as? String == "AXTextField",
+       read(element, kAXFocusedAttribute) as? Bool == true,
+       let title = read(element, kAXTitleAttribute) as? String {
+        print("Focused field: " + title)
+    }
     // Compare the native index with the position in the title VoiceOver reads.
     if read(element, kAXRoleAttribute) as? String == "AXRow",
        read(element, kAXFocusedAttribute) as? Bool == true,

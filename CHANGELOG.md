@@ -8,11 +8,13 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Added
 
+- Open the metadata editor with Ctrl+I and save with Ctrl+S (⌘I and ⌘S on macOS). For multiple books, review the changes before pressing the save shortcut again.
 - Select individual library books with Space or a range with Shift+Space. Screen readers can identify each book’s position and selection state in List and Covers.
 - Open **Page text** with F7 to read, select and copy text from the reader with the keyboard.
 
 ### Fixed
 
+- Escape cancels metadata edits directly from a field. Screen readers receive save results after focus moves and the save button includes its shortcut in its accessible name.
 - Reach EPUB links with the keyboard. Hanni asks before opening web and email links.
 - The reader draws the keyboard focus outline over the page.
 - On macOS, select .fb2.zip books in Add books and use ⌃⌘F for full screen.

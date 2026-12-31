@@ -496,11 +496,7 @@ pub(super) fn review(s: &State, p: Theme, w: f32) -> El {
     let changes = plan.changes();
     let n = books_count(changes.len());
     let about = format!("{n} will change in your library. The files stay as they are.");
-    let apply = primary("apply-edits", "Save changes", p, |s, tx| {
-        if let Some(plan) = s.desk.plan.take() {
-            s.organize_work(Work::Apply(plan), tx)
-        }
-    });
+    let apply = edit_action("apply-edits", "Save changes", p, w);
     // Books with the same change share a card.
     let mut groups: Vec<(Vec<_>, Vec<_>)> = Vec::new();
     for c in changes.iter().skip(d.offset).take(25) {

@@ -113,12 +113,19 @@ fn primary(
     p: Theme,
     f: impl Fn(&mut State, &mut Tx) + 'static,
 ) -> El {
+    primary_button(id, name, p, f).child(label(name, 15., p.on))
+}
+fn primary_button(
+    id: &'static str,
+    name: &str,
+    p: Theme,
+    f: impl Fn(&mut State, &mut Tx) + 'static,
+) -> El {
     button(id, name, p, f)
         .fill(p.accent)
         // The usual ring would not show on this fill.
         .focus_ring(2., -4., p.on)
         .hover(p.accent.alpha(0.9))
-        .child(label(name, 15., p.on))
 }
 fn add(_: &mut State, tx: &mut Tx) {
     // AppKit resolves a single extension to a UTType. The importer checks
@@ -363,15 +370,19 @@ fn toolbar(s: &State, p: Theme, w: f32, rail: f32, layer: &mut Vec<El>) -> El {
     );
     let in_collection = matches!(s.filter, Filter::Collection(_));
     let search = TextInput::new(&s.search)
-        .label(if in_collection {
-            "Search this collection"
-        } else {
-            "Search books, authors, tags…"
-        })
+        .label(s.result_label(
+            "search",
+            if in_collection {
+                "Search this collection"
+            } else {
+                "Search books, authors, tags…"
+            },
+        ))
         .placeholder(search_placeholder(search_width, in_collection))
         .width(Some(search_width))
         .on_edit(|s: &mut State| &mut s.search)
         .on_change(|s: &mut State, tx| {
+            s.clear_result_label();
             s.inspect = false;
             s.show_filters = false;
             s.reset(tx)
@@ -769,6 +780,7 @@ fn book_actions(menu: rune_kit::Menu, p: Theme) -> rune_kit::Menu {
         .item(
             MenuItem::new("Edit metadata")
                 .key("edit")
+                .help(crate::keys("Edit metadata · Ctrl+I"))
                 .icon(&EDIT)
                 .on_select_tx(State::edit_metadata),
         )
@@ -814,11 +826,14 @@ fn details(s: &State, p: Theme, width: f32, layer: &mut Vec<El>) -> El {
     }
     let mut top = row().center_y().h(56.).gap(6.);
     if s.compact.get() {
-        top = top.child(action("back", "Back", p, |s, tx| {
-            tx.instant();
-            s.inspect = false;
-            s.navigate(0, tx)
-        }))
+        top = top.child(
+            action("back", "Back", p, |s, tx| {
+                tx.instant();
+                s.inspect = false;
+                s.navigate(0, tx)
+            })
+            .label(s.result_label("back", "Back")),
+        )
     }
     top = top
         .child(label("Book details", 14., p.ink))
@@ -2327,7 +2342,7 @@ fn library_view<const FULL_LIST: bool>(s: &State, cx: &mut Cx<State>) -> El {
                     label(status, 13., p.soft)
                         .shrink()
                         .min_w(0.)
-                        .live_region(rune::LiveRegion::Polite),
+                        .live_region(s.library_status_live()),
                 )
                 .children(undo_button(s, &s.status, p).map(|b| b.h(26.).ml(10.)))
                 .child(el().grow(1.))
