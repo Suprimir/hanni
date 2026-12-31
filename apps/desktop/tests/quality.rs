@@ -463,6 +463,36 @@ fn azw3_roundtrip_through_the_sandboxed_decoder() {
 }
 
 #[test]
+fn kindle_chapter_links_resolve_after_decoding() {
+    use boko::{
+        Book, Format,
+        export::{Azw3Exporter, Exporter},
+    };
+    let source = epub_with(&[
+        ("OEBPS/content.opf", opf(TITLE, "", SPINE)),
+        (
+            "OEBPS/nav.xhtml",
+            xhtml(&NAV.replace("c2.xhtml#fin", "c2.xhtml")),
+        ),
+        (
+            "OEBPS/c1.xhtml",
+            xhtml(r#"<h1>Start</h1><p><a href="c2.xhtml">Go to island</a></p>"#),
+        ),
+        (
+            "OEBPS/c2.xhtml",
+            xhtml("<h1>Island</h1><p>The lighthouse.</p>"),
+        ),
+        ("OEBPS/cover.png", png()),
+    ]);
+    let book = Book::from_bytes(&source, Format::Epub).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    Azw3Exporter::new().export(&book, &mut out).unwrap();
+    let report = inspect(out.get_ref(), "azw3").unwrap();
+    assert!(!has(&report, "missing anchor"), "{:?}", report.warnings);
+    assert!(report.sample.contains("Go to island"));
+}
+
+#[test]
 fn compare_reports_lost_text_chapters_images_and_title() {
     let before = Report {
         size: 1000,

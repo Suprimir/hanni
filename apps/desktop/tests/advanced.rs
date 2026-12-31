@@ -92,6 +92,40 @@ fn reject_stale_cross_edition_and_cancelled_work() {
 }
 
 #[test]
+fn plain_text_without_headings_uses_the_catalog_title() {
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let id = import(&mut db, &dir.path().join("Source.txt"), b"Ships sail home.");
+    db.rename(&id, "Harbour & Sea").unwrap();
+    let flag = AtomicBool::new(false);
+    let copy = db.prepare(&request(&id, "txt"), &flag).unwrap();
+    let asset = db.publish(copy, &flag).unwrap();
+    for source in [None, Some(asset.as_str())] {
+        let text = db.open_reader(&id, source).unwrap();
+        assert_eq!(db.layout(&text).unwrap().sections[0].2, "Harbour & Sea");
+    }
+}
+
+#[test]
+fn a_plain_text_title_is_not_printed_twice() {
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let id = import(
+        &mut db,
+        &dir.path().join("Harbour.txt"),
+        b"Harbour\n\nShips sail home.",
+    );
+    let flag = AtomicBool::new(false);
+    let preview = db.prepare(&request(&id, "pdf"), &flag).unwrap();
+    let pdf = minji::Pdf::new(preview.bytes().to_vec()).unwrap();
+    assert_eq!(pdf.page_count(), 1);
+    assert_eq!(pdf.info().title.as_deref(), Some("Harbour"));
+    let text = pdf.text(0).unwrap();
+    assert_eq!(text.text().matches("Harbour").count(), 1);
+    assert!(text.text().contains("Ships sail home."));
+}
+
+#[test]
 fn profiles_and_legacy_text_preserve_original_bytes() {
     let dir = tempdir().unwrap();
     let mut db = Catalog::open(&dir.path().join("library")).unwrap();

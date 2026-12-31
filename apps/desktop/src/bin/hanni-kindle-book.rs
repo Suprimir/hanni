@@ -1,5 +1,6 @@
 //! One-shot, bounded Mobipocket/KF8 decoder. No paths, files or network APIs.
 use boko::{Book, Format};
+use std::collections::HashSet;
 use std::io::{self, Cursor, Read, Write};
 
 const LIMIT: u64 = 64 << 20;
@@ -81,7 +82,7 @@ fn finish_epub(book: &Book, bytes: Vec<u8>) -> Option<Vec<u8>> {
         .ok()?
         .read_to_string(&mut nav)
         .ok()?;
-    let mut missing = Vec::new();
+    let mut missing = HashSet::new();
     let mut last = String::new();
     let mut html = String::new();
     for node in roxmltree::Document::parse(&nav.replace("<!DOCTYPE html>", ""))
@@ -104,7 +105,7 @@ fn finish_epub(book: &Book, bytes: Vec<u8>) -> Option<Vec<u8>> {
         }
         if !html.contains(&format!("id=\"aid-{id}\"")) && !html.contains(&format!("id='aid-{id}'"))
         {
-            missing.push((href.to_string(), path.to_string()));
+            missing.insert(href.to_owned());
         }
     }
     if extra.is_none() && missing.is_empty() {
@@ -120,14 +121,18 @@ fn finish_epub(book: &Book, bytes: Vec<u8>) -> Option<Vec<u8>> {
                 writer.start_file(name, options).ok()?;
                 writer.write_all(opf.as_bytes()).ok()?;
             }
-            "OEBPS/nav.xhtml" | "OEBPS/toc.ncx" if !missing.is_empty() => {
+            path if !missing.is_empty()
+                && (path == "OEBPS/nav.xhtml"
+                    || path == "OEBPS/toc.ncx"
+                    || path.starts_with("OEBPS/part") && path.ends_with(".html")) =>
+            {
+                // KF8 can use the same synthetic destination in chapter links
+                // and in the table of contents. Resolve both to the chapter.
                 let mut text = String::new();
                 item.read_to_string(&mut text).ok()?;
-                for (href, path) in &missing {
-                    text = text.replace(&format!("\"{href}\""), &format!("\"{path}\""));
-                }
+                let fixed = fix_links(&text, &missing);
                 writer.start_file(name, options).ok()?;
-                writer.write_all(text.as_bytes()).ok()?;
+                writer.write_all(fixed.as_bytes()).ok()?;
             }
             _ => writer.raw_copy_file(item).ok()?,
         }
@@ -143,6 +148,52 @@ fn finish_epub(book: &Book, bytes: Vec<u8>) -> Option<Vec<u8>> {
     }
     Some(writer.finish().ok()?.into_inner())
 }
+
+// The exporter supplies the HTML and NCX wrappers. Skip their doctypes and
+// edit only link attributes, preserving literal text, markup and valid IDs.
+fn fix_links(text: &str, missing: &HashSet<String>) -> String {
+    let start = text
+        .find("<html")
+        .or_else(|| text.find("<ncx"))
+        .unwrap_or(0);
+    let Ok(doc) = roxmltree::Document::parse(&text[start..]) else {
+        return text.to_owned();
+    };
+    let mut result = String::new();
+    let mut cursor = 0;
+    for node in doc.descendants() {
+        let key = match node.tag_name().name() {
+            "a" => "href",
+            "content" => "src",
+            _ => continue,
+        };
+        if let Some(attr) = node.attribute_node(key)
+            && missing.contains(attr.value())
+        {
+            let range = attr.range_value();
+            let value = &text[start + range.start..start + range.end];
+            if let Some(fragment) = value.find("#aid-") {
+                result.push_str(&text[cursor..start + range.start + fragment]);
+                cursor = start + range.end;
+            }
+        }
+    }
+    result.push_str(&text[cursor..]);
+    result
+}
+
+#[test]
+fn only_missing_synthetic_link_targets_fall_back_to_the_chapter() {
+    let missing = HashSet::from(["part0001.html#aid-001O".to_string()]);
+    let chapter = r#"<html><body><p> href="part0001.html#aid-001O"</p><a href="part0001.html#aid-001O">Go</a><a href="part0001.html#fin">End</a></body></html>"#;
+    assert_eq!(
+        fix_links(chapter, &missing),
+        chapter.replace(r#"#aid-001O">Go"#, r#"">Go"#)
+    );
+    let toc = r#"<!DOCTYPE ncx><ncx><content src="part0001.html#aid-001O"/></ncx>"#;
+    assert_eq!(fix_links(toc, &missing), toc.replace("#aid-001O", ""));
+}
+
 fn run() -> Option<()> {
     let mut data = Vec::new();
     io::stdin().take(LIMIT + 1).read_to_end(&mut data).ok()?;

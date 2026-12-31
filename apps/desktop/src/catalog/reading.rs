@@ -126,9 +126,19 @@ impl Catalog {
         let path = self.file_for(id, asset)?;
         if path.extension().is_some_and(|ext| ext == "txt") {
             let (bytes, hash) = self.verified_binary(id, asset, 8 << 20, Error::Text)?;
+            // Plain text has no embedded title. Use the edition name for the
+            // fallback section without replacing headings found in the text.
+            let title: String =
+                self.db
+                    .query_row("SELECT title FROM book WHERE id=?1", [id], |row| row.get(0))?;
+            let title: String = title
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(500)
+                .collect();
             let epub = super::rebuild::text(
                 &bytes,
-                &serde_json::json!({"keep_lines":true}),
+                &serde_json::json!({"keep_lines":true, "title": title}),
                 &std::sync::atomic::AtomicBool::new(false),
             )?;
             return Ok((super::azw3::parse_epub(&epub)?, hash));

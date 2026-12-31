@@ -484,7 +484,18 @@ fn paginate(
     destinations: impl Iterator<Item = Option<(usize, usize)>>,
 ) {
     press.pages = 0;
-    press.title(book);
+    // A title already printed as the opening paragraph needs no separate
+    // title-only sheet. Keep the sheet when it also carries author credits.
+    let starts_with_title = match book.chapters.iter().flatten().next() {
+        Some(Block::Heading(_, runs) | Block::Para { runs, .. }) => {
+            let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+            text.split_whitespace().eq(book.title.split_whitespace())
+        }
+        _ => false,
+    };
+    if !starts_with_title || !book.authors.is_empty() {
+        press.title(book);
+    }
     let mut starts: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     for (i, destination) in destinations.enumerate() {
         press.places.push(None);

@@ -140,47 +140,49 @@ pub fn layout(words: Vec<Word>, height: f64) -> Page {
     Page { height, lines: out }
 }
 
-fn signature(text: &str) -> String {
-    let mut s = String::new();
-    for c in text.to_lowercase().chars() {
-        let c = if c.is_ascii_digit() { '#' } else { c };
-        if c.is_whitespace() {
-            if !s.ends_with(' ') {
-                s.push(' ');
-            }
-        } else if !(c == '#' && s.ends_with('#')) {
-            s.push(c);
+// Only normalize a standalone page number at an edge. Numbers inside
+// prose distinguish lines such as "Section 1 Alpha" and "Section 2 Alpha".
+fn running_line(height: f64, line: &Line) -> Option<(bool, String)> {
+    let top = line.y1 <= height * 0.12;
+    if !top && line.y0 < height * 0.88 {
+        return None;
+    }
+    let text = line.text.trim();
+    if text.ends_with(['.', '!', '?', '…', '。', '！', '？']) {
+        return None;
+    }
+    let mut words: Vec<_> = text.split_whitespace().collect();
+    let last = words.len().checked_sub(1)?;
+    for i in [0, last] {
+        if words[i].bytes().all(|b| b.is_ascii_digit()) {
+            words[i] = "#";
         }
     }
-    s.trim().to_string()
+    Some((top, words.join(" ").to_lowercase()))
 }
 
-/// Remove top/bottom band lines that repeat on at least three pages and a quarter of them.
+/// Remove running heads and footers seen on at least three pages and a quarter of them.
 fn strip_repeated(pages: &mut [Page]) {
-    let band = |p: &Page, l: &Line| l.y1 <= p.height * 0.12 || l.y0 >= p.height * 0.88;
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    for p in pages.iter() {
-        let mut keys: Vec<String> = p
+    let mut seen = HashMap::new();
+    for page in pages.iter().filter(|p| p.lines.len() > 1) {
+        let mut keys: Vec<_> = page
             .lines
             .iter()
-            .filter(|l| band(p, l))
-            .map(|l| signature(&l.text))
+            .filter_map(|l| running_line(page.height, l))
             .collect();
         keys.sort();
         keys.dedup();
-        for k in keys {
-            *seen.entry(k).or_default() += 1;
+        for key in keys {
+            *seen.entry(key).or_insert(0usize) += 1;
         }
     }
     let total = pages.len();
-    for p in pages.iter_mut() {
-        let height = p.height;
-        p.lines.retain(|l| {
-            let band = l.y1 <= height * 0.12 || l.y0 >= height * 0.88;
-            !(band
-                && seen
-                    .get(&signature(&l.text))
-                    .is_some_and(|&n| n >= 3 && n * 4 >= total))
+    for page in pages.iter_mut().filter(|p| p.lines.len() > 1) {
+        let height = page.height;
+        page.lines.retain(|line| {
+            running_line(height, line)
+                .and_then(|key| seen.get(&key))
+                .is_none_or(|&n| n < 3 || n * 4 < total)
         });
     }
 }
@@ -344,6 +346,23 @@ mod tests {
             text,
             "A cooperative text goes on and ends.\n\nNew paragraph.\n"
         );
+    }
+
+    #[test]
+    fn numbered_sections_and_sentences_in_the_top_margin_are_body_text() {
+        let pages = (1..=4)
+            .map(|n| {
+                let mut words = row(40., 20., &format!("Section {n} Alpha"));
+                words.extend(row(40., 40., "The lighthouse marks the bay."));
+                words.extend(row(40., 200., "Another paragraph."));
+                layout(words, 800.)
+            })
+            .collect();
+        let text = assemble(pages);
+        for n in 1..=4 {
+            assert!(text.contains(&format!("Section {n} Alpha")), "{text}");
+        }
+        assert_eq!(text.matches("lighthouse").count(), 4);
     }
 
     #[test]
