@@ -202,6 +202,8 @@ fn find(l: &Layout, p: Theme, w: f32) -> El {
                 .on_edit(|s: &mut State| &mut s.layout_mut().unwrap().tools.query)
                 .on_change(|s: &mut State, _| {
                     if let Some(l) = s.layout_mut() {
+                        l.tools.focus_count = false;
+                        l.panel_jump = None;
                         l.tools.message.clear();
                         l.tools.hits = Default::default()
                     }
@@ -211,7 +213,19 @@ fn find(l: &Layout, p: Theme, w: f32) -> El {
                 .key("reader-find"),
         )
         .child(primary("search-book", "Find", p, State::find_text))
-        .child(prose(&t.message, p))
+        .child(if t.focus_count {
+            // VoiceOver reads the result once, before the list of matches.
+            col()
+                .key("match-count")
+                .role("group")
+                .label(t.message.clone())
+                .focusable(true)
+                .focus_ring(2., -2., p.focus)
+                .w_full()
+                .child(prose(&t.message, p).a11y_hidden())
+        } else {
+            prose(&t.message, p)
+        })
         .children(
             // Nothing is left to read once a search covers every page.
             (OCR && l.comic

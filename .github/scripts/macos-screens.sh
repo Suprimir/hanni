@@ -104,6 +104,21 @@ wait_for "Chapter one · Page 1 of 1"
 wait_for "A short text that opens in the reader."
 shot 3-reader
 
+# Check the actual focus target after each asynchronous search.
+press 'keystroke "f" using command down'
+wait_for "Focused field: Find in book"
+press 'keystroke "short"'
+press 'key code 36'
+wait_for "Focused match count: 1 match"
+press 'keystroke "f" using command down'
+wait_for "Focused field: Find in book"
+press 'keystroke "a" using command down'
+press 'keystroke "zzqnevermatch"'
+press 'key code 36'
+wait_for "Focused match count: 0 matches"
+press 'key code 53'
+wait_for "Page text"
+
 press 'key code 98' # F7
 wait_for "Focused text range: Chapter one"
 wait_for "Focused text range: A short text that opens in the reader."

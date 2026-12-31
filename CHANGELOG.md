@@ -14,6 +14,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Reader search focuses the match count for VoiceOver on macOS. Screen readers receive the new page position after a jump with the search or contents panel open.
 - Escape cancels metadata edits directly from a field. Screen readers receive save results after focus moves and the save button includes its shortcut in its accessible name.
 - Reach EPUB links with the keyboard. Hanni asks before opening web and email links.
 - The reader draws the keyboard focus outline over the page.

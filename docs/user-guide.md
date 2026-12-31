@@ -438,6 +438,9 @@ estimates. All are local to this edition and available offline.
   or annotate. Backspace returns to the previous location. Search ignores
   case and accents, shows up to 200 matches and reports skipped documents.
   It targets UTF-8 XHTML and PDF text layers, not text inside illustrations.
+  On macOS with VoiceOver, focus moves to the match count after a search.
+  Activate a result to focus its page. Press ⌘F to return to the search
+  field or Escape to close the panel.
 - Ctrl+K opens the offline English dictionary. You can also look up a
   selection directly. Install WordNet 3.0 separately. Put the unmodified
   [WordNet archive](https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip)
