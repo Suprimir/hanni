@@ -146,12 +146,22 @@ jobs:
       - name: Build the app and test
         run: |
           cargo build --locked --workspace --bins
-          cargo test --locked -p hanni-desktop --test comics --test pdf --test writers
+          cargo test --locked -p hanni-desktop --test comics --test export --test pdf --test writers
           python3 apps/desktop/macos.py target/debug
           app=target/debug/Hanni.app
           plutil -lint "$app/Contents/Info.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = "$(cat apps/desktop/app-id)"
           codesign --verify --strict "$app"
+      - name: Test export on an exFAT disk image
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/hanni-exfat.XXXXXXXX")
+          export HANNI_TEST_VOLUME="$work/volume"
+          mkdir "$HANNI_TEST_VOLUME"
+          hdiutil create -size 128m -fs ExFAT -volname HanniQA "$work/test.dmg"
+          hdiutil attach -nobrowse -mountpoint "$HANNI_TEST_VOLUME" "$work/test.dmg"
+          trap 'hdiutil detach "$HANNI_TEST_VOLUME"' EXIT
+          diskutil info "$HANNI_TEST_VOLUME" | grep -i 'File System Personality:.*ExFAT'
+          cargo test --locked -p hanni-desktop --test export -- --ignored --exact export_on_mounted_volume
       - name: Open the app and take screenshots
         timeout-minutes: 5
         run: .github/scripts/macos-screens.sh target/debug/Hanni.app "$RUNNER_TEMP/screens"

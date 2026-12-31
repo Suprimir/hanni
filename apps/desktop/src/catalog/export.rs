@@ -164,6 +164,10 @@ impl Catalog {
         let path = folder.join(format!(".hanni-{token}.part"));
         match path.symlink_metadata() {
             Ok(meta) if matches_stage(&path, &meta, identity)? => fs::remove_file(path)?,
+            // An older export may have recorded the provisional inode of an
+            // empty exFAT file. Leave an unrecognized file alone and retry
+            // with a fresh UUID instead of blocking every export here.
+            Ok(meta) if meta.is_file() => {}
             Ok(_) => return Err(Error::Conflict),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e.into()),
@@ -273,7 +277,7 @@ impl Catalog {
         }
         let mut output = options.open(&stage)?;
         let mut temp = tempfile::TempPath::try_from_path(&stage)?;
-        let identity = stamp(&output)?;
+        let mut identity = stamp(&output)?;
         let record = format!("{token}:{identity}");
         self.db.execute(
             "INSERT INTO catalog_meta(key,value) VALUES(?1,?2)",
@@ -289,11 +293,28 @@ impl Catalog {
                 if n == 0 {
                     break;
                 }
-                written += n as u64;
-                if written > size {
+                if n as u64 > size - written {
                     return Err(Error::Damaged);
                 }
-                output.write_all(&buf[..n])?;
+                let write = output.write_all(&buf[..n]);
+                if written == 0 {
+                    // macOS exFAT can assign a new inode on first allocation.
+                    // Only trust the original open handle, never the path.
+                    // Record it before cancellation, even after a partial write.
+                    let allocated = stamp(&output)?;
+                    if allocated != identity {
+                        let updated = self.db.execute(
+                            "UPDATE catalog_meta SET value=?1 WHERE key=?2 AND value=?3",
+                            rusqlite::params![format!("{token}:{allocated}"), journal, record],
+                        )?;
+                        if updated != 1 {
+                            return Err(Error::Conflict);
+                        }
+                        identity = allocated;
+                    }
+                }
+                write?;
+                written += n as u64;
                 if !progress((written * 50 / size.max(1)) as u8) {
                     return Err(Error::ExportCancelled);
                 }
