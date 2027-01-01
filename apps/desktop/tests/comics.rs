@@ -124,6 +124,53 @@ fn archives_keep_natural_order_metadata_and_originals() {
     }
 }
 #[test]
+fn continuous_comics_keep_the_page_visible_across_mode_changes() {
+    for (ext, data) in [
+        ("cbz", cbz(pages())),
+        ("cbr", cbr(ArchiveVersion::Rar50, false, pages())),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(format!("strip.{ext}"));
+        fs::write(&path, data).unwrap();
+        let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+        let plan = db.plan_import(&path).unwrap();
+        let ImportOutcome::Imported(id) = db.commit_import(plan).unwrap() else {
+            panic!()
+        };
+        let Images::Fixed(doc) = db.open_reader(&id, None).unwrap().images else {
+            panic!()
+        };
+        // Each 80x120 page fills 480 rows at this width.
+        let mut q = json!({"op":"layout","section":1,"w":320,"h":240,"style":[1,1,100,0,0,0]});
+        for (mode, delta, top) in [
+            (1, 0, 480),
+            (0, 0, 480),
+            (0, 180, 660),
+            (0, 240, 900),
+            (0, 180, 1080),
+            (0, -420, 660),
+            (1, 0, 480),
+            (0, 0, 480),
+        ] {
+            q["style"][1] = json!(mode);
+            q["op"] = json!(if delta == 0 { "layout" } else { "scroll" });
+            q["delta"] = json!(delta);
+            let (info, pixels) = doc.comic_frame(&q).unwrap();
+            // Fitted pages have margins. Continuous mode must fill every row.
+            let rows = if mode == 1 { 6..234 } else { 0..240 };
+            for y in rows {
+                let mut expected = [0, 0, 0, 255];
+                expected[(top + y) / 480] = 255;
+                let i = (y * 320 + 160) * 4;
+                assert_eq!(&pixels[i..i + 4], &expected, "{ext} {q} row {y}");
+            }
+            q["section"] = info["section"].clone();
+            q["anchor"] = info["anchor"].clone();
+        }
+    }
+}
+
+#[test]
 fn cover_spreads_and_vertical_seams() {
     let mut child = Command::new(fixed::helper(true).unwrap())
         .stdin(Stdio::piped())

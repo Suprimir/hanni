@@ -147,6 +147,7 @@ jobs:
         run: |
           cargo build --locked --workspace --bins
           cargo test --locked -p hanni-desktop --test comics --test export --test organizer --test pdf --test writers
+          cargo test --locked -p hanni-desktop --bin hanni-desktop flow::tests::chapters_follow_each_other_without_a_seam -- --exact
           cargo test --locked -p hanni-desktop --lib catalog::proof::tests::live_renderer_reuses_one_book_only_and_matches_fresh_pages -- --exact
           python3 apps/desktop/macos.py target/debug
           app=target/debug/Hanni.app

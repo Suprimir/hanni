@@ -16,21 +16,23 @@ fn put(h: &mut [u8], at: usize, x: u32) {
 
 fn html(book: &Book, rec: &std::collections::BTreeMap<usize, usize>) -> String {
     let mut h = format!(
-        "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/><title>{0}</title></head><body>\n<h1>{0}</h1>\n",
+        "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"/><title>{0}</title></head><body>\n",
         xml(&book.meta.title)
     );
-    if !book.meta.authors.is_empty() {
-        h.push_str(&format!(
-            "<p><i>{}</i></p>\n",
-            xml(&book.meta.authors.join(", "))
-        ));
+
+    let mut byline = (!book.meta.authors.is_empty())
+        .then(|| format!("<p><i>{}</i></p>\n", xml(&book.meta.authors.join(", "))));
+    if !super::starts_with_title(book) {
+        h.push_str(&format!("<h1>{}</h1>\n", xml(&book.meta.title)));
+        if let Some(credit) = byline.take() {
+            h.push_str(&credit);
+        }
     }
     for (n, chapter) in book.chapters.iter().enumerate() {
-        h.push_str(&format!(
-            "<mbp:pagebreak/><a id=\"c{}\" name=\"c{}\"></a>\n",
-            n + 1,
-            n + 1
-        ));
+        if n > 0 {
+            h.push_str("<mbp:pagebreak/>");
+        }
+        h.push_str(&format!("<a id=\"c{}\" name=\"c{}\"></a>\n", n + 1, n + 1));
         for b in chapter {
             match b {
                 Block::Heading(level, runs) => {
@@ -65,6 +67,9 @@ fn html(book: &Book, rec: &std::collections::BTreeMap<usize, usize>) -> String {
                     }
                 }
                 Block::Rule => h.push_str("<hr/>\n"),
+            }
+            if let Some(credit) = byline.take() {
+                h.push_str(&credit);
             }
         }
     }
