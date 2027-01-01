@@ -176,6 +176,7 @@ impl Catalog {
             })
         };
         let profile = (before != after).then_some(ProfileChange { before, after });
-        self.plan_changes(items, None, profile)
+        let plan = self.plan_changes(items, None, profile)?;
+        self.with_shelves(plan, "collection", old, name)
     }
 }

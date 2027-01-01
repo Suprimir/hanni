@@ -63,35 +63,74 @@ struct Term {
     arg: String,
     negative: bool,
 }
+// Keep source spans so a rename can leave all other terms and spacing intact.
+fn words(raw: &str, mut visit: impl FnMut(usize, usize, &str)) {
+    let mut word = String::new();
+    let mut start = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, ch) in raw.char_indices() {
+        if escaped {
+            word.push(ch);
+            escaped = false;
+        } else if ch == '\\' && quoted {
+            escaped = true
+        } else if ch == '"' {
+            quoted = !quoted
+        } else if ch.is_whitespace() && !quoted {
+            if !word.is_empty() {
+                visit(start, i, &word);
+                word.clear();
+            }
+            start = i + ch.len_utf8();
+        } else {
+            word.push(ch)
+        }
+    }
+    if !word.is_empty() {
+        visit(start, raw.len(), if quoted { word.trim() } else { &word });
+    }
+}
+
+pub(super) fn relabel(raw: &str, field: &str, old_key: &str, new: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut end = 0;
+    words(raw, |i, j, word| {
+        let Some((prefix, value)) = word.split_once(':') else {
+            return;
+        };
+        if prefix
+            .strip_prefix('-')
+            .unwrap_or(prefix)
+            .eq_ignore_ascii_case(field)
+            && fold(value) == old_key
+        {
+            out.push_str(&raw[end..i]);
+            out.push_str(prefix);
+            out.push_str(":\"");
+            out.push_str(&new.replace('\\', "\\\\").replace('"', "\\\""));
+            out.push('"');
+            end = j;
+        }
+    });
+    if end == 0 {
+        return None;
+    }
+    out.push_str(&raw[end..]);
+    (out != raw).then_some(out)
+}
+
 pub struct Query(Vec<Vec<Term>>);
 impl Query {
     pub fn new(raw: &str) -> Self {
         let mut groups = vec![Vec::new()];
-        let mut word = String::new();
-        let mut quoted = false;
-        let mut escaped = false;
-        for ch in raw.chars().chain([' ']) {
-            if escaped {
-                word.push(ch);
-                escaped = false;
-            } else if ch == '\\' && quoted {
-                escaped = true
-            } else if ch == '"' {
-                quoted = !quoted
-            } else if ch.is_whitespace() && !quoted {
-                if word == "|" {
-                    groups.push(Vec::new())
-                } else if !word.is_empty() {
-                    groups.last_mut().unwrap().push(Term::new(&word))
-                }
-                word.clear();
-            } else {
-                word.push(ch)
+        words(raw, |_, _, word| {
+            if word == "|" {
+                groups.push(Vec::new())
+            } else if !word.is_empty() {
+                groups.last_mut().unwrap().push(Term::new(word))
             }
-        }
-        if !word.trim().is_empty() {
-            groups.last_mut().unwrap().push(Term::new(word.trim()))
-        }
+        });
         groups.retain(|g| !g.is_empty());
         Self(groups)
     }

@@ -318,7 +318,36 @@ impl CoverChange {
 }
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
+struct ShelfChange {
+    name: String,
+    before: String,
+    after: String,
+}
+
+impl ShelfChange {
+    fn write(&self, db: &Connection, undo: bool) -> Result<()> {
+        let (from, to) = if undo {
+            (&self.after, &self.before)
+        } else {
+            (&self.before, &self.after)
+        };
+        if db.execute(
+            "UPDATE saved_search SET query=?1 WHERE name_key=?2 AND query=?3",
+            params![to, key(&self.name), from],
+        )? != 1
+        {
+            return Err(problem(
+                "A smart shelf changed since this edit. Check its search and try again.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub struct Change {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shelves: Vec<ShelfChange>,
     before: Snapshot,
     after: Snapshot,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -358,6 +387,13 @@ impl Change {
                 "Original"
             };
             diff.push(("Cover", old.into(), new.into()));
+        }
+        for shelf in &self.shelves {
+            diff.push((
+                "Smart shelf",
+                format!("{} · {}", shelf.name, shelf.before),
+                format!("{} · {}", shelf.name, shelf.after),
+            ));
         }
         for profile in self.profile.iter().chain(&self.retired) {
             let describe = |p: &Option<CollectionProfile>| {
@@ -422,6 +458,42 @@ impl Catalog {
     pub fn plan_edits(&self, items: &[(String, Patch)]) -> Result<Plan> {
         self.plan_changes(items, None, None)
     }
+    /// Only global sidebar operations rename references. Editing a book's
+    /// membership or deleting a label must not change the saved filter.
+    pub fn plan_relabel(
+        &self,
+        items: &[(String, Patch)],
+        field: &str,
+        old: &str,
+        new: &str,
+    ) -> Result<Plan> {
+        match field {
+            "collection" => self.plan_collection(items, old, new, None),
+            "tag" | "series" => self.with_shelves(self.plan_edits(items)?, field, old, new),
+            _ => Err(Error::Invalid),
+        }
+    }
+    fn with_shelves(&self, mut plan: Plan, field: &str, old: &str, new: &str) -> Result<Plan> {
+        if new.is_empty() || old == new {
+            return Ok(plan);
+        }
+        let old_key = fold(old);
+        for (name, before) in self.saved_searches()? {
+            if let Some(after) = search::relabel(&before, field, &old_key, new) {
+                if after.len() > 2048 {
+                    return Err(problem(
+                        "This rename would make a smart shelf search too long. Shorten its search first.",
+                    ));
+                }
+                plan.0[0].shelves.push(ShelfChange {
+                    name,
+                    before,
+                    after,
+                });
+            }
+        }
+        Ok(plan)
+    }
     pub fn library_cover(&self, id: &str) -> Result<Option<LibraryCover>> {
         LibraryCover::load(&self.db, id)
     }
@@ -465,6 +537,7 @@ impl Catalog {
                     cover: cover.take(),
                     profile: profile.take(),
                     retired: Vec::new(),
+                    shelves: Vec::new(),
                 })
             }
         }
@@ -502,6 +575,9 @@ impl Catalog {
             }
             if let Some(cover) = &c.cover {
                 cover.write(&tx, id, false)?;
+            }
+            for shelf in &c.shelves {
+                shelf.write(&tx, false)?;
             }
             for profile in c.profile.iter().chain(&c.retired) {
                 profile.write(&tx, false)?;
@@ -544,6 +620,9 @@ impl Catalog {
             }
             if let Some(cover) = &c.cover {
                 cover.write(&tx, id, true)?;
+            }
+            for shelf in &c.shelves {
+                shelf.write(&tx, true)?;
             }
             for profile in c.profile.iter().chain(&c.retired) {
                 profile.write(&tx, true)?;

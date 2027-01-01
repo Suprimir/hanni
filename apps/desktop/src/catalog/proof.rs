@@ -615,7 +615,9 @@ mod tests {
             let mut story = String::new();
             for chapter in 1..=3 {
                 story.push_str(&format!("Chapter {chapter}\n\n"));
-                for line in 1..=20 {
+                // Leave room for differences in platform font metrics. The
+                // test needs several page turns before the first chapter ends.
+                for line in 1..=48 {
                     story.push_str(&format!(
                         "{title}, island {chapter}. Line {line} of the voyage across the ocean.\n\n"
                     ));
