@@ -400,6 +400,14 @@ impl Reader {
     pub fn page_active(&self) -> bool {
         self.panel == Panel::Text || self.side.get() && !self.writing()
     }
+    fn set_panel(&mut self, panel: Panel) {
+        if self.panel != panel {
+            if let Some(l) = &mut self.layout {
+                l.tools.record(self.panel);
+            }
+            self.panel = panel;
+        }
+    }
     pub(crate) fn open(
         db: &Catalog,
         edition: String,
@@ -564,8 +572,10 @@ impl State {
         tx.instant();
     }
     fn finish_reading(&mut self) {
-        if let Some(l) = self.layout_mut() {
-            l.tools.record();
+        if let Some(r) = &mut self.reader
+            && let Some(l) = &mut r.layout
+        {
+            l.tools.record(r.panel);
             self.sync_notes();
         } else {
             self.save_reading();
@@ -584,7 +594,7 @@ impl State {
     }
     pub fn display_passage(&mut self, tx: &mut Tx) {
         let Some(r) = &mut self.reader else { return };
-        r.panel = Panel::Text;
+        r.set_panel(Panel::Text);
         let pos = r.position();
         r.image = None;
         if let Some(Block::Image { path, .. }) = r.book.passages[pos.passage].blocks.first()
@@ -610,7 +620,7 @@ impl State {
             }
             l.visit(index, false);
             if !r.side.get() {
-                r.panel = Panel::Text;
+                r.set_panel(Panel::Text);
             }
             tx.instant();
             return;
@@ -697,18 +707,12 @@ impl State {
             l.tools.focus_count = false;
             l.dismiss();
             l.clear_selection();
-            if r.panel == Panel::Text || r.side.get() {
-                l.tools.record()
-            }
-            if panel == Panel::Text {
-                l.tools.last = std::time::Instant::now()
-            }
         }
         let slides = r.side.get() && (r.panel == Panel::Text) != (panel == Panel::Text);
         if slides && let Some(l) = &mut r.layout {
             l.glide = true
         }
-        r.panel = panel;
+        r.set_panel(panel);
         match panel {
             Panel::Notebook => tx.focus("tools-note", true),
             Panel::Find => tx.focus("reader-find", true),

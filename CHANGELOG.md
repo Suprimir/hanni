@@ -14,6 +14,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Reading time pauses while tools are open, including in a side panel. Returning to the page or switching formats no longer adds the time spent in those panels.
 - DOCX and MOBI conversions keep a single opening title when the source already supplies it. MOBI opens with the first chapter on the same page as the title.
 
 - Smart shelves follow collections, tags and series when you rename or combine them in the sidebar. Undo restores the original searches.
