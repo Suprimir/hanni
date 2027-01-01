@@ -64,15 +64,21 @@ pub(super) fn write(book: &Book, o: &Options) -> Result<Vec<u8>> {
     let size = (o.font * 2.0).round() as u32;
 
     let mut body = String::new();
-    body.push_str(&format!(
-        "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr>{}</w:p>",
-        text_runs(&book.meta.title, "")
-    ));
-    if !book.meta.authors.is_empty() {
-        body.push_str(&format!(
+    let mut byline = (!book.meta.authors.is_empty()).then(|| {
+        format!(
             "<w:p><w:pPr><w:pStyle w:val=\"Subtitle\"/></w:pPr>{}</w:p>",
             text_runs(&book.meta.authors.join(", "), "")
+        )
+    });
+    if !super::starts_with_title(book) {
+        body.push_str(&format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"Title\"/></w:pPr>{}</w:p>",
+            text_runs(&book.meta.title, "")
         ));
+
+        if let Some(credit) = byline.take() {
+            body.push_str(&credit);
+        }
     }
     let mut rel_images = Vec::new();
     let mut drawing = 0u32;
@@ -142,6 +148,9 @@ pub(super) fn write(book: &Book, o: &Options) -> Result<Vec<u8>> {
                     "<w:p>{}</w:p>",
                     ppr("", "<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"808080\"/></w:pBdr>")
                 )),
+            }
+            if let Some(credit) = byline.take() {
+                body.push_str(&credit);
             }
         }
     }

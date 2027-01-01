@@ -513,6 +513,10 @@ mod tests {
                 shift: 0,
             })
         }
+        fn position(&self) -> i64 {
+            let (place, _) = self.flow.place.as_ref().unwrap();
+            (0..place.doc).map(|n| self.flow.heights[&n]).sum::<i64>() + place.pos
+        }
         fn ask(&mut self, op: &str, delta: i64, more: Value) -> (Value, Vec<u8>) {
             let to = &sections()[self.section];
             let mut msg = json!({"op": op, "delta": delta, "section": self.section, "anchor": self.anchor,
@@ -542,14 +546,6 @@ mod tests {
     fn text(info: &Value) -> &str {
         info["text"].as_str().unwrap()
     }
-    /// The same picture. Drawing a shape from another height can round its edge differently.
-    fn alike(a: &[u8], b: &[u8]) -> bool {
-        let other = a.iter().zip(b).filter(|(a, b)| a != b);
-        a.len() == b.len()
-            && other.clone().count() <= 16
-            && other.into_iter().all(|(a, b)| a.abs_diff(*b) <= 1)
-    }
-
     #[test]
     fn chapters_follow_each_other_without_a_seam() {
         let (Some(mut book), Some(mut again)) = (Book::open(), Book::open()) else {
@@ -562,19 +558,31 @@ mod tests {
         while info["bottom"] != true {
             let before = rgba;
             (info, rgba) = book.ask("scroll", STEP as i64, json!({}));
-            // The same picture, higher up. The last step can be shorter.
-            let same = |n: usize| alike(&before[n * W * 4..], &rgba[..(H - n) * W * 4]);
-            let moved = if info["bottom"] == true {
-                (1..=STEP).find(|n| same(*n))
-            } else {
-                Some(STEP).filter(|n| same(*n))
-            };
-            assert!(
-                moved.is_some(),
-                "{:?}",
-                book.flow.place.as_ref().unwrap().0.parts
-            );
-            joined += usize::from(book.flow.place.as_ref().unwrap().0.parts.len() > 1);
+            let parts = &book.flow.place.as_ref().unwrap().0.parts;
+            let moved = book.position() - ((trail.len() - 1) * STEP) as i64;
+            assert!((1..=STEP as i64).contains(&moved), "{moved}: {parts:?}");
+            if info["bottom"] != true {
+                assert_eq!(moved, STEP as i64, "{parts:?}");
+            }
+            for pair in parts.windows(2) {
+                assert_eq!(pair[0].until, pair[1].top, "{parts:?}");
+            }
+            // Compare at the measured offset. Rounding an antialiased edge can
+            // change a channel by one, irrespective of how many edges are visible.
+            for (i, (&a, &b)) in before[moved as usize * W * 4..]
+                .iter()
+                .zip(&rgba)
+                .enumerate()
+            {
+                assert!(
+                    a.abs_diff(b) <= 1,
+                    "pixel ({}, {}) channel {}: {a} vs {b}, {parts:?}",
+                    i / 4 % W,
+                    i / 4 / W,
+                    i % 4
+                );
+            }
+            joined += usize::from(parts.len() > 1);
             if seen.last() != Some(&book.section) {
                 seen.push(book.section);
             }
@@ -591,14 +599,7 @@ mod tests {
         assert!(book.ask("scroll", 500, json!({})).1 == rgba);
         let up = trail.len() - 2;
         for i in (0..up).rev() {
-            let step = if i + 1 == up {
-                let (place, _) = book.flow.place.as_ref().unwrap();
-                let tall = |n: &usize| book.flow.heights[n];
-                let at = (0..place.doc).map(|n| tall(&n)).sum::<i64>() + place.pos;
-                at - (i * STEP) as i64
-            } else {
-                STEP as i64
-            };
+            let step = book.position() - (i * STEP) as i64;
             assert!(book.ask("scroll", -step, json!({})).1 == trail[i], "{i}");
         }
     }

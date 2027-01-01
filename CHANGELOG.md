@@ -14,6 +14,8 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- DOCX and MOBI conversions keep a single opening title when the source already supplies it. MOBI opens with the first chapter on the same page as the title.
+
 - Smart shelves follow collections, tags and series when you rename or combine them in the sidebar. Undo restores the original searches.
 - Export books to exFAT drives on macOS without a false file conflict. Retrying leaves unrecognized temporary files untouched.
 

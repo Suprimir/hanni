@@ -83,6 +83,10 @@ const CH2: &str = r##"<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/x
 <svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="pic.webp" width="16" height="16"/></svg></body></html>"##;
 
 fn epub() -> Vec<u8> {
+    with_opening(CH1)
+}
+
+fn with_opening(opening: &str) -> Vec<u8> {
     archive(&[
         ("mimetype", b"application/epub+zip".to_vec()),
         ("META-INF/container.xml", CONTAINER.as_bytes().to_vec()),
@@ -97,7 +101,7 @@ fn epub() -> Vec<u8> {
         ),
         ("OEBPS/nav.xhtml", b"<html><body><nav><ol><li>x</li></ol></nav></body></html>".to_vec()),
         ("OEBPS/cover.png", png()),
-        ("OEBPS/text/ch1.xhtml", CH1.as_bytes().to_vec()),
+        ("OEBPS/text/ch1.xhtml", opening.as_bytes().to_vec()),
         ("OEBPS/text/ch2.xhtml", CH2.as_bytes().to_vec()),
         ("OEBPS/text/pic.jpg", jpeg()),
         ("OEBPS/text/pic.webp", webp()),
@@ -434,6 +438,43 @@ fn kepub_is_an_epub_with_kobo_spans() {
             .unwrap()
             .contains("El faro iluminó el mar.")
     );
+}
+
+#[test]
+fn conversions_keep_one_opening_title_and_the_first_chapter_together() {
+    for tag in ["p", "h1"] {
+        let source =
+            with_opening(&CH1.replace("<h1>El puerto</h1>", &format!("<{tag}>El puerto</{tag}>")));
+        let write = |target| {
+            convert(
+                &source,
+                target,
+                &json!({"title":"El puerto"}),
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+        };
+        let doc = xml(&parts(&write("docx")), "word/document.xml");
+        let mobi = write("mobi");
+        let raw = String::from_utf8_lossy(&mobi);
+        let body = raw
+            .split_once("<body>")
+            .unwrap()
+            .1
+            .split_once("</body>")
+            .unwrap()
+            .0;
+        for text in [&doc[..], body] {
+            assert_eq!(text.matches("El puerto").count(), 1, "{tag}");
+            let author = text.find("Ana María Ríos").unwrap();
+            assert!(
+                text.find("El puerto").unwrap() < author && author < text.find("brújula").unwrap()
+            );
+        }
+        let (first, second) = body.split_once("<mbp:pagebreak/>").unwrap();
+        assert!(first.contains("brújula") && second.contains("La isla"));
+        assert!(!second.contains("<mbp:pagebreak/>"));
+    }
 }
 
 #[test]

@@ -221,6 +221,23 @@ fn plain(runs: &[Run]) -> String {
     runs.iter().map(|r| r.text.as_str()).collect()
 }
 
+/// Keep the source block and its formatting when it already supplies the title.
+fn starts_with_title(book: &Book) -> bool {
+    match book.chapters.iter().flatten().next() {
+        Some(
+            Block::Heading(_, runs)
+            | Block::Para {
+                runs,
+                indent: 0,
+                quote: false,
+            },
+        ) => plain(runs)
+            .split_whitespace()
+            .eq(book.meta.title.split_whitespace()),
+        _ => false,
+    }
+}
+
 /// First heading of a chapter, flattened.
 fn chapter_title(blocks: &[Block]) -> Option<String> {
     blocks.iter().find_map(|b| match b {
