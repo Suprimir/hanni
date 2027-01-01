@@ -383,6 +383,23 @@ mod tests {
     }
 
     #[test]
+    fn active_shelf_follows_rename_and_undo_without_replacing_other_searches() {
+        let mut state = State::default();
+        let shelf = |term: &str| vec![("Pending".to_owned(), term.to_owned())];
+        let before = r#"collection:"Club del Mar" tag:rio"#;
+        let after = r#"collection:"Lecturas" tag:rio"#;
+        state.shelves = shelf(before);
+        state.search = TextEdit::new(before);
+        state.refresh_shelves(shelf(after));
+        assert_eq!(state.search.text, after);
+        state.refresh_shelves(shelf(before));
+        assert_eq!(state.search.text, before);
+        state.search = TextEdit::new("title:club");
+        state.refresh_shelves(shelf(after));
+        assert_eq!(state.search.text, "title:club");
+    }
+
+    #[test]
     fn labels_and_searches_are_changed_from_the_library() {
         let mut books = sample_books();
         books[0].details.tags = vec!["Old".into(), "Kept".into()];
@@ -400,9 +417,10 @@ mod tests {
         assert_eq!(rt.state.desk.label, "Old");
         rt.update(|s, _| s.desk.replacement = TextEdit::new("New"));
         click(&mut rt, "rename-label", false);
-        let Some(crate::organize::Work::Plan(items)) = work() else {
+        let Some(crate::organize::Work::Relabel(items, "tag", old, new)) = work() else {
             panic!("expected a plan")
         };
+        assert_eq!((old.as_str(), new.as_str()), ("Old", "New"));
         assert_eq!(items.len(), 1);
         assert_eq!(
             (&items[0].0, items[0].1["tags"].as_str()),

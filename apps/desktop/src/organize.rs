@@ -79,7 +79,7 @@ pub struct Desk {
 }
 pub enum Work {
     Groups,
-    RenameCollection(Vec<(String, Patch)>, String, String),
+    Relabel(Vec<(String, Patch)>, &'static str, String, String),
     Plan(Vec<(String, Patch)>),
     PreviewCover(String, Option<std::path::PathBuf>),
     // No draft keeps the current cover; a draft without an image restores the original.
@@ -138,6 +138,15 @@ impl State {
         }
         tx.announce(self.status.clone(), LiveRegion::Polite);
         tx.instant();
+    }
+    pub(crate) fn refresh_shelves(&mut self, shelves: Vec<(String, String)>) {
+        if let Some((name, _)) = self.shelves.iter().find(|(_, q)| q == &self.search.text)
+            && let Some((_, query)) = shelves.iter().find(|(n, _)| n == name)
+            && *query != self.search.text
+        {
+            self.search = TextEdit::new(query.clone());
+        }
+        self.shelves = shelves;
     }
     pub fn organize(&mut self, tx: &mut Tx) {
         self.desk = Desk {
@@ -542,8 +551,8 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
                 db.commit_edits(edits)?;
                 return Ok("Changes saved.".into());
             }
-            Work::RenameCollection(items, old, new) => {
-                plan = Some(db.plan_collection(&items, &old, &new, None)?)
+            Work::Relabel(items, field, old, new) => {
+                plan = Some(db.plan_relabel(&items, field, &old, &new)?)
             }
             Work::Plan(items) => plan = Some(db.plan_edits(&items)?),
             Work::Enrich(ids, cancel) => {
@@ -577,12 +586,16 @@ pub fn execute(db: &mut Catalog, work: Work, ui: &AppHandle<State>) {
         }
         Ok(String::new())
     })();
+    let shelves = writing.then(|| db.saved_searches());
     let profiles = writing.then(|| db.collection_profiles());
     let books = writing.then(|| db.library_books());
     let last = (writing && !undoing && result.is_ok())
         .then(|| db.last_edit().ok().flatten())
         .flatten();
     ui.update(move |s, tx| {
+        if let Some(Ok(shelves)) = shelves {
+            s.refresh_shelves(shelves);
+        }
         if let Some(Ok(profiles)) = profiles {
             s.profiles = profiles;
         }

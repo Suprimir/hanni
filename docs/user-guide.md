@@ -158,6 +158,11 @@ Removing a book cannot be undone.
 To keep a search, type it in the search bar and choose **Save search…**. It
 becomes a smart shelf in the sidebar, which updates when books are added or
 edited. Right-click a smart shelf to change or remove it.
+Renaming or combining collections, tags or series in the sidebar updates
+matching `collection:`, `tag:` and `series:` filters in saved searches.
+Undo restores the previous queries. Free text and title filters stay as typed.
+For a shelf that still uses a name changed in an earlier version, edit its
+search once to use the current name.
 
 After you save a change to your books or collections, the message that
 confirms it has an **Undo** button. It goes away with the message; later on,

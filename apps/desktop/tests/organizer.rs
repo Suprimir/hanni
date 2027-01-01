@@ -524,3 +524,93 @@ fn undoing_only_the_icon_preserves_a_later_favorite() {
     assert!(db.undo_edits(db.last_edit().unwrap().unwrap()).is_err());
     assert_eq!(db.details(&id).unwrap().collections, ["Manga"]);
 }
+
+#[test]
+fn shelf_follows_global_renames_and_undo_restores_the_original_expression() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Catalog::open(&root).unwrap();
+    let a = import(&mut db, &dir.path().join("A.txt"), b"One.");
+    let b = import(&mut db, &dir.path().join("B.txt"), b"Two.");
+    apply(
+        &mut db,
+        &a,
+        &[
+            ("collections", "Club del Mar"),
+            ("tags", "Río"),
+            ("series", "Faros"),
+            ("rating", "5"),
+        ],
+    );
+    apply(&mut db, &b, &[("collections", "Reserva")]);
+    let q = r#"collection:"Club del Mar"  TAG:rio series:Faros rating:>=4 | title:"tag:rio" -tag:Río tag:rios"#;
+    db.save_search("Pendientes", Some(q)).unwrap();
+    let items = [(a.clone(), patch(&[("collections", "Reserva")]))];
+    let plan = db
+        .plan_collection(&items, "Club del Mar", "Reserva", None)
+        .unwrap();
+    assert_eq!(db.saved_searches().unwrap()[0].1, q);
+    db.commit_edits(plan).unwrap();
+    for (field, k, old, new) in [
+        ("tag", "tags", "Río", r#"Isla "A" \ B"#),
+        ("series", "series", "Faros", "Luces del sur"),
+    ] {
+        let items = [(a.clone(), patch(&[(k, new)]))];
+        let plan = db.plan_relabel(&items, field, old, new).unwrap();
+        db.commit_edits(plan).unwrap();
+    }
+    drop(db);
+    let mut db = Catalog::open(&root).unwrap();
+    let raw = &db.saved_searches().unwrap()[0].1;
+    assert_eq!(
+        raw,
+        r#"collection:"Reserva"  TAG:"Isla \"A\" \\ B" series:"Luces del sur" rating:>=4 | title:"tag:rio" -tag:"Isla \"A\" \\ B" tag:rios"#
+    );
+    let query = Query::new(raw);
+    let books = db.library_books().unwrap();
+    assert!(query.matches(books.iter().find(|x| x.id == a).unwrap()));
+    assert!(!query.matches(books.iter().find(|x| x.id == b).unwrap()));
+    for _ in 0..3 {
+        db.undo_edits(db.last_edit().unwrap().unwrap()).unwrap();
+    }
+    assert_eq!(db.saved_searches().unwrap()[0].1, q);
+    assert_eq!(db.details(&a).unwrap().collections, ["Club del Mar"]);
+    assert_eq!(db.details(&b).unwrap().collections, ["Reserva"]);
+}
+
+#[test]
+fn shelf_changes_are_atomic_and_do_not_follow_individual_edits_or_deletion() {
+    let dir = tempdir().unwrap();
+    let mut db = Catalog::open(&dir.path().join("library")).unwrap();
+    let id = import(&mut db, &dir.path().join("One.txt"), b"One.");
+    db.save_search("A", Some("tag:old")).unwrap();
+    apply(&mut db, &id, &[("tags", "Old")]);
+    apply(&mut db, &id, &[("tags", "New")]);
+    assert_eq!(db.saved_searches().unwrap()[0].1, "tag:old");
+    db.save_search("A", Some("tag:New")).unwrap();
+    let plan = |db: &Catalog, new: &str| {
+        db.plan_relabel(&[(id.clone(), patch(&[("tags", new)]))], "tag", "New", new)
+            .unwrap()
+    };
+    let stale = plan(&db, "Updated");
+    db.save_search("A", Some("favorite:true")).unwrap();
+    assert!(db.commit_edits(stale).is_err());
+    assert_eq!(db.details(&id).unwrap().tags, ["New"]);
+    db.save_search("A", Some("tag:New")).unwrap();
+    db.commit_edits(plan(&db, "Updated")).unwrap();
+    db.save_search("A", Some("favorite:true")).unwrap();
+    assert!(db.undo_edits(db.last_edit().unwrap().unwrap()).is_err());
+    assert_eq!(db.saved_searches().unwrap()[0].1, "favorite:true");
+    assert_eq!(db.details(&id).unwrap().tags, ["Updated"]);
+    db.save_search("A", Some("tag:Updated")).unwrap();
+    let deleted = db
+        .plan_relabel(
+            &[(id.clone(), patch(&[("tags", "")]))],
+            "tag",
+            "Updated",
+            "",
+        )
+        .unwrap();
+    db.commit_edits(deleted).unwrap();
+    assert_eq!(db.saved_searches().unwrap()[0].1, "tag:Updated");
+}

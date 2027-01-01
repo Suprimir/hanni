@@ -750,11 +750,7 @@ fn relabel(s: &mut State, new: String, tx: &mut Tx) {
         }
         items.push((b.id.clone(), patch));
     }
-    let work = if field == "collection" {
-        Work::RenameCollection(items, old, new.to_owned())
-    } else {
-        Work::Plan(items)
-    };
+    let work = Work::Relabel(items, field, s.desk.label.clone(), new.to_owned());
     s.organize_work(work, tx)
 }
 pub(super) fn rename(s: &State, p: Theme, w: f32) -> El {

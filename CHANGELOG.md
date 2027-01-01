@@ -14,6 +14,7 @@ Notable changes to Hanni are recorded here. This file follows
 
 ### Fixed
 
+- Smart shelves follow collections, tags and series when you rename or combine them in the sidebar. Undo restores the original searches.
 - Export books to exFAT drives on macOS without a false file conflict. Retrying leaves unrecognized temporary files untouched.
 
 - PDF text extraction keeps numbered prose near page edges. Printed books that already start with the title skip a redundant title-only page.

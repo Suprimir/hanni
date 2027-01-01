@@ -171,12 +171,16 @@ pub fn run(root: PathBuf, receiver: Receiver<Job>, ui: AppHandle<State>) {
                 }
                 Ok(Job::Collection(action, name)) => {
                     let result = action.apply(&mut db, &name);
+                    let shelves = db.saved_searches();
                     let books = db.library_books();
                     let profiles = db.collection_profiles();
                     let last = db.last_edit().ok().flatten();
                     ui.update(move |s, tx| {
                         if let Ok(profiles) = profiles {
                             s.profiles = profiles;
+                        }
+                        if let Ok(shelves) = shelves {
+                            s.refresh_shelves(shelves);
                         }
                         action.finish(s, tx, name, result, books, last);
                     });
