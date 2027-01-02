@@ -929,7 +929,7 @@ fn render_frames(
                             l.tools.book.turns = l.tools.book.turns.saturating_add(1);
                         }
                         if msg["op"] != "scroll" || l.tools.last.elapsed().as_secs() >= 15 {
-                            l.tools.record();
+                            l.tools.record(r.panel);
                             if let Some(jobs) = &s.jobs {
                                 let _ = jobs.send(Job::Read(Request::Notebook(
                                     l.key.clone(),
@@ -2035,6 +2035,61 @@ mod tests {
             ui.frame(0.02);
         }
         assert!(ui.state.layout_mut().unwrap().motion.is_none());
+    }
+
+    #[test]
+    fn reading_time_excludes_panels_and_resumes_on_the_page() {
+        use std::time::{Duration, Instant};
+        for side in [true, false] {
+            let (reader, _frames) = reader_with_layout();
+            let (jobs, saved) = mpsc::channel();
+            let mut ui = Runtime::new(
+                State {
+                    reader: Some(reader),
+                    jobs: Some(jobs),
+                    ..Default::default()
+                },
+                crate::view::library,
+                (if side { 1200. } else { 480. }, 760.),
+                Env::new(false, 1.),
+            );
+            ui.update(|s, tx| {
+                s.reader.as_ref().unwrap().side.set(side);
+                // Age the clock instead of sleeping or comparing rounded minutes.
+                let age = |s: &mut State, seconds| {
+                    s.layout_mut().unwrap().tools.last =
+                        Instant::now() - Duration::from_secs(seconds);
+                };
+                age(s, 7);
+                s.reading_panel(Panel::Notebook, tx);
+                assert_eq!(s.layout_mut().unwrap().tools.book.seconds, 7);
+                age(s, 75);
+                s.reading_panel(Panel::Dictionary, tx);
+                age(s, 30);
+                s.reading_back(tx);
+                assert_eq!(s.layout_mut().unwrap().tools.book.seconds, 7, "side={side}");
+                age(s, 5);
+                s.reading_panel(Panel::Contents, tx);
+                age(s, 45);
+                s.jump(0, tx);
+                if side {
+                    s.reading_back(tx);
+                }
+                s.reading_panel(Panel::Find, tx);
+                assert_eq!(s.layout_mut().unwrap().tools.book.seconds, 12);
+                age(s, 60);
+                if side {
+                    s.switch_format("other", tx);
+                } else {
+                    s.reading_back(tx); // close Find
+                    s.reading_back(tx); // return to the library
+                }
+            });
+            let Job::Read(Request::Notebook(_, book)) = saved.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(book.seconds, 12, "saved time, side={side}");
+        }
     }
 
     #[test]

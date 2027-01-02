@@ -95,10 +95,15 @@ impl Tools {
             undo: None,
         }
     }
-    pub fn record(&mut self) {
-        let elapsed = self.last.elapsed().as_secs();
-        self.last = Instant::now();
-        self.book.seconds = self.book.seconds.saturating_add(elapsed.min(120));
+    /// Only count time on the page alone. A side panel pauses the clock
+    /// even when the page beside it still accepts navigation.
+    pub fn record(&mut self, panel: Panel) {
+        let now = Instant::now();
+        if panel == Panel::Text {
+            let elapsed = now.duration_since(self.last).as_secs();
+            self.book.seconds = self.book.seconds.saturating_add(elapsed.min(120));
+        }
+        self.last = now;
     }
     /// Take the new offsets of the highlights whose quote is now in another place of the chapter:
     /// section, start and end before, start and end now. Returns whether any mark changed.
